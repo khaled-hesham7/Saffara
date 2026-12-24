@@ -3,7 +3,7 @@ export { TextLink, CopyControl, type TextLinkProps, type CopyControlProps } from
 export { TextField, PhoneField, NumberField, MoneyField, SelectField, type TextFieldProps, type PhoneFieldProps, type NumberFieldProps, type MoneyFieldProps, type SelectFieldProps, type SelectOption } from "./Fields";
 export { RadioChoiceGroup, CheckboxField, type RadioChoiceGroupProps, type CheckboxFieldProps, type ChoiceOption } from "./ChoiceGroup";
 export { StatusBadge, type StatusTone } from "./StatusBadge";
-export { TimeSlotSelector, type TimeSlotItem, type TimeSlotState, type TimeSlotSelectorLabels, type TimeSlotSelectorProps } from "./TimeSlotSelector";
+export { TimeSlotSelector, sortTimeSlotsChronologically, type TimeSlotItem, type TimeSlotState, type TimeSlotSelectorLabels, type TimeSlotSelectorProps } from "./TimeSlotSelector";
 export { DataTable, type DataTableColumn, type DataTableProps } from "./DataTable";
 export { Sheet, ConfirmDialog, type SheetProps, type ConfirmDialogProps } from "./Overlay";
 export { InlineAlert, ToastNotice, SkeletonBlock, LoadingRegion, EmptyState, ErrorState, type AlertTone, type InlineAlertProps, type ToastNoticeProps, type EmptyStateProps, type ErrorStateProps } from "./Feedback";

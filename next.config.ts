@@ -1,47 +1,73 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 
-const nextConfig: NextConfig = {
-  images: {
-    // Disable Next.js static image imports so *.svg stays strictly typed by src/svg.d.ts
-    // instead of being shadowed as `any` by next/image-types/global.
-    disableStaticImages: true,
-  },
-  async redirects() {
-    return [
-      {
-        source: "/ar",
-        destination: "/",
-        permanent: true,
-      },
-      {
-        source: "/ar/:path+",
-        destination: "/:path+",
-        permanent: true,
-      },
-    ];
-  },
-  async rewrites() {
-    return {
-      afterFiles: [
+const CONFIG_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DISABLED_REVIEW_ENTRY = path.resolve(
+  CONFIG_DIR,
+  "src/components/showcase/ReviewShowcaseEntry.disabled.tsx"
+);
+
+/**
+ * Use Next.js's official phase argument (not process.env.NODE_ENV, which may be
+ * unset when next.config.ts is evaluated during `next build`).
+ */
+export default function createNextConfig(phase: string): NextConfig {
+  const isReviewBuildEnabled =
+    phase === PHASE_DEVELOPMENT_SERVER ||
+    process.env.SUFFARA_ENABLE_FOUNDATION_REVIEW === "true";
+
+  return {
+    images: {
+      // Disable Next.js static image imports so *.svg stays strictly typed by src/svg.d.ts
+      // instead of being shadowed as `any` by next/image-types/global.
+      disableStaticImages: true,
+    },
+    async redirects() {
+      return [
         {
-          source: "/",
-          destination: "/ar",
+          source: "/ar",
+          destination: "/",
+          permanent: true,
         },
         {
-          source:
-            "/:path((?!ar(?:/|$)|en(?:/|$)|api(?:/|$)|_next(?:/|$)|images(?:/|$)|favicon\\.ico$|robots\\.txt$|sitemap\\.xml$|manifest\\.webmanifest$).*)",
-          destination: "/ar/:path",
+          source: "/ar/:path+",
+          destination: "/:path+",
+          permanent: true,
         },
-      ],
-    };
-  },
-  webpack(config) {
-    config.module.rules.push({
-      test: /\.svg$/,
-      use: ["@svgr/webpack"],
-    });
-    return config;
-  },
-};
-
-export default nextConfig;
+      ];
+    },
+    async rewrites() {
+      return {
+        afterFiles: [
+          {
+            source: "/",
+            destination: "/ar",
+          },
+          {
+            source:
+              "/:path((?!ar(?:/|$)|en(?:/|$)|api(?:/|$)|_next(?:/|$)|images(?:/|$)|favicon\\.ico$|robots\\.txt$|sitemap\\.xml$|manifest\\.webmanifest$).*)",
+            destination: "/ar/:path",
+          },
+        ],
+      };
+    },
+    webpack(config, context) {
+      if (!isReviewBuildEnabled && context?.webpack?.NormalModuleReplacementPlugin) {
+        config.plugins = config.plugins ?? [];
+        config.plugins.push(
+          new context.webpack.NormalModuleReplacementPlugin(
+            /ReviewShowcaseEntry\.enabled(?:\.tsx)?$/,
+            DISABLED_REVIEW_ENTRY
+          )
+        );
+      }
+      config.module.rules.push({
+        test: /\.svg$/,
+        use: ["@svgr/webpack"],
+      });
+      return config;
+    },
+  };
+}

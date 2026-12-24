@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import nextConfig from "../next.config.ts";
+import createNextConfig from "../next.config.ts";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants.js";
 import {
   DEFAULT_LOCALE,
   getAlternateLocale,
@@ -29,6 +30,10 @@ import {
   resolveActualCalendarDate,
 } from "../src/lib/format.ts";
 import { isReviewSurfaceEnabled } from "../src/lib/review-gate.ts";
+import {
+  formatMinorUnitsExact,
+  parseExactDecimalInput,
+} from "../src/lib/money.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TOKENS_CSS_PATH = path.resolve(__dirname, "../src/styles/tokens.css");
@@ -105,17 +110,34 @@ test("locale config enforces Arabic RTL default and strict locale normalization"
   assert.equal(getAlternateLocale("en"), "ar");
 });
 
-test("actual next.config.ts defines canonical /ar redirects and safe afterFiles rewrites", async () => {
-  assert.equal(typeof nextConfig.redirects, "function");
-  assert.equal(typeof nextConfig.rewrites, "function");
+test("actual next.config.ts defines canonical /ar redirects, afterFiles rewrites, and phase-gated isolation", async () => {
+  const prodConfig = createNextConfig(PHASE_PRODUCTION_BUILD);
+  const devConfig = createNextConfig(PHASE_DEVELOPMENT_SERVER);
+  assert.equal(typeof prodConfig.redirects, "function");
+  assert.equal(typeof prodConfig.rewrites, "function");
 
-  const redirects = await nextConfig.redirects();
+  class FakeReplacementPlugin {
+    constructor(re, resource) {
+      this.re = re;
+      this.resource = resource;
+    }
+  }
+  const fakeContext = {
+    webpack: { NormalModuleReplacementPlugin: FakeReplacementPlugin },
+  };
+  const prodWebpack = prodConfig.webpack({ plugins: [], module: { rules: [] } }, fakeContext);
+  const devWebpack = devConfig.webpack({ plugins: [], module: { rules: [] } }, fakeContext);
+  assert.equal(prodWebpack.plugins.length, 1);
+  assert.match(prodWebpack.plugins[0].resource, /ReviewShowcaseEntry\.disabled\.tsx$/);
+  assert.equal(devWebpack.plugins.length, 0);
+
+  const redirects = await prodConfig.redirects();
   assert.deepEqual(redirects, [
     { source: "/ar", destination: "/", permanent: true },
     { source: "/ar/:path+", destination: "/:path+", permanent: true },
   ]);
 
-  const rewrites = await nextConfig.rewrites();
+  const rewrites = await prodConfig.rewrites();
   assert.ok(!Array.isArray(rewrites) && Array.isArray(rewrites.afterFiles));
   assert.equal(rewrites.afterFiles[0].source, "/");
   assert.equal(rewrites.afterFiles[0].destination, "/ar");
@@ -423,4 +445,42 @@ test("review surface gate blocks normal production deployments and allows explic
     true
   );
   assert.equal(isReviewSurfaceEnabled({ NODE_ENV: "development" }), true);
+});
+
+test("exact decimal money parser avoids floats and rejects invalid formats", () => {
+  // Empty vs explicit zero
+  assert.deepEqual(parseExactDecimalInput(""), { status: "empty" });
+  assert.deepEqual(parseExactDecimalInput("   "), { status: "empty" });
+  assert.deepEqual(parseExactDecimalInput("0"), {
+    status: "valid",
+    minorUnits: 0,
+    normalized: "0",
+  });
+  assert.deepEqual(parseExactDecimalInput("0.00"), {
+    status: "valid",
+    minorUnits: 0,
+    normalized: "0.00",
+  });
+
+  // Arabic-Indic digits & Arabic decimal separator
+  assert.deepEqual(parseExactDecimalInput("١٠٠٫٥٠"), {
+    status: "valid",
+    minorUnits: 10050,
+    normalized: "100.50",
+  });
+  // Exact integer subtraction (no IEEE 754 drift like 400 - 100.1 = 299.90000000000003)
+  const parsed = parseExactDecimalInput("100.1");
+  assert.equal(parsed.status, "valid");
+  assert.equal(formatMinorUnitsExact(40000 - parsed.minorUnits, 2), "299.9");
+
+  // Reject scientific, hex, bad separators, trailing dot, excess precision, negative
+  assert.deepEqual(parseExactDecimalInput("1e2").reason, "scientific_notation");
+  assert.deepEqual(parseExactDecimalInput("1E-2").reason, "scientific_notation");
+  assert.deepEqual(parseExactDecimalInput("0x10").reason, "hex_notation");
+  assert.deepEqual(parseExactDecimalInput("1,000").reason, "invalid_separator");
+  assert.deepEqual(parseExactDecimalInput("10.2.3").reason, "invalid_separator");
+  assert.deepEqual(parseExactDecimalInput("10.123").reason, "unsupported_precision");
+  assert.deepEqual(parseExactDecimalInput("-5").reason, "negative_not_allowed");
+  assert.deepEqual(parseExactDecimalInput("10.").reason, "invalid_format");
+  assert.deepEqual(parseExactDecimalInput("abc").reason, "invalid_format");
 });

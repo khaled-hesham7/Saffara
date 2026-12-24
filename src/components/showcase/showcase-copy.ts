@@ -42,6 +42,10 @@ export interface ShowcaseCopy {
   readonly moneyFieldLabel: string;
   readonly moneyFieldHint: string;
   readonly moneyFieldError: string;
+  readonly moneyFieldEmptyError: string;
+  readonly moneyFieldFormatError: string;
+  readonly moneyFieldRemainingLabel: string;
+  readonly moneyFieldShowcaseScope: string;
   readonly numberFieldLabel: string;
   readonly numberFieldReadOnly: string;
   readonly readOnlyTag: string;
@@ -163,8 +167,12 @@ const AR_COPY: ShowcaseCopy = {
   phoneFieldLabel: "رقم الهاتف (مع الصفر البادئ)",
   phoneFieldHint: "يحافظ على اتجاه LTR والصفر الأول.",
   moneyFieldLabel: "المبلغ المدفوع (عربون)",
-  moneyFieldHint: "الفراغ يختلف عن 0. عجلة الماوس لا تغيّر القيمة.",
-  moneyFieldError: "المبلغ يجب أن يكون بين 0 و 400 جنيه.",
+  moneyFieldHint: "الفراغ يختلف عن 0. عجلة الماوس لا تغيّر القيمة. يقبل الأرقام العربية واللاتينية بحد أقصى خانتين عشريتين.",
+  moneyFieldError: "في هذا المثال التجريبي فقط، يجب أن يكون المبلغ بين 0 و 400 جنيه.",
+  moneyFieldEmptyError: "أدخل مبلغاً أو اكتب 0 صراحةً.",
+  moneyFieldFormatError: "أدخل رقماً عشرياً صحيحاً بدون فواصل أو أسس علمية أو صيغ ست عشرية (بحد أقصى خانتين عشريتين).",
+  moneyFieldRemainingLabel: "المتبقي (حساب دقيق بالقروش)",
+  moneyFieldShowcaseScope: "مثال معزول فقط (سقف 0–400 هنا ليس قاعدة عمل عامة).",
   numberFieldLabel: "سعر الساعة (للقراءة فقط)",
   numberFieldReadOnly: "400",
   readOnlyTag: "للقراءة فقط",
@@ -328,8 +336,12 @@ const EN_COPY: ShowcaseCopy = {
   phoneFieldLabel: "Phone number (leading zero preserved)",
   phoneFieldHint: "Stays LTR with leading zero intact.",
   moneyFieldLabel: "Deposit received",
-  moneyFieldHint: "Blank differs from 0. Mouse wheel never alters a charge.",
-  moneyFieldError: "Amount must be between 0 and 400 EGP.",
+  moneyFieldHint: "Blank differs from 0. Mouse wheel never alters a charge. Accepts Arabic or Latin digits up to 2 decimal places.",
+  moneyFieldError: "In this fictional showcase example only, amount must be between 0 and 400 EGP.",
+  moneyFieldEmptyError: "Enter an amount or enter 0 explicitly.",
+  moneyFieldFormatError: "Enter a valid decimal without commas, scientific notation, hex prefixes, or extra decimals (max 2 places).",
+  moneyFieldRemainingLabel: "Balance due (exact minor-unit math)",
+  moneyFieldShowcaseScope: "Showcase example only (0–400 cap is not a global business rule).",
   numberFieldLabel: "Hourly rate (read-only)",
   numberFieldReadOnly: "400",
   readOnlyTag: "Read-only",
@@ -467,16 +479,6 @@ export function getFictionalS04Slots(locale: Locale): TimeSlotItem[] {
       isOvernightRollover: false,
     },
     {
-      id: "slot-0100",
-      actualDate: "2026-12-25",
-      startClock: "01:00",
-      endClock: "02:00",
-      durationMinutes: 60,
-      onlinePrice: 400,
-      state: "available",
-      isOvernightRollover: true,
-    },
-    {
       id: "slot-0000",
       actualDate: "2026-12-25",
       startClock: "00:00",
@@ -489,6 +491,16 @@ export function getFictionalS04Slots(locale: Locale): TimeSlotItem[] {
         locale === "ar"
           ? "غير متاح أونلاين — يُرجى الاتصال للاستفسار."
           : "Unavailable online — call to confirm.",
+    },
+    {
+      id: "slot-0100",
+      actualDate: "2026-12-25",
+      startClock: "01:00",
+      endClock: "02:00",
+      durationMinutes: 60,
+      onlinePrice: 400,
+      state: "available",
+      isOvernightRollover: true,
     },
   ];
 }

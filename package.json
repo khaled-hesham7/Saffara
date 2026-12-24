@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/m01-foundations.test.mjs",
     "test:components": "vitest run",
-    "test:http": "node --test tests/m01-http-routing.test.mjs"
+    "test:http": "node --test tests/m01-http-routing.test.mjs",
+    "test:isolation": "node --test tests/m02-prod-isolation.test.mjs"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.15",

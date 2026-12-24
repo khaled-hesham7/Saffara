@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { twMerge } from "tailwind-merge";
 import { Button } from "./Button";
 import { CloseIcon } from "./Icons";
@@ -17,31 +18,49 @@ const FOCUSABLE_SELECTOR = [
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-  ).filter(
-    (el) =>
-      !el.hasAttribute("hidden") &&
-      el.getAttribute("aria-hidden") !== "true" &&
-      !el.closest("[hidden], [inert]")
-  );
+  ).filter((el) => {
+    if (
+      el.hasAttribute("hidden") ||
+      el.getAttribute("aria-hidden") === "true" ||
+      el.hasAttribute("inert") ||
+      el.closest("[hidden], [aria-hidden='true'], [inert]")
+    ) {
+      return false;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") {
+      return false;
+    }
+    return true;
+  });
 }
 
 function useModalBehavior({
   isOpen,
+  portalRoot,
   onClose,
   containerRef,
   initialFocusRef,
   closeOnEscape = true,
 }: {
   isOpen: boolean;
+  portalRoot: HTMLElement | null;
   onClose: () => void;
   containerRef: React.RefObject<HTMLDivElement | null>;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   closeOnEscape?: boolean;
 }) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const closeOnEscapeRef = useRef(closeOnEscape);
 
   useEffect(() => {
-    if (!isOpen) {
+    onCloseRef.current = onClose;
+    closeOnEscapeRef.current = closeOnEscape;
+  });
+
+  useEffect(() => {
+    if (!isOpen || !portalRoot) {
       return;
     }
 
@@ -49,6 +68,27 @@ function useModalBehavior({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+
+    // Mark all sibling elements of document.body inert so background content
+    // cannot be focused, clicked, or announced while the modal is open.
+    const savedInertStates: Array<{
+      element: HTMLElement;
+      hadInert: boolean;
+      ariaHidden: string | null;
+    }> = [];
+
+    for (const child of Array.from(document.body.children)) {
+      if (child === portalRoot || !(child instanceof HTMLElement)) {
+        continue;
+      }
+      savedInertStates.push({
+        element: child,
+        hadInert: child.hasAttribute("inert"),
+        ariaHidden: child.getAttribute("aria-hidden"),
+      });
+      child.setAttribute("inert", "");
+      child.setAttribute("aria-hidden", "true");
+    }
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -71,9 +111,11 @@ function useModalBehavior({
     }, 0);
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && closeOnEscape) {
-        event.preventDefault();
-        onClose();
+      if (event.key === "Escape") {
+        if (closeOnEscapeRef.current) {
+          event.preventDefault();
+          onCloseRef.current();
+        }
         return;
       }
 
@@ -112,6 +154,19 @@ function useModalBehavior({
       window.clearTimeout(focusTimer);
       document.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = prevOverflow;
+
+      // Restore background inert/aria-hidden states exactly as they were.
+      for (const saved of savedInertStates) {
+        if (!saved.hadInert) {
+          saved.element.removeAttribute("inert");
+        }
+        if (saved.ariaHidden === null) {
+          saved.element.removeAttribute("aria-hidden");
+        } else {
+          saved.element.setAttribute("aria-hidden", saved.ariaHidden);
+        }
+      }
+
       if (
         previousFocusRef.current &&
         document.contains(previousFocusRef.current)
@@ -119,7 +174,32 @@ function useModalBehavior({
         previousFocusRef.current.focus();
       }
     };
-  }, [isOpen, onClose, containerRef, initialFocusRef, closeOnEscape]);
+    // Intentionally excludes onClose & closeOnEscape (read via refs) so parent
+    // re-renders never reset or steal focus while the dialog is open.
+  }, [isOpen, portalRoot, containerRef, initialFocusRef]);
+}
+
+function usePortalHost(isOpen: boolean): HTMLElement | null {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const el = document.createElement("div");
+    el.setAttribute("data-sf-portal", "overlay");
+    document.body.appendChild(el);
+    // Defer state update via microtask? Actually useRef + direct creation avoids effect setState lint.
+    queueMicrotask(() => setHost(el));
+    return () => {
+      setHost(null);
+      if (el.parentNode) {
+        el.parentNode.removeChild(el);
+      }
+    };
+  }, [isOpen]);
+
+  return isOpen ? host : null;
 }
 
 export interface SheetProps {
@@ -148,14 +228,20 @@ export function Sheet({
   const titleId = useId();
   const descId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const portalHost = usePortalHost(isOpen);
 
-  useModalBehavior({ isOpen, onClose, containerRef: dialogRef });
+  useModalBehavior({
+    isOpen,
+    portalRoot: portalHost,
+    onClose,
+    containerRef: dialogRef,
+  });
 
-  if (!isOpen) {
+  if (!isOpen || !portalHost) {
     return null;
   }
 
-  return (
+  return createPortal(
     <div
       className={twMerge(
         "fixed inset-0 z-[var(--sf-z-scrim)] flex",
@@ -217,7 +303,8 @@ export function Sheet({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    portalHost
   );
 }
 
@@ -236,8 +323,9 @@ export interface ConfirmDialogProps {
 }
 
 /**
- * Confirmation dialog that starts focus on the safe Cancel choice when destructive,
- * prevents duplicate commitments while pending, and restores focus on close.
+ * Confirmation dialog that marks background inert, starts focus on the safe Cancel
+ * choice when destructive, blocks Escape/Cancel/duplicate Confirm while pending,
+ * and restores focus + background state on dismissal.
  */
 export function ConfirmDialog({
   isOpen,
@@ -256,20 +344,22 @@ export function ConfirmDialog({
   const descId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const portalHost = usePortalHost(isOpen);
 
   useModalBehavior({
     isOpen,
+    portalRoot: portalHost,
     onClose: onCancel,
     containerRef: dialogRef,
     initialFocusRef: cancelBtnRef,
     closeOnEscape: !isPending,
   });
 
-  if (!isOpen) {
+  if (!isOpen || !portalHost) {
     return null;
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[var(--sf-z-scrim)] flex items-center justify-center p-4">
       <div
         aria-hidden="true"
@@ -315,12 +405,17 @@ export function ConfirmDialog({
             variant={destructive ? "destructive" : "primary"}
             isPending={isPending}
             pendingLabel={pendingLabel}
-            onClick={onConfirm}
+            onClick={() => {
+              if (!isPending) {
+                onConfirm();
+              }
+            }}
           >
             {confirmLabel}
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalHost
   );
 }

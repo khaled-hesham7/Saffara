@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState, type FormEvent } from "react";
 import { LocaleSwitcher } from "@/components/foundation/LocaleSwitcher";
 import {
   Button,
@@ -34,10 +34,14 @@ import {
 } from "@/components/suffara";
 import { getDirection, type Direction, type Locale } from "@/i18n/config";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { formatMinorUnitsExact, parseExactDecimalInput } from "@/lib/money";
 import {
   getFictionalS04Slots,
   getShowcaseCopy,
 } from "./showcase-copy";
+
+// Fictional showcase-only limit (400.00 EGP in piasters). NOT a global business rule.
+const SHOWCASE_DEMO_MAX_MINOR_UNITS = 40_000;
 
 interface DemoScheduleRow {
   readonly id: string;
@@ -70,13 +74,22 @@ export function M02Showcase({
   const pendingTimerRef = useRef<number | null>(null);
 
   // Field / choice validation demo
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const depositInputRef = useRef<HTMLInputElement>(null);
+  const paymentGroupRef = useRef<HTMLDivElement>(null);
+
   const [customerName, setCustomerName] = useState("محمد عبد الرحمن إبراهيم — فرقة الجمعة");
   const [phoneValue, setPhoneValue] = useState("01000000000");
-  const [depositValue, setDepositValue] = useState("100");
+  const [depositRaw, setDepositRaw] = useState("100");
   const [sportValue, setSportValue] = useState("football");
   const [paymentChoice, setPaymentChoice] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
-  const [showErrors, setShowErrors] = useState(false);
+  const [touched, setTouched] = useState<{
+    name?: boolean;
+    deposit?: boolean;
+    payment?: boolean;
+  }>({});
+  const [submitted, setSubmitted] = useState(false);
 
   // Table selection
   const [selectedRowId, setSelectedRowId] = useState<string>("row-0100");
@@ -90,15 +103,63 @@ export function M02Showcase({
   const [toastOpen, setToastOpen] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
 
-  const numericDeposit = Number(depositValue);
-  const nameInvalid = showErrors && customerName.trim().length < 2;
-  const depositInvalid =
-    showErrors &&
-    (depositValue.trim() === "" ||
-      Number.isNaN(numericDeposit) ||
-      numericDeposit < 0 ||
-      numericDeposit > 400);
-  const paymentInvalid = showErrors && paymentChoice === "";
+  const parsedDeposit = parseExactDecimalInput(depositRaw, {
+    maxDecimals: 2,
+    allowNegative: false,
+  });
+
+  const getNameError = () =>
+    customerName.trim().length < 2 ? copy.textFieldError : undefined;
+
+  const getDepositError = () => {
+    if (parsedDeposit.status === "empty") {
+      return copy.moneyFieldEmptyError;
+    }
+    if (parsedDeposit.status === "invalid") {
+      return copy.moneyFieldFormatError;
+    }
+    if (
+      parsedDeposit.minorUnits < 0 ||
+      parsedDeposit.minorUnits > SHOWCASE_DEMO_MAX_MINOR_UNITS
+    ) {
+      return copy.moneyFieldError;
+    }
+    return undefined;
+  };
+
+  const getPaymentError = () =>
+    paymentChoice === "" ? copy.paymentError : undefined;
+
+  const nameError = submitted || touched.name ? getNameError() : undefined;
+  const depositError = submitted || touched.deposit ? getDepositError() : undefined;
+  const paymentError = submitted || touched.payment ? getPaymentError() : undefined;
+
+  const exactBalanceMinorUnits =
+    parsedDeposit.status === "valid" &&
+    parsedDeposit.minorUnits >= 0 &&
+    parsedDeposit.minorUnits <= SHOWCASE_DEMO_MAX_MINOR_UNITS
+      ? SHOWCASE_DEMO_MAX_MINOR_UNITS - parsedDeposit.minorUnits
+      : null;
+
+  const handleValidateSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSubmitted(true);
+
+    if (getNameError()) {
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (getDepositError()) {
+      depositInputRef.current?.focus();
+      return;
+    }
+    if (getPaymentError()) {
+      const firstRadio = paymentGroupRef.current?.querySelector<HTMLInputElement>(
+        'input[type="radio"]'
+      );
+      firstRadio?.focus();
+    }
+  };
 
   const demoRows: DemoScheduleRow[] = [
     {
@@ -237,26 +298,28 @@ export function M02Showcase({
   return (
     <div dir={previewDir} className="min-h-screen bg-[var(--sf-canvas)] text-[var(--sf-text)]">
       <header
-        className="sticky top-0 z-[var(--sf-z-header)] border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]"
+        className="static border-b border-[var(--sf-divider)] bg-[var(--sf-surface)] sm:sticky sm:top-0 sm:z-[var(--sf-z-header)]"
         style={{ boxShadow: "var(--sf-shadow-nav)" }}
       >
-        <div className="mx-auto flex max-w-[var(--sf-container-workspace)] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] text-[var(--sf-on-action)]">
-              <WhistleMark className="h-6 w-6" />
+        <div className="mx-auto flex max-w-[var(--sf-container-workspace)] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] text-[var(--sf-on-action)] sm:h-10 sm:w-10">
+              <WhistleMark className="h-5 w-5 sm:h-6 sm:w-6" />
             </span>
             <div className="min-w-0">
               <span className="sf-bidi-isolate block text-base font-bold leading-tight text-[var(--sf-text)]" lang="en">
                 Suffara
               </span>
-              <span className="block truncate text-xs text-[var(--sf-text-secondary)]">
+              <span className="hidden truncate text-xs text-[var(--sf-text-secondary)] sm:block">
                 {copy.banner}
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <DirectionBadge dir={previewDir} />
+            <span className="hidden sm:inline-flex">
+              <DirectionBadge dir={previewDir} />
+            </span>
             <PreviewSegmentedControl
               legend={copy.previewDirLegend}
               value={previewDir}
@@ -429,75 +492,99 @@ export function M02Showcase({
               {copy.fieldsLead}
             </p>
           </div>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <TextField
-              label={copy.textFieldLabel}
-              required
-              hint={copy.textFieldHint}
-              placeholder={copy.textFieldPlaceholder}
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              error={nameInvalid ? copy.textFieldError : undefined}
+          <form noValidate onSubmit={handleValidateSubmit} className="space-y-5">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <TextField
+                ref={nameInputRef}
+                label={copy.textFieldLabel}
+                required
+                hint={copy.textFieldHint}
+                placeholder={copy.textFieldPlaceholder}
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+                error={nameError}
+              />
+              <PhoneField
+                label={copy.phoneFieldLabel}
+                hint={copy.phoneFieldHint}
+                value={phoneValue}
+                onNormalizedChange={setPhoneValue}
+              />
+              <div className="space-y-1.5">
+                <MoneyField
+                  ref={depositInputRef}
+                  label={copy.moneyFieldLabel}
+                  currencyUnit={locale === "ar" ? "ج.م" : "EGP"}
+                  required
+                  hint={`${copy.moneyFieldHint} ${copy.moneyFieldShowcaseScope}`}
+                  value={depositRaw}
+                  onChange={(e) => setDepositRaw(e.target.value)}
+                  onBlur={() => setTouched((t) => ({ ...t, deposit: true }))}
+                  error={depositError}
+                />
+                {exactBalanceMinorUnits !== null ? (
+                  <p className="text-xs text-[var(--sf-text-secondary)]">
+                    {copy.moneyFieldRemainingLabel}:{" "}
+                    <span className="font-semibold text-[var(--sf-text)]">
+                      <span className="sf-bidi-isolate sf-tabular">
+                        {formatMinorUnitsExact(exactBalanceMinorUnits, 2)}
+                      </span>{" "}
+                      {locale === "ar" ? "ج.م" : "EGP"}
+                    </span>
+                  </p>
+                ) : null}
+              </div>
+              <NumberField
+                label={copy.numberFieldLabel}
+                readOnly
+                readOnlyText={copy.readOnlyTag}
+                value={copy.numberFieldReadOnly}
+              />
+              <SelectField
+                label={copy.selectLabel}
+                placeholder={copy.selectPlaceholder}
+                value={sportValue}
+                onChange={(e) => setSportValue(e.target.value)}
+                options={[
+                  { value: "football", label: copy.sportFootball },
+                  { value: "padel", label: copy.sportPadel },
+                  { value: "tennis", label: copy.sportTennis },
+                ]}
+              />
+            </div>
+            <div ref={paymentGroupRef}>
+              <RadioChoiceGroup
+                name="m02-payment-intent"
+                legend={copy.paymentLegend}
+                hint={copy.paymentHint}
+                required
+                value={paymentChoice}
+                onChange={(val) => {
+                  setPaymentChoice(val);
+                  setTouched((t) => ({ ...t, payment: true }));
+                }}
+                error={paymentError}
+                orientation="horizontal"
+                options={[
+                  { value: "full", label: copy.paymentFull },
+                  { value: "deposit", label: copy.paymentDeposit },
+                  { value: "unpaid", label: copy.paymentUnpaid },
+                ]}
+              />
+            </div>
+            <CheckboxField
+              label={copy.checkboxLabel}
+              description={copy.checkboxDesc}
+              checked={acknowledged}
+              onChange={setAcknowledged}
             />
-            <PhoneField
-              label={copy.phoneFieldLabel}
-              hint={copy.phoneFieldHint}
-              value={phoneValue}
-              onNormalizedChange={setPhoneValue}
-            />
-            <MoneyField
-              label={copy.moneyFieldLabel}
-              currencyUnit={locale === "ar" ? "ج.م" : "EGP"}
-              required
-              hint={copy.moneyFieldHint}
-              value={depositValue}
-              onNormalizedChange={setDepositValue}
-              error={depositInvalid ? copy.moneyFieldError : undefined}
-            />
-            <NumberField
-              label={copy.numberFieldLabel}
-              readOnly
-              readOnlyText={copy.readOnlyTag}
-              value={copy.numberFieldReadOnly}
-            />
-            <SelectField
-              label={copy.selectLabel}
-              placeholder={copy.selectPlaceholder}
-              value={sportValue}
-              onChange={(e) => setSportValue(e.target.value)}
-              options={[
-                { value: "football", label: copy.sportFootball },
-                { value: "padel", label: copy.sportPadel },
-                { value: "tennis", label: copy.sportTennis },
-              ]}
-            />
-          </div>
-          <RadioChoiceGroup
-            name="m02-payment-intent"
-            legend={copy.paymentLegend}
-            hint={copy.paymentHint}
-            required
-            value={paymentChoice}
-            onChange={setPaymentChoice}
-            error={paymentInvalid ? copy.paymentError : undefined}
-            orientation="horizontal"
-            options={[
-              { value: "full", label: copy.paymentFull },
-              { value: "deposit", label: copy.paymentDeposit },
-              { value: "unpaid", label: copy.paymentUnpaid },
-            ]}
-          />
-          <CheckboxField
-            label={copy.checkboxLabel}
-            description={copy.checkboxDesc}
-            checked={acknowledged}
-            onChange={setAcknowledged}
-          />
-          <div>
-            <Button variant="primary" onClick={() => setShowErrors(true)}>
-              {copy.validateBtn}
-            </Button>
-          </div>
+            <div>
+              <Button type="submit" variant="primary">
+                {copy.validateBtn}
+              </Button>
+            </div>
+          </form>
         </section>
 
         {/* 4. Status Badges */}

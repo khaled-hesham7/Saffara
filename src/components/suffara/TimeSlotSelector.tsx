@@ -1,8 +1,13 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { twMerge } from "tailwind-merge";
-import { formatCurrency, formatDate, formatTime } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatTime,
+  normalizeDigits,
+} from "@/lib/format";
 import type { Locale } from "@/i18n/config";
 import { CheckIcon, ClockIcon } from "./Icons";
 import { StatusBadge } from "./StatusBadge";
@@ -45,6 +50,43 @@ export interface TimeSlotSelectorProps {
   className?: string;
 }
 
+function clockToSortableSeconds(clock: string): number {
+  const match = normalizeDigits(clock.trim()).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const second = match[3] !== undefined ? Number(match[3]) : 0;
+  if (hour > 23 || minute > 59 || second > 59) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return hour * 3600 + minute * 60 + second;
+}
+
+/**
+ * Returns a new array sorted strictly chronologically by actual calendar date
+ * (`YYYY-MM-DD`) and start clock time (`HH:mm:ss`), with deterministic ID tie-break.
+ * Preserves all D29 properties without mutating the input array.
+ */
+export function sortTimeSlotsChronologically(
+  slots: readonly TimeSlotItem[]
+): TimeSlotItem[] {
+  return [...slots].sort((a, b) => {
+    const dateA = normalizeDigits(a.actualDate.trim());
+    const dateB = normalizeDigits(b.actualDate.trim());
+    if (dateA !== dateB) {
+      return dateA.localeCompare(dateB);
+    }
+    const secA = clockToSortableSeconds(a.startClock);
+    const secB = clockToSortableSeconds(b.startClock);
+    if (secA !== secB) {
+      return secA - secB;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
 export function TimeSlotSelector({
   name,
   locale,
@@ -57,35 +99,41 @@ export function TimeSlotSelector({
 }: TimeSlotSelectorProps) {
   const groupId = useId();
   const hintId = hint ? `${groupId}-hint` : undefined;
+  const orderedSlots = useMemo(() => sortTimeSlotsChronologically(slots), [slots]);
 
   return (
     <fieldset
       className={twMerge("flex flex-col gap-3", className)}
       aria-describedby={hintId}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <legend className="text-sm font-semibold text-[var(--sf-text)]">
-          {labels.legend}
-        </legend>
-        {selectedId ? (
-          <button
-            type="button"
-            onClick={() => onSelect(null)}
-            className="min-h-[36px] rounded-[var(--sf-radius-control)] px-2.5 text-xs font-semibold text-[var(--sf-action)] underline underline-offset-4 hover:bg-[var(--sf-surface-selected)]"
-          >
-            {labels.clearSelectionLabel}
-          </button>
-        ) : null}
-      </div>
+      {/* legend MUST be the direct first child of fieldset for accessible group naming */}
+      <legend className="text-sm font-semibold text-[var(--sf-text)]">
+        {labels.legend}
+      </legend>
 
-      {hint ? (
-        <p id={hintId} className="text-xs leading-[1.6] text-[var(--sf-text-secondary)]">
-          {hint}
-        </p>
+      {hint || selectedId ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {hint ? (
+            <p id={hintId} className="text-xs leading-[1.6] text-[var(--sf-text-secondary)]">
+              {hint}
+            </p>
+          ) : (
+            <span />
+          )}
+          {selectedId ? (
+            <button
+              type="button"
+              onClick={() => onSelect(null)}
+              className="sf-touch-target inline-flex items-center justify-center rounded-[var(--sf-radius-control)] px-3 text-xs font-semibold text-[var(--sf-action)] underline underline-offset-4 hover:bg-[var(--sf-surface-selected)]"
+            >
+              {labels.clearSelectionLabel}
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {slots.map((slot) => {
+        {orderedSlots.map((slot) => {
           const isSelected = selectedId === slot.id;
           const isDisabled = slot.state !== "available";
           const inputId = `${groupId}-${slot.id}`;
