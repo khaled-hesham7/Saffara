@@ -9,6 +9,7 @@ const NEXT_STATIC_DIR = path.resolve(__dirname, "../.next/static");
 const EXPECT_ISOLATED = process.env.SUFFARA_EXPECT_ISOLATED !== "false";
 
 const FORBIDDEN_MARKERS = [
+  // M02 showcase fixtures
   "Floodlights Demo Pitch",
   "01000000000",
   "slot-0100",
@@ -18,6 +19,16 @@ const FORBIDDEN_MARKERS = [
   "showcase-copy",
   "محمد عبد الرحمن إبراهيم",
   "فريق شباب المعادي",
+  // M03 shell review fixtures
+  "M03ShellReview",
+  "m03-fixtures",
+  "Nile Demo Pitch",
+  "ملعب النيل التجريبي",
+  "custom.unknown_perm",
+  "staff_restricted",
+  "owner_restricted",
+  "Omar Hassan",
+  "عمر حسن",
 ];
 
 function walkFiles(dir) {

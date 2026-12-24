@@ -1,0 +1,320 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { twMerge } from "tailwind-merge";
+import { InlineAlert, LoadingRegion, Sheet, WhistleMark } from "@/components/suffara";
+import {
+  getAdminNavItems,
+  getPartnerNavItems,
+  getPermittedShell,
+  type AccessContext,
+  type AppRouteKey,
+  type NavItemDescriptor,
+} from "@/features/identity/access";
+import { AccountMenu } from "./AccountMenu";
+import { Breadcrumbs } from "./Breadcrumbs";
+import { MenuIcon, NavGlyph, PanelToggleIcon } from "./ShellIcons";
+import type { ShellCopy } from "./shell-copy";
+import type { BreadcrumbItem, ShellNavigationEvent } from "./shell-types";
+
+export interface WorkspaceShellProps {
+  context: AccessContext;
+  copy: ShellCopy;
+  activeRoute: AppRouteKey;
+  breadcrumbs: readonly BreadcrumbItem[];
+  languageControl?: ReactNode;
+  roleLabel?: string;
+  initialCollapsed?: boolean;
+  onNavigate?: (event: ShellNavigationEvent) => void;
+  onSignOut?: () => void;
+  children: ReactNode;
+  className?: string;
+}
+
+/**
+ * Adapted TailAdmin workspace shell for Venue Operators & Platform Administrators (D09 + D31).
+ * - Logical CSS alignment only (`border-e`, `border-s-4`, mirrored drawer from logical `start`).
+ * - Explicit Expand/Collapse rail toggle (`256px` <-> `76px`, no hover-only expansion).
+ * - Never flashes unauthorized navigation during loading, restricted, or missing-permission states.
+ */
+export function WorkspaceShell({
+  context,
+  copy,
+  activeRoute,
+  breadcrumbs,
+  languageControl,
+  roleLabel,
+  initialCollapsed = false,
+  onNavigate,
+  onSignOut,
+  children,
+  className,
+}: WorkspaceShellProps) {
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const shellKind = getPermittedShell(context);
+  const isAdmin = shellKind === "admin";
+  const isLoading = shellKind === "loading";
+  const isRestrictedPartner = shellKind === "restricted_partner";
+
+  const navItems: readonly NavItemDescriptor[] = isLoading
+    ? []
+    : isAdmin
+    ? getAdminNavItems(context)
+    : getPartnerNavItems(context);
+
+  const navLabel = isAdmin ? copy.adminNavLabel : copy.workspaceNavLabel;
+  const workspaceHeading = isAdmin
+    ? copy.adminWorkspaceTitle
+    : context.tenantName ?? copy.partnerWorkspaceTitle;
+
+  const isEmptyActiveStaff =
+    !isLoading &&
+    !isAdmin &&
+    !isRestrictedPartner &&
+    context.role === "tenant_staff" &&
+    navItems.length === 0;
+
+  const isRestrictedStaff =
+    isRestrictedPartner && context.role === "tenant_staff";
+
+  const handleNavClick = (routeId: AppRouteKey, href: string) => {
+    setDrawerOpen(false);
+    onNavigate?.({ routeId, href });
+  };
+
+  const renderNavList = (isCompactRail: boolean) => {
+    if (isLoading) {
+      return (
+        <div className="space-y-2 p-2">
+          <div className="h-9 rounded-[var(--sf-radius-control)] bg-[var(--sf-neutral-200)] animate-pulse motion-reduce:animate-none" />
+          <div className="h-9 rounded-[var(--sf-radius-control)] bg-[var(--sf-neutral-200)] animate-pulse motion-reduce:animate-none" />
+        </div>
+      );
+    }
+
+    if (navItems.length === 0) {
+      return null;
+    }
+
+    const renderItem = (item: NavItemDescriptor) => {
+      const active = activeRoute === item.id;
+      const label = copy.routeLabels[item.id];
+      return (
+        <li key={item.id}>
+          <button
+            type="button"
+            title={isCompactRail ? label : undefined}
+            aria-label={isCompactRail ? label : undefined}
+            aria-current={active ? "page" : undefined}
+            onClick={() => handleNavClick(item.id, item.href)}
+            className={twMerge(
+              "flex min-h-[44px] w-full items-center gap-3 rounded-[var(--sf-radius-control)] text-sm font-semibold transition-colors duration-[var(--sf-duration-select)]",
+              isCompactRail ? "justify-center px-2" : "px-3 text-start",
+              active
+                ? "border-s-4 border-s-[var(--sf-action)] bg-[var(--sf-surface-selected)] text-[var(--sf-action)]"
+                : "text-[var(--sf-text)] hover:bg-[var(--sf-canvas)]"
+            )}
+          >
+            <NavGlyph kind={item.icon} className="h-5 w-5 shrink-0" />
+            {isCompactRail ? null : <span className="truncate">{label}</span>}
+          </button>
+        </li>
+      );
+    };
+
+    if (isAdmin) {
+      return (
+        <div className="space-y-2">
+          {!isCompactRail ? (
+            <p className="px-3 text-xs font-semibold text-[var(--sf-text-secondary)]">
+              {copy.adminStatusGroupLabel}
+            </p>
+          ) : null}
+          <ul className="flex flex-col gap-1">{navItems.map(renderItem)}</ul>
+        </div>
+      );
+    }
+
+    const primaryOps = navItems.filter(
+      (i) => i.id !== "partner_staff" && i.id !== "partner_subscription"
+    );
+    const ownerControls = navItems.filter(
+      (i) => i.id === "partner_staff" || i.id === "partner_subscription"
+    );
+
+    return (
+      <div className="space-y-5">
+        {primaryOps.length > 0 ? (
+          <div className="space-y-2">
+            {!isCompactRail ? (
+              <p className="px-3 text-xs font-semibold text-[var(--sf-text-secondary)]">
+                {copy.partnerPrimaryGroupLabel}
+              </p>
+            ) : null}
+            <ul className="flex flex-col gap-1">{primaryOps.map(renderItem)}</ul>
+          </div>
+        ) : null}
+
+        {ownerControls.length > 0 ? (
+          <div className="space-y-2 border-t border-[var(--sf-divider)] pt-4">
+            {!isCompactRail ? (
+              <p className="px-3 text-xs font-semibold text-[var(--sf-text-secondary)]">
+                {copy.partnerOwnerGroupLabel}
+              </p>
+            ) : null}
+            <ul className="flex flex-col gap-1">{ownerControls.map(renderItem)}</ul>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  const sidebarWidthClass = collapsed ? "lg:w-[76px]" : "lg:w-[264px]";
+
+  return (
+    <div
+      className={twMerge(
+        "flex min-h-[28rem] w-full max-w-full overflow-hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] text-[var(--sf-text)]",
+        className
+      )}
+    >
+      {/* Desktop sidebar / compact rail (logical start edge via flex order) */}
+      <aside
+        data-collapsed={collapsed || undefined}
+        className={twMerge(
+          "hidden shrink-0 flex-col border-e border-[var(--sf-divider)] bg-[var(--sf-surface)] transition-[width] duration-[var(--sf-duration-overlay)] lg:flex",
+          sidebarWidthClass
+        )}
+      >
+        <div
+          className={twMerge(
+            "flex min-h-[64px] items-center border-b border-[var(--sf-divider)] px-3 py-3",
+            collapsed ? "justify-center" : "justify-between gap-2"
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] text-[var(--sf-on-action)]">
+              <WhistleMark className="h-5 w-5" />
+            </span>
+            {collapsed ? null : (
+              <div className="min-w-0">
+                <span className="sf-bidi-isolate block text-sm font-bold leading-tight text-[var(--sf-text)]" lang="en">
+                  {copy.brandName}
+                </span>
+                <span className="line-clamp-2 text-xs leading-snug text-[var(--sf-text-secondary)]">
+                  {workspaceHeading}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <nav aria-label={navLabel} className="flex-1 overflow-y-auto px-2 py-4">
+          {renderNavList(collapsed)}
+        </nav>
+
+        <div className="border-t border-[var(--sf-divider)] p-2">
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? copy.expandSidebarLabel : copy.collapseSidebarLabel}
+            onClick={() => setCollapsed((prev) => !prev)}
+            className={twMerge(
+              "flex min-h-[44px] w-full items-center gap-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] text-xs font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]",
+              collapsed ? "justify-center px-2" : "px-3"
+            )}
+          >
+            <PanelToggleIcon className="h-4 w-4 shrink-0" />
+            {collapsed ? null : (
+              <span>{copy.collapseSidebarLabel}</span>
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main workspace column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header
+          className="flex min-h-[64px] flex-wrap items-center justify-between gap-2 border-b border-[var(--sf-divider)] bg-[var(--sf-surface)] px-3 py-2.5 sm:flex-nowrap sm:gap-3 sm:px-5"
+          style={{ boxShadow: "var(--sf-shadow-nav)" }}
+        >
+          <div className="order-1 flex min-w-0 items-center gap-2 sm:flex-1 sm:gap-2.5">
+            <button
+              type="button"
+              aria-label={copy.menuOpenLabel}
+              onClick={() => setDrawerOpen(true)}
+              className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)] lg:hidden"
+            >
+              <MenuIcon className="h-5 w-5" />
+            </button>
+            <Breadcrumbs
+              label={copy.breadcrumbLabel}
+              items={breadcrumbs}
+              className="hidden sm:block"
+            />
+          </div>
+
+          <div className="order-2 flex shrink-0 items-center gap-2 sm:order-3">
+            {languageControl}
+            {isLoading ? (
+              <span className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius-control)] border border-dashed border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-xs text-[var(--sf-text-secondary)]">
+                {copy.identityLoadingLabel}
+              </span>
+            ) : (
+              <AccountMenu
+                userName={context.userName ?? copy.myAccountLabel}
+                roleLabel={roleLabel}
+                copy={copy}
+                onAccount={() => handleNavClick("account", "/account")}
+                onSignOut={onSignOut}
+              />
+            )}
+          </div>
+
+          <Breadcrumbs
+            label={copy.breadcrumbLabel}
+            items={breadcrumbs}
+            className="order-3 basis-full border-t border-[var(--sf-divider)] pt-2 sm:hidden"
+          />
+        </header>
+
+        <main className="mx-auto w-full max-w-[var(--sf-container-workspace)] flex-1 space-y-4 p-4 sm:p-6">
+          {isLoading ? (
+            <LoadingRegion label={copy.identityLoadingLabel} />
+          ) : isRestrictedPartner ? (
+            <InlineAlert
+              tone="warning"
+              title={copy.restrictedPartnerTitle}
+              description={
+                isRestrictedStaff
+                  ? copy.restrictedStaffBody
+                  : copy.restrictedOwnerBody
+              }
+            />
+          ) : isEmptyActiveStaff ? (
+            <InlineAlert
+              tone="warning"
+              title={copy.emptyStaffTitle}
+              description={copy.emptyStaffBody}
+            />
+          ) : null}
+
+          {!isLoading ? children : null}
+        </main>
+      </div>
+
+      {/* Mobile navigation drawer anchored at logical start */}
+      <Sheet
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        side="start"
+        title={workspaceHeading}
+        closeLabel={copy.menuCloseLabel}
+      >
+        <nav aria-label={navLabel}>{renderNavList(false)}</nav>
+      </Sheet>
+    </div>
+  );
+}

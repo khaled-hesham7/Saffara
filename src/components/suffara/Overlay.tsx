@@ -210,7 +210,7 @@ export interface SheetProps {
   description?: string;
   footer?: ReactNode;
   children: ReactNode;
-  side?: "end" | "center";
+  side?: "start" | "end" | "center";
   className?: string;
 }
 
@@ -247,6 +247,8 @@ export function Sheet({
         "fixed inset-0 z-[var(--sf-z-scrim)] flex",
         side === "center"
           ? "items-center justify-center p-4"
+          : side === "start"
+          ? "items-stretch justify-start"
           : "items-stretch justify-end"
       )}
     >
@@ -267,6 +269,8 @@ export function Sheet({
           "relative z-[var(--sf-z-modal)] flex max-h-full flex-col border border-[var(--sf-divider)] bg-[var(--sf-surface)] text-[var(--sf-text)]",
           side === "center"
             ? "w-full max-w-[30rem] rounded-[var(--sf-radius-panel)]"
+            : side === "start"
+            ? "w-full max-w-[20rem] border-e"
             : "w-full max-w-[26rem] border-s",
           className
         )}

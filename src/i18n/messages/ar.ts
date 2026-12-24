@@ -2,9 +2,9 @@ import type { Dictionary } from "../dictionaries";
 
 export const arDictionary: Dictionary = {
   meta: {
-    title: "صفارة · مكتبة المكونات المشتركة ومعرض M02",
+    title: "صفارة · الهياكل والتنقل حسب الصلاحيات (مراجعة M03)",
     description:
-      "معرض تفاعلي معزول للتحقق من مكونات Floodlights القابلة لإعادة الاستخدام في العربي RTL والإنجليزي LTR.",
+      "مراجعة معزولة لهياكل الصفحات العامة ولوحة المنشأة وإدارة المنصة وسياسة الصلاحيات في العربي RTL والإنجليزي LTR.",
   },
   common: {
     brandName: "Suffara",
