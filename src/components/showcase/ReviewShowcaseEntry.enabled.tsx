@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Locale } from "@/i18n/config";
-import { M03ShellReview } from "./M03ShellReview";
+import { M04PrototypeWorkbench } from "./M04PrototypeWorkbench";
 
 export function ReviewShowcaseEntry({
   locale,
@@ -11,7 +11,7 @@ export function ReviewShowcaseEntry({
 }) {
   return (
     <Suspense fallback={null}>
-      <M03ShellReview locale={locale} switchLabel={switchLabel} />
+      <M04PrototypeWorkbench locale={locale} switchLabel={switchLabel} />
     </Suspense>
   );
 }

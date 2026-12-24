@@ -29,6 +29,19 @@ const FORBIDDEN_MARKERS = [
   "owner_restricted",
   "Omar Hassan",
   "عمر حسن",
+  // M04 S10 prototype fixtures
+  "M04PrototypeWorkbench",
+  "m04-fixtures",
+  "S10DayScheduleView",
+  "محمد عبد الرحمن إبراهيم أبو المجد",
+  "Mohamed Abdelrahman Ibrahim Abo Elmagd",
+  "Alpha FC",
+  "MNL-DEMO-",
+  "REC-DEMO-",
+  "Padel Court 1 (demo)",
+  "ملعب بادل 1 (تجريبي)",
+  "Unresolved Hours Pitch",
+  "ملعب ساعات غير مؤكدة",
 ];
 
 function walkFiles(dir) {

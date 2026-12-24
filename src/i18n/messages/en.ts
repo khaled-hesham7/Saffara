@@ -2,9 +2,9 @@ import type { Dictionary } from "../dictionaries";
 
 export const enDictionary: Dictionary = {
   meta: {
-    title: "Suffara · Shells & permitted navigation (M03 review)",
+    title: "Suffara · S10 Day Schedule Prototype (M04)",
     description:
-      "Isolated review surface verifying public, operator, and administrator shells with role-based navigation policies.",
+      "Isolated interactive S10 day schedule prototype with fictional data for visual sign-off before production implementation.",
   },
   common: {
     brandName: "Suffara",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { forwardRef, useId, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 import { SpinnerIcon } from "./Icons";
 
@@ -47,23 +47,26 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   lg: "min-h-[48px] px-6 py-2.5 text-base",
 };
 
-export function Button({
-  type = "button",
-  variant = "primary",
-  size = "md",
-  leadingIcon,
-  trailingIcon,
-  isPending = false,
-  pendingLabel,
-  disabled = false,
-  disabledReason,
-  fullWidth = false,
-  className,
-  onClick,
-  children,
-  "aria-describedby": ariaDescribedBy,
-  ...rest
-}: ButtonProps) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    type = "button",
+    variant = "primary",
+    size = "md",
+    leadingIcon,
+    trailingIcon,
+    isPending = false,
+    pendingLabel,
+    disabled = false,
+    disabledReason,
+    fullWidth = false,
+    className,
+    onClick,
+    children,
+    "aria-describedby": ariaDescribedBy,
+    ...rest
+  },
+  ref
+) {
   const reasonId = useId();
   const isDisabled = disabled || isPending;
   const describedBy = [ariaDescribedBy, disabledReason ? reasonId : undefined]
@@ -82,6 +85,7 @@ export function Button({
   return (
     <span className={twMerge("inline-flex flex-col gap-1", fullWidth && "w-full")}>
       <button
+        ref={ref}
         type={type}
         disabled={isDisabled}
         aria-busy={isPending || undefined}
@@ -131,7 +135,7 @@ export function Button({
       ) : null}
     </span>
   );
-}
+});
 
 export interface IconButtonProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "disabled"> {

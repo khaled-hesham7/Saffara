@@ -2,9 +2,9 @@ import type { Dictionary } from "../dictionaries";
 
 export const arDictionary: Dictionary = {
   meta: {
-    title: "صفارة · الهياكل والتنقل حسب الصلاحيات (مراجعة M03)",
+    title: "Suffara · النموذج الأوّلي لجدول اليوم S10 (M04)",
     description:
-      "مراجعة معزولة لهياكل الصفحات العامة ولوحة المنشأة وإدارة المنصة وسياسة الصلاحيات في العربي RTL والإنجليزي LTR.",
+      "نموذج أوّلي تفاعلي لجدول اليوم (S10) ببيانات وهمية معزولة للاعتماد البصري قبل تنفيذ شاشات الإنتاج.",
   },
   common: {
     brandName: "Suffara",

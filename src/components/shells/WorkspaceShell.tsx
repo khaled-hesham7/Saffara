@@ -26,6 +26,9 @@ export interface WorkspaceShellProps {
   breadcrumbs: readonly BreadcrumbItem[];
   languageControl?: ReactNode;
   roleLabel?: string;
+  /** Optional controlled collapsed state (e.g. auto-compact when a wide table + inspector open). */
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
   initialCollapsed?: boolean;
   onNavigate?: (event: ShellNavigationEvent) => void;
   onSignOut?: () => void;
@@ -47,13 +50,20 @@ export function WorkspaceShell({
   breadcrumbs,
   languageControl,
   roleLabel,
+  collapsed: controlledCollapsed,
+  onCollapsedChange,
   initialCollapsed = false,
   onNavigate,
   onSignOut,
   children,
   className,
 }: WorkspaceShellProps) {
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [internalCollapsed, setInternalCollapsed] = useState(initialCollapsed);
+  const collapsed = controlledCollapsed ?? internalCollapsed;
+  const setCollapsed = (next: boolean) => {
+    setInternalCollapsed(next);
+    onCollapsedChange?.(next);
+  };
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const normalized = normalizeAccessContext(context);
@@ -252,7 +262,7 @@ export function WorkspaceShell({
               aria-label={
                 collapsed ? copy.expandSidebarLabel : copy.collapseSidebarLabel
               }
-              onClick={() => setCollapsed((prev) => !prev)}
+              onClick={() => setCollapsed(!collapsed)}
               className={twMerge(
                 "flex min-h-[44px] w-full items-center gap-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] text-xs font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]",
                 collapsed ? "justify-center px-2" : "px-3"
