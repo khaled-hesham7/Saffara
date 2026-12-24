@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useRef, useState,useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -224,9 +224,12 @@ const AppSidebar: React.FC = () => {
     </ul>
   );
 
-  const [openSubmenu, setOpenSubmenu] = useState<{
-    type: "main" | "others";
-    index: number;
+  const [manualSubmenu, setManualSubmenu] = useState<{
+    pathname: string;
+    value: {
+      type: "main" | "others";
+      index: number;
+    } | null;
   } | null>(null);
   const [subMenuHeight, setSubMenuHeight] = useState<Record<string, number>>(
     {}
@@ -234,58 +237,56 @@ const AppSidebar: React.FC = () => {
   const subMenuRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // const isActive = (path: string) => path === pathname;
-   const isActive = useCallback((path: string) => path === pathname, [pathname]);
+  const isActive = useCallback((path: string) => path === pathname, [pathname]);
 
-  useEffect(() => {
-    // Check if the current path matches any submenu item
-    let submenuMatched = false;
-    ["main", "others"].forEach((menuType) => {
+  const matchedSubmenu = ((): {
+    type: "main" | "others";
+    index: number;
+  } | null => {
+    for (const menuType of ["main", "others"] as const) {
       const items = menuType === "main" ? navItems : othersItems;
-      items.forEach((nav, index) => {
-        if (nav.subItems) {
-          nav.subItems.forEach((subItem) => {
-            if (isActive(subItem.path)) {
-              setOpenSubmenu({
-                type: menuType as "main" | "others",
-                index,
-              });
-              submenuMatched = true;
-            }
-          });
+      for (let index = 0; index < items.length; index++) {
+        const nav = items[index];
+        if (nav.subItems?.some((subItem) => subItem.path === pathname)) {
+          return { type: menuType, index };
         }
-      });
-    });
-
-    // If no submenu item matches, close the open submenu
-    if (!submenuMatched) {
-      setOpenSubmenu(null);
+      }
     }
-  }, [pathname,isActive]);
+    return null;
+  })();
+
+  const openSubmenu =
+    manualSubmenu && manualSubmenu.pathname === pathname
+      ? manualSubmenu.value
+      : matchedSubmenu;
+
+  const openSubmenuKey = openSubmenu
+    ? `${openSubmenu.type}-${openSubmenu.index}`
+    : null;
 
   useEffect(() => {
     // Set the height of the submenu items when the submenu is opened
-    if (openSubmenu !== null) {
-      const key = `${openSubmenu.type}-${openSubmenu.index}`;
-      if (subMenuRefs.current[key]) {
-        setSubMenuHeight((prevHeights) => ({
-          ...prevHeights,
-          [key]: subMenuRefs.current[key]?.scrollHeight || 0,
-        }));
-      }
+    if (openSubmenuKey !== null && subMenuRefs.current[openSubmenuKey]) {
+      const nextHeight = subMenuRefs.current[openSubmenuKey]?.scrollHeight || 0;
+      setSubMenuHeight((prevHeights) =>
+        prevHeights[openSubmenuKey] === nextHeight
+          ? prevHeights
+          : {
+              ...prevHeights,
+              [openSubmenuKey]: nextHeight,
+            }
+      );
     }
-  }, [openSubmenu]);
+  }, [openSubmenuKey]);
 
   const handleSubmenuToggle = (index: number, menuType: "main" | "others") => {
-    setOpenSubmenu((prevOpenSubmenu) => {
-      if (
-        prevOpenSubmenu &&
-        prevOpenSubmenu.type === menuType &&
-        prevOpenSubmenu.index === index
-      ) {
-        return null;
-      }
-      return { type: menuType, index };
-    });
+    const nextValue =
+      openSubmenu &&
+      openSubmenu.type === menuType &&
+      openSubmenu.index === index
+        ? null
+        : { type: menuType, index };
+    setManualSubmenu({ pathname, value: nextValue });
   };
 
   return (

@@ -1,9 +1,12 @@
-// svg.d.ts
+// Strictly typed SVGR component declarations for *.svg imports via @svgr/webpack.
 declare module "*.svg" {
-  import * as React from "react";
-  export const ReactComponent: React.FunctionComponent<
+  import type * as React from "react";
+
+  export type SvgComponent = React.FunctionComponent<
     React.SVGProps<SVGSVGElement> & { title?: string }
   >;
-  const src: string;
-  export default src;
+
+  export const ReactComponent: SvgComponent;
+  const SvgDefault: SvgComponent;
+  export default SvgDefault;
 }
