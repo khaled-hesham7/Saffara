@@ -1,0 +1,167 @@
+/*
+ * Suffara · Approved Floodlights Design Tokens (D31)
+ * Source of truth: frontend-handoff/06-BRAND-IDENTITY.md & 07-DESIGN-SYSTEM.md
+ * Palette A (Floodlights) owns all colors, typography, shape, elevation, and motion.
+ * C (Match Clock) contributes table column organization only (starting in M02/M04).
+ */
+
+:root {
+  /* Primitive color scales (use via semantic roles only) */
+  --sf-white: #ffffff;
+
+  --sf-pitch-50: #f0faf5;
+  --sf-pitch-100: #e1f2e9;
+  --sf-pitch-200: #aaefd4;
+  --sf-pitch-300: #8ce7c2;
+  --sf-pitch-400: #6cd4ac;
+  --sf-pitch-500: #299a78;
+  --sf-pitch-600: #09745b;
+  --sf-pitch-700: #005442;
+  --sf-pitch-800: #004234;
+  --sf-pitch-900: #092c29;
+  --sf-pitch-950: #062320;
+
+  --sf-neutral-50: #f3f7f2;
+  --sf-neutral-100: #e6efe9;
+  --sf-neutral-200: #d1dfd7;
+  --sf-neutral-300: #bed2c9;
+  --sf-neutral-400: #82a89a;
+  --sf-neutral-500: #647d74;
+  --sf-neutral-600: #405b54;
+  --sf-neutral-700: #25483f;
+  --sf-neutral-800: #153d34;
+  --sf-neutral-900: #0c2823;
+  --sf-neutral-950: #071e1b;
+
+  --sf-lime-50: #f8ffe8;
+  --sf-lime-100: #edffbf;
+  --sf-lime-200: #dfff89;
+  --sf-lime-300: #cbfa53;
+  --sf-lime-400: #abd932;
+  --sf-lime-500: #83ae16;
+  --sf-lime-600: #62840e;
+  --sf-lime-700: #49640c;
+  --sf-lime-800: #34490b;
+  --sf-lime-900: #263509;
+  --sf-lime-950: #152005;
+
+  /* Semantic roles — Light theme (default) */
+  --sf-canvas: var(--sf-neutral-50);
+  --sf-surface: var(--sf-white);
+  --sf-surface-selected: var(--sf-pitch-100);
+  --sf-text: var(--sf-neutral-900);
+  --sf-text-secondary: var(--sf-neutral-600);
+  --sf-border-control: var(--sf-neutral-500);
+  --sf-divider: var(--sf-neutral-200);
+
+  --sf-action: var(--sf-pitch-700);
+  --sf-action-hover: var(--sf-pitch-800);
+  --sf-action-pressed: var(--sf-pitch-900);
+  --sf-on-action: var(--sf-white);
+
+  --sf-call: var(--sf-pitch-900);
+  --sf-on-call: var(--sf-white);
+
+  /* Accent: reserved for small campaign signals; never white text on lime */
+  --sf-accent: var(--sf-lime-300);
+  --sf-on-accent: var(--sf-pitch-900);
+
+  /* Marketing dark band (identical in light and dark themes) */
+  --sf-campaign-bg: var(--sf-pitch-900);
+  --sf-campaign-text: var(--sf-white);
+  --sf-campaign-accent: var(--sf-lime-300);
+  --sf-campaign-on-accent: var(--sf-pitch-900);
+
+  /* Operational status foregrounds (always paired with text + icon) */
+  --sf-success: #14633b;
+  --sf-warning: #804500;
+  --sf-danger: #ac213a;
+  --sf-on-danger: var(--sf-white);
+  --sf-info: #135488;
+  --sf-focus: var(--sf-pitch-700);
+
+  /* Typography */
+  --sf-font-sans: var(--font-alexandria), "Tahoma", "Segoe UI", sans-serif;
+  --sf-font-display-en: var(--font-barlow-condensed), "Segoe UI", sans-serif;
+
+  /* Spacing scale (8 px primary rhythm) */
+  --sf-space-0: 0;
+  --sf-space-1: 0.125rem;  /* 2 px */
+  --sf-space-2: 0.25rem;   /* 4 px */
+  --sf-space-3: 0.5rem;    /* 8 px */
+  --sf-space-4: 0.75rem;   /* 12 px */
+  --sf-space-5: 1rem;      /* 16 px */
+  --sf-space-6: 1.25rem;   /* 20 px */
+  --sf-space-7: 1.5rem;    /* 24 px */
+  --sf-space-8: 2rem;      /* 32 px */
+  --sf-space-9: 2.5rem;    /* 40 px */
+  --sf-space-10: 3rem;     /* 48 px */
+  --sf-space-11: 3.5rem;   /* 56 px */
+  --sf-space-12: 4rem;     /* 64 px */
+  --sf-space-13: 4.5rem;   /* 72 px */
+  --sf-space-14: 6rem;     /* 96 px */
+
+  /* Radii */
+  --sf-radius-none: 0px;
+  --sf-radius-xs: 4px;
+  --sf-radius-control: 8px;
+  --sf-radius-panel: 12px;
+  --sf-radius-media: 16px;
+  --sf-radius-full: 9999px;
+
+  /* Elevation (flat-first; shadows reserved for raised nav, menus, modals) */
+  --sf-shadow-nav: 0 2px 8px rgb(9 44 41 / 8%);
+  --sf-shadow-menu: 0 8px 24px rgb(9 44 41 / 12%);
+  --sf-shadow-modal: 0 18px 48px rgb(9 44 41 / 18%);
+  --sf-scrim: rgb(6 35 32 / 44%);
+
+  /* Layer order */
+  --sf-z-content: 0;
+  --sf-z-sticky: 10;
+  --sf-z-header: 20;
+  --sf-z-nav: 30;
+  --sf-z-popover: 40;
+  --sf-z-scrim: 50;
+  --sf-z-modal: 60;
+  --sf-z-overlay-menu: 70;
+  --sf-z-notice: 80;
+
+  /* Motion */
+  --sf-duration-hover: 100ms;
+  --sf-duration-select: 140ms;
+  --sf-duration-overlay: 180ms;
+  --sf-duration-trace: 220ms;
+  --sf-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layout caps */
+  --sf-container-public: 1280px;
+  --sf-container-workspace: 1440px;
+  --sf-measure-reading: 68ch;
+  --sf-target-min: 44px;
+}
+
+/* Optional dark workspace roles (activated only after M04 prototype sign-off) */
+[data-theme="dark"] {
+  --sf-canvas: var(--sf-neutral-950);
+  --sf-surface: var(--sf-neutral-900);
+  --sf-surface-selected: var(--sf-neutral-800);
+  --sf-text: var(--sf-neutral-50);
+  --sf-text-secondary: var(--sf-neutral-300);
+  --sf-border-control: var(--sf-neutral-400);
+  --sf-divider: var(--sf-neutral-700);
+
+  --sf-action: var(--sf-pitch-300);
+  --sf-action-hover: var(--sf-pitch-200);
+  --sf-action-pressed: var(--sf-pitch-400);
+  --sf-on-action: var(--sf-pitch-900);
+
+  --sf-call: var(--sf-pitch-300);
+  --sf-on-call: var(--sf-pitch-900);
+
+  --sf-success: #8ce7ad;
+  --sf-warning: #ffd18a;
+  --sf-danger: #ff9baf;
+  --sf-on-danger: var(--sf-pitch-900);
+  --sf-info: #9bd2ff;
+  --sf-focus: var(--sf-lime-300);
+}

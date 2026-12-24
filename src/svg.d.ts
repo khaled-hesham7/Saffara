@@ -1,4 +1,4 @@
-// Strictly typed SVGR component declarations for *.svg imports via @svgr/webpack.
+// Strictly typed SVGR component declaration matching @svgr/webpack default exportType.
 declare module "*.svg" {
   import type * as React from "react";
 
@@ -6,7 +6,6 @@ declare module "*.svg" {
     React.SVGProps<SVGSVGElement> & { title?: string }
   >;
 
-  export const ReactComponent: SvgComponent;
   const SvgDefault: SvgComponent;
   export default SvgDefault;
 }

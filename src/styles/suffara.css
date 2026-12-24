@@ -1,0 +1,148 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-sf-canvas: var(--sf-canvas);
+  --color-sf-surface: var(--sf-surface);
+  --color-sf-surface-selected: var(--sf-surface-selected);
+  --color-sf-text: var(--sf-text);
+  --color-sf-text-secondary: var(--sf-text-secondary);
+  --color-sf-border-control: var(--sf-border-control);
+  --color-sf-divider: var(--sf-divider);
+  --color-sf-action: var(--sf-action);
+  --color-sf-action-hover: var(--sf-action-hover);
+  --color-sf-action-pressed: var(--sf-action-pressed);
+  --color-sf-on-action: var(--sf-on-action);
+  --color-sf-call: var(--sf-call);
+  --color-sf-on-call: var(--sf-on-call);
+  --color-sf-accent: var(--sf-accent);
+  --color-sf-on-accent: var(--sf-on-accent);
+  --color-sf-campaign-bg: var(--sf-campaign-bg);
+  --color-sf-campaign-text: var(--sf-campaign-text);
+  --color-sf-success: var(--sf-success);
+  --color-sf-warning: var(--sf-warning);
+  --color-sf-danger: var(--sf-danger);
+  --color-sf-info: var(--sf-info);
+  --color-sf-focus: var(--sf-focus);
+
+  --font-sans: var(--sf-font-sans);
+  --font-display-en: var(--sf-font-display-en);
+
+  --radius-sf-xs: var(--sf-radius-xs);
+  --radius-sf-control: var(--sf-radius-control);
+  --radius-sf-panel: var(--sf-radius-panel);
+  --radius-sf-media: var(--sf-radius-media);
+}
+
+@layer base {
+  html {
+    background-color: var(--sf-canvas);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    text-size-adjust: 100%;
+  }
+
+  /* Zero extra letter spacing for Arabic */
+  html[lang="ar"] {
+    letter-spacing: 0;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    background-color: var(--sf-canvas);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 1rem;
+    line-height: 1.75;
+    overflow-x: clip;
+  }
+
+  html[lang="en"] body {
+    line-height: 1.5;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--sf-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Logical, accessible skip link */
+.sf-skip-link {
+  position: fixed;
+  inset-block-start: -100%;
+  inset-inline-start: var(--sf-space-5);
+  z-index: var(--sf-z-notice);
+  padding-block: var(--sf-space-3);
+  padding-inline: var(--sf-space-5);
+  border-radius: var(--sf-radius-control);
+  background-color: var(--sf-call);
+  color: var(--sf-on-call);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sf-skip-link:focus-visible {
+  inset-block-start: var(--sf-space-4);
+  outline: 2px solid var(--sf-white);
+  outline-offset: 2px;
+}
+
+/* Campaign headline typography (Barlow Condensed for short English lines only) */
+.sf-campaign-headline-en {
+  font-family: var(--sf-font-display-en);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+.sf-campaign-headline-ar {
+  font-family: var(--sf-font-sans);
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.46;
+}
+
+/* Contrast-safe focus ring inside dark Pitch 900 marketing bands */
+.sf-on-dark-band :focus-visible {
+  outline: 2px solid var(--sf-white);
+  outline-offset: 2px;
+}
+
+/* Mixed-direction isolation for times, phones, emails, codes, and IDs */
+.sf-bidi-isolate {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+.sf-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Logical subtle divider rule */
+.sf-panel {
+  background-color: var(--sf-surface);
+  border: 1px solid var(--sf-divider);
+  border-radius: var(--sf-radius-panel);
+}
+
+/* Consistent touch target minimum (44 x 44 px) */
+.sf-touch-target {
+  min-block-size: var(--sf-target-min);
+  min-inline-size: var(--sf-target-min);
+}
