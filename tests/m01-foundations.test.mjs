@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import nextConfig from "../next.config.ts";
 import {
   DEFAULT_LOCALE,
   getAlternateLocale,
@@ -9,7 +13,6 @@ import {
 import {
   isExcludedPath,
   localizePath,
-  resolveLocaleProxyAction,
   sanitizePathname,
   switchLocaleHref,
 } from "../src/i18n/routing.ts";
@@ -25,6 +28,10 @@ import {
   normalizeDigits,
   resolveActualCalendarDate,
 } from "../src/lib/format.ts";
+import { isReviewSurfaceEnabled } from "../src/lib/review-gate.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const TOKENS_CSS_PATH = path.resolve(__dirname, "../src/styles/tokens.css");
 
 function collectLeafKeys(obj, prefix = "") {
   const keys = [];
@@ -41,8 +48,35 @@ function collectLeafKeys(obj, prefix = "") {
   return keys.sort();
 }
 
+function parseCssBlock(cssText, selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = cssText.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "m"));
+  assert.ok(match, `Missing CSS block for selector: ${selector}`);
+  const vars = new Map();
+  const declRe = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
+  let decl;
+  while ((decl = declRe.exec(match[1])) !== null) {
+    vars.set(decl[1].trim(), decl[2].trim());
+  }
+  return vars;
+}
+
+function resolveCssVar(name, vars, seen = new Set()) {
+  assert.ok(!seen.has(name), `Circular CSS variable reference detected at ${name}`);
+  const raw = vars.get(name);
+  assert.ok(raw !== undefined, `Missing CSS variable definition: ${name}`);
+  const varRefMatch = raw.match(/^var\((--[a-z0-9-]+)\)$/i);
+  if (varRefMatch) {
+    const nextSeen = new Set(seen);
+    nextSeen.add(name);
+    return resolveCssVar(varRefMatch[1], vars, nextSeen);
+  }
+  return raw;
+}
+
 function relativeLuminance(hex) {
-  const clean = hex.replace("#", "");
+  assert.match(hex, /^#[0-9a-f]{6}$/i, `Expected opaque 6-digit hex, got: ${hex}`);
+  const clean = hex.slice(1);
   const r = parseInt(clean.slice(0, 2), 16) / 255;
   const g = parseInt(clean.slice(2, 4), 16) / 255;
   const b = parseInt(clean.slice(4, 6), 16) / 255;
@@ -71,70 +105,71 @@ test("locale config enforces Arabic RTL default and strict locale normalization"
   assert.equal(getAlternateLocale("en"), "ar");
 });
 
-test("proxy resolver handles rewrites, 308 canonicalization, exclusions, and prevents loops", () => {
-  // Default Arabic unprefixed rewrite
-  assert.deepEqual(resolveLocaleProxyAction("/"), {
-    type: "rewrite",
-    destination: "/ar",
-  });
-  assert.deepEqual(resolveLocaleProxyAction("/explore", "?city=cairo"), {
-    type: "rewrite",
-    destination: "/ar/explore?city=cairo",
-  });
+test("actual next.config.ts defines canonical /ar redirects and safe afterFiles rewrites", async () => {
+  assert.equal(typeof nextConfig.redirects, "function");
+  assert.equal(typeof nextConfig.rewrites, "function");
 
-  // Explicit /ar canonicalized to unprefixed via 308
-  assert.deepEqual(resolveLocaleProxyAction("/ar"), {
-    type: "redirect",
-    destination: "/",
-    status: 308,
-  });
-  assert.deepEqual(resolveLocaleProxyAction("/ar/explore", "?page=2"), {
-    type: "redirect",
-    destination: "/explore?page=2",
-    status: 308,
-  });
+  const redirects = await nextConfig.redirects();
+  assert.deepEqual(redirects, [
+    { source: "/ar", destination: "/", permanent: true },
+    { source: "/ar/:path+", destination: "/:path+", permanent: true },
+  ]);
 
-  // English passes directly without loop
-  assert.deepEqual(resolveLocaleProxyAction("/en"), { type: "pass" });
-  assert.deepEqual(resolveLocaleProxyAction("/en/explore"), { type: "pass" });
+  const rewrites = await nextConfig.rewrites();
+  assert.ok(!Array.isArray(rewrites) && Array.isArray(rewrites.afterFiles));
+  assert.equal(rewrites.afterFiles[0].source, "/");
+  assert.equal(rewrites.afterFiles[0].destination, "/ar");
 
-  // Double-slash / backslash safety
+  const patternMatch = rewrites.afterFiles[1].source.match(/^\/:path\((.+)\)$/);
+  assert.ok(patternMatch, "Expected anchored exclusion pattern in afterFiles rewrite");
+  const excludeRe = new RegExp(`^${patternMatch[1]}$`);
+
+  // Unprefixed paths must match the Arabic rewrite
+  for (const unprefixed of ["explore", "pitches/12", "sports/football/cairo", "fr"]) {
+    assert.equal(excludeRe.test(unprefixed), true, `Expected rewrite match: /${unprefixed}`);
+  }
+  // Locale prefixes, API, internals, assets, metadata must NOT match the Arabic rewrite
+  for (const excluded of [
+    "ar",
+    "ar/explore",
+    "en",
+    "en/explore",
+    "api",
+    "api/v1/explore",
+    "_next/static/chunk.js",
+    "images/logo/logo.svg",
+    "favicon.ico",
+    "robots.txt",
+    "sitemap.xml",
+    "manifest.webmanifest",
+  ]) {
+    assert.equal(excludeRe.test(excluded), false, `Expected rewrite exclusion: /${excluded}`);
+  }
+
+  // Verify sanitizePathname guards protocol-relative & backslash inputs
   assert.equal(sanitizePathname("//evil.example/path"), "/evil.example/path");
   assert.equal(sanitizePathname("\\ar\\test"), "/ar/test");
-  assert.deepEqual(resolveLocaleProxyAction("//ar/explore"), {
-    type: "redirect",
-    destination: "/explore",
-    status: 308,
-  });
-
-  // Exclusions: API, assets, metadata, legacy TailAdmin pages
-  for (const excluded of [
-    "/api/health",
-    "/api/v1/explore",
-    "/_next/static/chunk.js",
-    "/images/logo/logo.svg",
-    "/favicon.ico",
-    "/robots.txt",
-    "/sitemap.xml",
-    "/template",
-    "/calendar",
-    "/signin",
-    "/signup",
-    "/profile",
-  ]) {
-    assert.equal(isExcludedPath(excluded), true, `Expected excluded: ${excluded}`);
-    assert.deepEqual(resolveLocaleProxyAction(excluded), { type: "pass" });
-  }
+  assert.equal(isExcludedPath("/api/v1/explore"), true);
+  assert.equal(isExcludedPath("/template"), true);
+  assert.equal(isExcludedPath("/images/logo/logo.svg"), true);
+  assert.equal(isExcludedPath("/explore"), false);
 });
 
-test("language switching preserves safe routes and avoids duplicate locale prefixes", () => {
+test("language switching preserves query/fragments and strips repeated locale prefixes", () => {
   assert.equal(localizePath("ar", "/"), "/");
   assert.equal(localizePath("en", "/"), "/en");
-  assert.equal(switchLocaleHref("/", "en", "city=giza", "top"), "/en?city=giza#top");
-  assert.equal(switchLocaleHref("/en", "ar", "city=giza", "top"), "/?city=giza#top");
-  assert.equal(switchLocaleHref("/en/pitches/12", "ar"), "/pitches/12");
-  assert.equal(switchLocaleHref("/ar/ar/pitches", "en"), "/en/ar/pitches");
-  assert.equal(switchLocaleHref("/en/en", "en"), "/en/en");
+  assert.equal(
+    switchLocaleHref("/", "en", "city=giza", "tokens-heading"),
+    "/en?city=giza#tokens-heading"
+  );
+  assert.equal(
+    switchLocaleHref("/en", "ar", "city=giza", "#tokens-heading"),
+    "/?city=giza#tokens-heading"
+  );
+  assert.equal(switchLocaleHref("/en/pitches/12", "ar", "", "#times"), "/pitches/12#times");
+  assert.equal(switchLocaleHref("/ar/ar/pitches", "en"), "/en/pitches");
+  assert.equal(switchLocaleHref("/en/en", "en"), "/en");
+  assert.equal(switchLocaleHref("/ar/en/pitches", "ar"), "/pitches");
   assert.equal(switchLocaleHref("/template", "ar"), "/");
   assert.equal(switchLocaleHref("/template", "en"), "/en");
 });
@@ -149,64 +184,77 @@ test("Arabic and English dictionaries have exact leaf key parity and interpolati
   );
 });
 
-test("Floodlights light and dark semantic token pairs pass WCAG 2.2 AA contrast", () => {
-  const lightSurfaces = ["#F3F7F2", "#FFFFFF", "#E1F2E9"];
-  const lightTextRoles = [
-    ["text", "#0C2823"],
-    ["text.secondary", "#405B54"],
-    ["action", "#005442"],
-    ["action.hover", "#004234"],
-    ["action.pressed", "#092C29"],
-    ["success", "#14633B"],
-    ["warning", "#804500"],
-    ["danger", "#AC213A"],
-    ["info", "#135488"],
-    ["focus", "#005442"],
+test("resolved tokens.css light and dark semantic roles pass WCAG 2.2 AA contrast", () => {
+  const css = fs.readFileSync(TOKENS_CSS_PATH, "utf8");
+  const lightVars = parseCssBlock(css, ":root");
+  const darkVars = new Map([...lightVars, ...parseCssBlock(css, '[data-theme="dark"]')]);
+
+  const textRoles = [
+    "--sf-text",
+    "--sf-text-secondary",
+    "--sf-action",
+    "--sf-action-hover",
+    "--sf-action-pressed",
+    "--sf-success",
+    "--sf-warning",
+    "--sf-danger",
+    "--sf-info",
+    "--sf-focus",
   ];
+  const surfaceVars = ["--sf-canvas", "--sf-surface", "--sf-surface-selected"];
 
-  for (const bg of lightSurfaces) {
-    assert.ok(contrastRatio("#647D74", bg) >= 3.0, `Light border contrast on ${bg}`);
-    for (const [role, fg] of lightTextRoles) {
+  for (const [themeName, vars] of [
+    ["light", lightVars],
+    ["dark", darkVars],
+  ]) {
+    const borderHex = resolveCssVar("--sf-border-control", vars);
+    for (const surfaceVar of surfaceVars) {
+      const bgHex = resolveCssVar(surfaceVar, vars);
       assert.ok(
-        contrastRatio(fg, bg) >= 4.5,
-        `Light role ${role} (${fg}) on ${bg} failed 4.5:1`
+        contrastRatio(borderHex, bgHex) >= 3.0,
+        `${themeName}: --sf-border-control (${borderHex}) on ${surfaceVar} (${bgHex}) < 3.0:1`
       );
+      for (const fgVar of textRoles) {
+        const fgHex = resolveCssVar(fgVar, vars);
+        assert.ok(
+          contrastRatio(fgHex, bgHex) >= 4.5,
+          `${themeName}: ${fgVar} (${fgHex}) on ${surfaceVar} (${bgHex}) < 4.5:1`
+        );
+      }
     }
-  }
-  assert.ok(contrastRatio("#FFFFFF", "#005442") >= 4.5);
-  assert.ok(contrastRatio("#FFFFFF", "#092C29") >= 4.5);
-  assert.ok(contrastRatio("#092C29", "#CBFA53") >= 4.5);
 
-  const darkSurfaces = ["#071E1B", "#0C2823", "#153D34"];
-  const darkTextRoles = [
-    ["text", "#F3F7F2"],
-    ["text.secondary", "#BED2C9"],
-    ["action", "#8CE7C2"],
-    ["action.hover", "#AAEFD4"],
-    ["action.pressed", "#6CD4AC"],
-    ["success", "#8CE7AD"],
-    ["warning", "#FFD18A"],
-    ["danger", "#FF9BAF"],
-    ["info", "#9BD2FF"],
-    ["focus", "#CBFA53"],
-  ];
-
-  for (const bg of darkSurfaces) {
-    assert.ok(contrastRatio("#82A89A", bg) >= 3.0, `Dark border contrast on ${bg}`);
-    for (const [role, fg] of darkTextRoles) {
-      assert.ok(
-        contrastRatio(fg, bg) >= 4.5,
-        `Dark role ${role} (${fg}) on ${bg} failed 4.5:1`
-      );
-    }
+    assert.ok(
+      contrastRatio(resolveCssVar("--sf-on-action", vars), resolveCssVar("--sf-action", vars)) >= 4.5,
+      `${themeName}: --sf-on-action on --sf-action < 4.5:1`
+    );
+    assert.ok(
+      contrastRatio(resolveCssVar("--sf-on-call", vars), resolveCssVar("--sf-call", vars)) >= 4.5,
+      `${themeName}: --sf-on-call on --sf-call < 4.5:1`
+    );
+    assert.ok(
+      contrastRatio(resolveCssVar("--sf-on-accent", vars), resolveCssVar("--sf-accent", vars)) >= 4.5,
+      `${themeName}: --sf-on-accent on --sf-accent < 4.5:1`
+    );
+    assert.ok(
+      contrastRatio(
+        resolveCssVar("--sf-campaign-text", vars),
+        resolveCssVar("--sf-campaign-bg", vars)
+      ) >= 4.5,
+      `${themeName}: campaign text on campaign bg < 4.5:1`
+    );
+    assert.ok(
+      contrastRatio(
+        resolveCssVar("--sf-campaign-on-accent", vars),
+        resolveCssVar("--sf-campaign-accent", vars)
+      ) >= 4.5,
+      `${themeName}: campaign on-accent on campaign accent < 4.5:1`
+    );
   }
-  assert.ok(contrastRatio("#092C29", "#8CE7C2") >= 4.5);
 });
 
-test("formatting utilities preserve zero, missing values, leading zeros, and D29 dates", () => {
+test("formatting utilities preserve zero, missing values, leading zeros, and strict seconds", () => {
   assert.equal(normalizeDigits("٠١٢٣٤٥٦٧٨٩"), "0123456789");
   assert.equal(normalizeDigits("۰۱۲۳۴۵۶۷۸۹"), "0123456789");
-
   assert.equal(formatPhoneDisplay("٠١٠١٢٣٤٥٦٧٨"), "01012345678");
   assert.equal(formatPhoneDisplay(""), null);
 
@@ -219,18 +267,160 @@ test("formatting utilities preserve zero, missing values, leading zeros, and D29
   assert.equal(formatNumber(0, "ar"), "0");
   assert.equal(formatNumber(null, "ar"), "غير متاح");
 
-  // Device-timezone independent date & time formatting
   assert.match(formatDate("2026-12-24", "en"), /24/);
   assert.match(formatDate("2026-12-24", "en"), /2026/);
   assert.equal(formatDate("2026-02-31", "en"), "Unavailable");
   assert.equal(formatTime("01:00", "ar", "staff"), "01:00");
-  assert.equal(formatTime("01:00", "en", "staff"), "01:00");
+  assert.equal(formatTime("01:00:59", "en", "staff"), "01:00");
+  assert.equal(formatTime("01:00:60", "en", "staff"), "Unavailable");
   assert.match(formatTime("01:00", "en", "player"), /1:00\s*AM/i);
   assert.match(formatTime("23:30", "en", "player"), /11:30\s*PM/i);
   assert.equal(formatTime("25:00", "en", "staff"), "Unavailable");
+});
 
-  // D29 overnight rollover including year boundary
-  assert.equal(resolveActualCalendarDate("2026-12-24", "23:00", "08:00"), "2026-12-24");
-  assert.equal(resolveActualCalendarDate("2026-12-24", "01:00", "08:00"), "2026-12-25");
-  assert.equal(resolveActualCalendarDate("2026-12-31", "01:00", "08:00"), "2027-01-01");
+test("D29 resolveActualCalendarDate requires verified opening+closing and handles all edge cases", () => {
+  // Overnight window (08:00 -> 02:00): evening stays same day, after-midnight rolls over
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "23:00", "08:00", "02:00"),
+    {
+      status: "resolved",
+      operatingDate: "2026-12-24",
+      actualDate: "2026-12-24",
+      isOvernightRollover: false,
+    }
+  );
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "01:00", "08:00", "02:00"),
+    {
+      status: "resolved",
+      operatingDate: "2026-12-24",
+      actualDate: "2026-12-25",
+      isOvernightRollover: true,
+    }
+  );
+  // Month, leap-day, and year boundaries
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-02-28", "00:30", "16:00", "03:00"),
+    {
+      status: "resolved",
+      operatingDate: "2026-02-28",
+      actualDate: "2026-03-01",
+      isOvernightRollover: true,
+    }
+  );
+  assert.deepEqual(
+    resolveActualCalendarDate("2024-02-29", "01:15", "16:00", "03:00"),
+    {
+      status: "resolved",
+      operatingDate: "2024-02-29",
+      actualDate: "2024-03-01",
+      isOvernightRollover: true,
+    }
+  );
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-31", "01:00", "08:00", "02:00"),
+    {
+      status: "resolved",
+      operatingDate: "2026-12-31",
+      actualDate: "2027-01-01",
+      isOvernightRollover: true,
+    }
+  );
+
+  // Same-day window (08:00 -> 23:00): never rolls over; 01:00 is outside window
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "22:00", "08:00", "23:00"),
+    {
+      status: "resolved",
+      operatingDate: "2026-12-24",
+      actualDate: "2026-12-24",
+      isOvernightRollover: false,
+    }
+  );
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "01:00", "08:00", "23:00"),
+    {
+      status: "unresolved",
+      operatingDate: "2026-12-24",
+      actualDate: null,
+      reason: "slot_outside_window",
+    }
+  );
+  // Closing boundary is exclusive
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "02:00", "08:00", "02:00"),
+    {
+      status: "unresolved",
+      operatingDate: "2026-12-24",
+      actualDate: null,
+      reason: "slot_outside_window",
+    }
+  );
+  // Missing operating hours
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "01:00", "08:00", null),
+    {
+      status: "unresolved",
+      operatingDate: "2026-12-24",
+      actualDate: null,
+      reason: "missing_operating_hours",
+    }
+  );
+  // Equal opening and closing times are ambiguous (0h vs 24h)
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "10:00", "08:00", "08:00"),
+    {
+      status: "unresolved",
+      operatingDate: "2026-12-24",
+      actualDate: null,
+      reason: "ambiguous_operating_hours",
+    }
+  );
+  // Invalid seconds & invalid operating date
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "01:00:60", "08:00", "02:00"),
+    {
+      status: "unresolved",
+      operatingDate: "2026-12-24",
+      actualDate: null,
+      reason: "invalid_slot_time",
+    }
+  );
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-12-24", "01:00", "08:00", "02:00:99"),
+    {
+      status: "unresolved",
+      operatingDate: "2026-12-24",
+      actualDate: null,
+      reason: "invalid_operating_hours",
+    }
+  );
+  assert.deepEqual(
+    resolveActualCalendarDate("2026-02-30", "01:00", "08:00", "02:00"),
+    {
+      status: "unresolved",
+      operatingDate: "2026-02-30",
+      actualDate: null,
+      reason: "invalid_operating_date",
+    }
+  );
+});
+
+test("review surface gate blocks normal production deployments and allows explicit opt-in", () => {
+  assert.equal(isReviewSurfaceEnabled({ NODE_ENV: "production" }), false);
+  assert.equal(
+    isReviewSurfaceEnabled({
+      NODE_ENV: "production",
+      SUFFARA_ENABLE_FOUNDATION_REVIEW: "false",
+    }),
+    false
+  );
+  assert.equal(
+    isReviewSurfaceEnabled({
+      NODE_ENV: "production",
+      SUFFARA_ENABLE_FOUNDATION_REVIEW: "true",
+    }),
+    true
+  );
+  assert.equal(isReviewSurfaceEnabled({ NODE_ENV: "development" }), true);
 });

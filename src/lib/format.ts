@@ -10,6 +10,35 @@ const UNAVAILABLE_LABEL: Record<Locale, string> = {
   en: "Unavailable",
 };
 
+interface ParsedClockTime {
+  readonly hour: number;
+  readonly minute: number;
+  readonly second: number;
+  readonly totalSeconds: number;
+}
+
+export type OvernightDateUnresolvedReason =
+  | "invalid_operating_date"
+  | "invalid_slot_time"
+  | "missing_operating_hours"
+  | "invalid_operating_hours"
+  | "ambiguous_operating_hours"
+  | "slot_outside_window";
+
+export type OvernightDateResult =
+  | {
+      readonly status: "resolved";
+      readonly operatingDate: string;
+      readonly actualDate: string;
+      readonly isOvernightRollover: boolean;
+    }
+  | {
+      readonly status: "unresolved";
+      readonly operatingDate: string;
+      readonly actualDate: null;
+      readonly reason: OvernightDateUnresolvedReason;
+    };
+
 /**
  * Converts Arabic-Indic (٠–٩) and Eastern Arabic (۰–۹) digits to ASCII 0–9.
  */
@@ -43,17 +72,39 @@ function parseIsoDateAsUtc(isoDate: string): Date | null {
   return date;
 }
 
-function parseClockTime(clockTime: string): { hour: number; minute: number } | null {
+function formatUtcIsoDate(date: Date): string {
+  const y = String(date.getUTCFullYear()).padStart(4, "0");
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseClockTime(clockTime: string): ParsedClockTime | null {
   const match = normalizeDigits(clockTime.trim()).match(CLOCK_TIME_RE);
   if (!match) {
     return null;
   }
   const hour = Number(match[1]);
   const minute = Number(match[2]);
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+  const second = match[3] !== undefined ? Number(match[3]) : 0;
+
+  if (
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
     return null;
   }
-  return { hour, minute };
+
+  return {
+    hour,
+    minute,
+    second,
+    totalSeconds: hour * 3600 + minute * 60 + second,
+  };
 }
 
 /**
@@ -106,7 +157,9 @@ export function formatTime(
     return `${hh}:${mm}`;
   }
 
-  const utcDate = new Date(Date.UTC(2026, 0, 1, parsed.hour, parsed.minute));
+  const utcDate = new Date(
+    Date.UTC(2026, 0, 1, parsed.hour, parsed.minute, parsed.second)
+  );
   return new Intl.DateTimeFormat(getBcp47Locale(locale), {
     hour: "numeric",
     minute: "2-digit",
@@ -157,7 +210,9 @@ export function formatCurrency(
 /**
  * Preserves leading zeros and normalizes digits for display inside an LTR isolate.
  */
-export function formatPhoneDisplay(phone: string | null | undefined): string | null {
+export function formatPhoneDisplay(
+  phone: string | null | undefined
+): string | null {
   if (!phone) {
     return null;
   }
@@ -166,30 +221,125 @@ export function formatPhoneDisplay(phone: string | null | undefined): string | n
 }
 
 /**
- * Computes the actual calendar ISO date (YYYY-MM-DD) for a slot under D29 when
- * an overnight shift crosses midnight relative to the shift's opening clock time.
+ * Resolves the actual calendar ISO date (YYYY-MM-DD) for a slot under D29 using
+ * BOTH verified opening and closing clock times.
+ *
+ * - Always preserves the original backend `operatingDate`.
+ * - Next-day rollover occurs ONLY when `closing < opening` (verified overnight
+ *   window) and the slot start falls strictly before `closing`.
+ * - Equal opening/closing times, missing hours, invalid inputs, or slots
+ *   outside the verified window return `{ status: "unresolved", reason }`.
  */
 export function resolveActualCalendarDate(
   operatingDate: string,
-  slotStartClock: string,
-  shiftOpeningClock: string
-): string | null {
+  slotStartClock: string | null | undefined,
+  shiftOpeningClock: string | null | undefined,
+  shiftClosingClock: string | null | undefined
+): OvernightDateResult {
   const baseDate = parseIsoDateAsUtc(operatingDate);
-  const start = parseClockTime(slotStartClock);
-  const opening = parseClockTime(shiftOpeningClock);
-  if (!baseDate || !start || !opening) {
-    return null;
+  if (!baseDate) {
+    return {
+      status: "unresolved",
+      operatingDate,
+      actualDate: null,
+      reason: "invalid_operating_date",
+    };
   }
 
-  const startMinutes = start.hour * 60 + start.minute;
-  const openingMinutes = opening.hour * 60 + opening.minute;
-  const rollsOverMidnight = startMinutes < openingMinutes;
+  if (!slotStartClock) {
+    return {
+      status: "unresolved",
+      operatingDate,
+      actualDate: null,
+      reason: "invalid_slot_time",
+    };
+  }
 
-  const actualDate = new Date(
-    baseDate.getTime() + (rollsOverMidnight ? 86_400_000 : 0)
-  );
-  const y = actualDate.getUTCFullYear();
-  const m = String(actualDate.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(actualDate.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  const start = parseClockTime(slotStartClock);
+  if (!start) {
+    return {
+      status: "unresolved",
+      operatingDate,
+      actualDate: null,
+      reason: "invalid_slot_time",
+    };
+  }
+
+  if (!shiftOpeningClock || !shiftClosingClock) {
+    return {
+      status: "unresolved",
+      operatingDate,
+      actualDate: null,
+      reason: "missing_operating_hours",
+    };
+  }
+
+  const opening = parseClockTime(shiftOpeningClock);
+  const closing = parseClockTime(shiftClosingClock);
+  if (!opening || !closing) {
+    return {
+      status: "unresolved",
+      operatingDate,
+      actualDate: null,
+      reason: "invalid_operating_hours",
+    };
+  }
+
+  if (opening.totalSeconds === closing.totalSeconds) {
+    return {
+      status: "unresolved",
+      operatingDate,
+      actualDate: null,
+      reason: "ambiguous_operating_hours",
+    };
+  }
+
+  // Same-day operating window: never roll over past midnight.
+  if (closing.totalSeconds > opening.totalSeconds) {
+    if (
+      start.totalSeconds >= opening.totalSeconds &&
+      start.totalSeconds < closing.totalSeconds
+    ) {
+      return {
+        status: "resolved",
+        operatingDate,
+        actualDate: formatUtcIsoDate(baseDate),
+        isOvernightRollover: false,
+      };
+    }
+
+    return {
+      status: "unresolved",
+      operatingDate,
+      actualDate: null,
+      reason: "slot_outside_window",
+    };
+  }
+
+  // Verified overnight operating window (closing < opening).
+  if (start.totalSeconds >= opening.totalSeconds) {
+    return {
+      status: "resolved",
+      operatingDate,
+      actualDate: formatUtcIsoDate(baseDate),
+      isOvernightRollover: false,
+    };
+  }
+
+  if (start.totalSeconds < closing.totalSeconds) {
+    const nextDay = new Date(baseDate.getTime() + 86_400_000);
+    return {
+      status: "resolved",
+      operatingDate,
+      actualDate: formatUtcIsoDate(nextDay),
+      isOvernightRollover: true,
+    };
+  }
+
+  return {
+    status: "unresolved",
+    operatingDate,
+    actualDate: null,
+    reason: "slot_outside_window",
+  };
 }

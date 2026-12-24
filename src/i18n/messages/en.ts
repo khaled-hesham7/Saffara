@@ -14,8 +14,7 @@ export const enDictionary: Dictionary = {
     currentLocaleLabel: "Current locale",
     directionLabel: "Direction",
     notFoundTitle: "Page not found",
-    notFoundBody:
-      "Check the link address or return to the foundation review surface.",
+    notFoundBody: "Check the link address or return to the homepage.",
     backHome: "Back to home",
   },
   foundationReview: {

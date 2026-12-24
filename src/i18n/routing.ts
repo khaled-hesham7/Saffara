@@ -2,7 +2,7 @@ import { DEFAULT_LOCALE, isLocale, type Locale } from "./config.ts";
 
 /**
  * Preserved TailAdmin demo routes kept intact under src/app/(tailadmin-legacy).
- * Excluded from locale rewriting so existing template pages remain reachable.
+ * Excluded from locale prefixing so existing template pages remain reachable.
  */
 export const LEGACY_TEMPLATE_PATHS: ReadonlySet<string> = new Set([
   "/template",
@@ -41,11 +41,6 @@ const EXCLUDED_EXACT_PATHS: ReadonlySet<string> = new Set([
 
 const STATIC_ASSET_EXTENSION_RE =
   /\.(?:svg|png|jpe?g|gif|webp|avif|ico|bmp|css|js|mjs|cjs|map|json|txt|xml|woff2?|ttf|otf|eot|mp4|webm|pdf)$/i;
-
-export type LocaleProxyAction =
-  | { readonly type: "pass" }
-  | { readonly type: "rewrite"; readonly destination: string }
-  | { readonly type: "redirect"; readonly destination: string; readonly status: 308 };
 
 /**
  * Normalizes a candidate pathname to a safe single-leading-slash relative path.
@@ -87,30 +82,34 @@ export function isExcludedPath(pathname: string): boolean {
 }
 
 /**
- * Extracts the leading locale segment if strictly matching a supported locale.
- * Returns the remaining unprefixed pathname (always starting with "/").
+ * Strips one or more repeated leading locale segments (e.g. /ar/ar/pitches or /en/en)
+ * so language switching never produces duplicate locale prefixes.
  */
 export function splitLocalePathname(rawPathname: string): {
   locale: Locale | null;
   pathnameWithoutLocale: string;
 } {
-  const safePath = sanitizePathname(rawPathname);
-  const match = safePath.match(/^\/([^/]+)(\/.*)?$/);
+  let current = sanitizePathname(rawPathname);
+  let detectedLocale: Locale | null = null;
 
-  if (match) {
-    const candidate = match[1].toLowerCase();
-    if (isLocale(candidate)) {
-      const rest = match[2] && match[2].length > 0 ? match[2] : "/";
-      return {
-        locale: candidate,
-        pathnameWithoutLocale: sanitizePathname(rest),
-      };
+  while (true) {
+    const match = current.match(/^\/([^/]+)(\/.*)?$/);
+    if (!match) {
+      break;
     }
+    const candidate = match[1].toLowerCase();
+    if (!isLocale(candidate)) {
+      break;
+    }
+    if (detectedLocale === null) {
+      detectedLocale = candidate;
+    }
+    current = match[2] && match[2].length > 0 ? sanitizePathname(match[2]) : "/";
   }
 
   return {
-    locale: null,
-    pathnameWithoutLocale: safePath,
+    locale: detectedLocale,
+    pathnameWithoutLocale: current,
   };
 }
 
@@ -128,46 +127,6 @@ function appendHash(url: string, hash: string): string {
   }
   const normalizedHash = hash.startsWith("#") ? hash : `#${hash}`;
   return `${url}${normalizedHash}`;
-}
-
-/**
- * Pure routing decision used by src/proxy.ts:
- * - Excluded paths (API, assets, metadata, legacy TailAdmin pages) pass untouched.
- * - Explicit /ar or /ar/... canonicalizes via 308 redirect to / or /...
- * - /en and /en/... pass untouched (no rewrite loop).
- * - Unprefixed Suffara routes rewrite internally to /ar/... keeping the clean URL.
- */
-export function resolveLocaleProxyAction(
-  rawPathname: string,
-  search = ""
-): LocaleProxyAction {
-  const safePath = sanitizePathname(rawPathname);
-
-  if (isExcludedPath(safePath)) {
-    return { type: "pass" };
-  }
-
-  const { locale, pathnameWithoutLocale } = splitLocalePathname(safePath);
-
-  if (locale === DEFAULT_LOCALE) {
-    return {
-      type: "redirect",
-      destination: appendSearch(pathnameWithoutLocale, search),
-      status: 308,
-    };
-  }
-
-  if (locale === "en") {
-    return { type: "pass" };
-  }
-
-  const internalPath =
-    safePath === "/" ? `/${DEFAULT_LOCALE}` : `/${DEFAULT_LOCALE}${safePath}`;
-
-  return {
-    type: "rewrite",
-    destination: appendSearch(internalPath, search),
-  };
 }
 
 /**
@@ -202,7 +161,7 @@ export function switchLocaleHref(
 ): string {
   const safePath = sanitizePathname(currentPathname);
   if (isExcludedPath(safePath)) {
-    return localizePath(targetLocale, "/", "", "");
+    return localizePath(targetLocale, "/", "", currentHash);
   }
   return localizePath(targetLocale, safePath, currentSearch, currentHash);
 }

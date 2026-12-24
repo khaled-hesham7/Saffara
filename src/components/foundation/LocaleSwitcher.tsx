@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useSyncExternalStore } from "react";
 import {
   LOCALE_METADATA,
   getAlternateLocale,
@@ -14,13 +15,33 @@ interface LocaleSwitcherProps {
   label: string;
 }
 
+function subscribeHash(onStoreChange: () => void) {
+  window.addEventListener("hashchange", onStoreChange);
+  return () => {
+    window.removeEventListener("hashchange", onStoreChange);
+  };
+}
+
+function getHashSnapshot(): string {
+  return window.location.hash;
+}
+
+function getServerHashSnapshot(): string {
+  return "";
+}
+
 export function LocaleSwitcher({ currentLocale, label }: LocaleSwitcherProps) {
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
+  const hash = useSyncExternalStore(
+    subscribeHash,
+    getHashSnapshot,
+    getServerHashSnapshot
+  );
   const queryString = searchParams.toString();
   const targetLocale = getAlternateLocale(currentLocale);
   const targetMeta = LOCALE_METADATA[targetLocale];
-  const href = switchLocaleHref(pathname, targetLocale, queryString);
+  const href = switchLocaleHref(pathname, targetLocale, queryString, hash);
 
   return (
     <Link

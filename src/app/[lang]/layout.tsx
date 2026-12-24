@@ -9,6 +9,7 @@ import {
   type Locale,
 } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { isReviewSurfaceEnabled } from "@/lib/review-gate";
 import "@/styles/suffara.css";
 
 const alexandria = Alexandria({
@@ -34,6 +35,15 @@ export async function generateMetadata({
 }: {
   params: Promise<{ lang: string }>;
 }): Promise<Metadata> {
+  if (!isReviewSurfaceEnabled()) {
+    return {
+      title: "Suffara",
+      robots: {
+        index: false,
+        follow: false,
+      },
+    };
+  }
   const { lang: rawLang } = await params;
   const lang = normalizeLocale(rawLang);
   if (!lang) {

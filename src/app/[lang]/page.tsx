@@ -16,12 +16,20 @@ import {
   normalizeDigits,
   resolveActualCalendarDate,
 } from "@/lib/format";
+import { isReviewSurfaceEnabled } from "@/lib/review-gate";
+
+// Evaluated per request so a production build never bakes in the M01 review surface.
+export const dynamic = "force-dynamic";
 
 export default async function FoundationReviewPage({
   params,
 }: {
   params: Promise<{ lang: string }>;
 }) {
+  if (!isReviewSurfaceEnabled()) {
+    notFound();
+  }
+
   const { lang: rawLang } = await params;
   const lang = normalizeLocale(rawLang);
 
@@ -36,12 +44,18 @@ export default async function FoundationReviewPage({
 
   const sampleOperatingDate = "2026-12-24";
   const sampleShiftOpening = "08:00";
+  const sampleShiftClosing = "02:00";
   const sampleOvernightClock = "01:00";
-  const sampleActualDate = resolveActualCalendarDate(
+  const sampleActualDateResult = resolveActualCalendarDate(
     sampleOperatingDate,
     sampleOvernightClock,
-    sampleShiftOpening
+    sampleShiftOpening,
+    sampleShiftClosing
   );
+  const sampleActualDateDisplay =
+    sampleActualDateResult.status === "resolved"
+      ? sampleActualDateResult.actualDate
+      : dict.common.unavailable;
   const samplePhone = formatPhoneDisplay("01012345678");
   const sampleEmail = "review@suffara.example";
   const sampleNormalizedDigits = normalizeDigits("١٢٣٠");
@@ -353,7 +367,7 @@ export default async function FoundationReviewPage({
                 {copy.overnightActualLabel}
               </dt>
               <dd className="mt-1 sf-tabular text-base font-semibold text-[var(--sf-text)]">
-                <span className="sf-bidi-isolate">{sampleActualDate}</span>
+                <span className="sf-bidi-isolate">{sampleActualDateDisplay}</span>
               </dd>
             </div>
             <div className="rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-4">

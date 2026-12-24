@@ -14,7 +14,7 @@ export const arDictionary: Dictionary = {
     currentLocaleLabel: "اللغة الحالية",
     directionLabel: "الاتجاه",
     notFoundTitle: "الصفحة غير موجودة",
-    notFoundBody: "تأكد من صحة الرابط أو عد إلى صفحة المراجعة الأساسية.",
+    notFoundBody: "تأكد من صحة الرابط أو عد إلى الصفحة الرئيسية.",
     backHome: "العودة إلى الصفحة الرئيسية",
   },
   foundationReview: {
