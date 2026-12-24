@@ -142,6 +142,41 @@ export function NavGlyph({
           <path d="M9 9h6M9 13h6M9 17h4" />
         </svg>
       );
+    case "status_pending":
+      return (
+        <svg {...base} className={className}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+      );
+    case "status_active":
+      return (
+        <svg {...base} className={className}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+        </svg>
+      );
+    case "status_awaiting_payment":
+      return (
+        <svg {...base} className={className}>
+          <rect x="3" y="6" width="18" height="12" rx="1" />
+          <path d="M3 10h18M7 15h4" />
+        </svg>
+      );
+    case "status_suspended":
+      return (
+        <svg {...base} className={className}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M10 9v6M14 9v6" />
+        </svg>
+      );
+    case "status_rejected":
+      return (
+        <svg {...base} className={className}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9 9l6 6M15 9l-6 6" />
+        </svg>
+      );
     case "account":
       return <UserIcon className={className} />;
   }

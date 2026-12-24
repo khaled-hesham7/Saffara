@@ -18,7 +18,7 @@ export function Breadcrumbs({
 
   return (
     <nav aria-label={label} className={twMerge("min-w-0", className)}>
-      <ol className="flex flex-wrap items-center gap-1.5 text-sm">
+      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs sm:text-[13px] lg:text-sm">
         {items.map((item, idx) => {
           const isLast = idx === items.length - 1;
           return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { twMerge } from "tailwind-merge";
 import { ChevronDownIcon } from "@/components/suffara";
 import { LogOutIcon, NavGlyph, UserIcon } from "./ShellIcons";
@@ -31,6 +31,7 @@ export function AccountMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const openedByClickRef = useRef(false);
   const menuId = useId();
 
   useEffect(() => {
@@ -39,8 +40,11 @@ export function AccountMenu({
     }
 
     const focusFirst = window.setTimeout(() => {
-      const items = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
-      items?.[0]?.focus();
+      if (openedByClickRef.current) {
+        const items = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+        items?.[0]?.focus();
+      }
+      openedByClickRef.current = false;
     }, 0);
 
     const handlePointerDown = (event: MouseEvent) => {
@@ -49,46 +53,83 @@ export function AccountMenu({
       }
     };
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
+    const handleFocusIn = (event: globalThis.FocusEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
         setOpen(false);
-        triggerRef.current?.focus();
-        return;
-      }
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        const items = Array.from(
-          menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
-        );
-        if (items.length === 0) {
-          return;
-        }
-        event.preventDefault();
-        const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
-        const delta = event.key === "ArrowDown" ? 1 : -1;
-        const nextIndex =
-          currentIndex === -1
-            ? delta === 1
-              ? 0
-              : items.length - 1
-            : (currentIndex + delta + items.length) % items.length;
-        items[nextIndex].focus();
       }
     };
 
     document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
     return () => {
       window.clearTimeout(focusFirst);
       document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
     };
   }, [open]);
+
+  const handleWrapperBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!open) {
+      return;
+    }
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget) {
+      if (!wrapperRef.current?.contains(nextTarget)) {
+        setOpen(false);
+      }
+      return;
+    }
+    // Handles Tab/Shift+Tab to document.body where relatedTarget is null
+    window.setTimeout(() => {
+      if (wrapperRef.current && !wrapperRef.current.contains(document.activeElement)) {
+        setOpen(false);
+      }
+    }, 0);
+  };
+
+  const handleWrapperKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!open) {
+      return;
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const items = Array.from(
+        menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
+      );
+      if (items.length === 0) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const nextIndex =
+        currentIndex === -1
+          ? delta === 1
+            ? 0
+            : items.length - 1
+          : (currentIndex + delta + items.length) % items.length;
+      items[nextIndex].focus();
+    }
+  };
 
   const initial = userName.trim().slice(0, 1) || "S";
 
   return (
-    <div ref={wrapperRef} className={twMerge("relative", className)}>
+    <div
+      ref={wrapperRef}
+      onBlur={handleWrapperBlur}
+      onKeyDown={handleWrapperKeyDown}
+      className={twMerge("relative", className)}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -96,7 +137,13 @@ export function AccountMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`${copy.accountMenuLabel}: ${userName}`}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setOpen((prev) => {
+            const next = !prev;
+            openedByClickRef.current = next;
+            return next;
+          });
+        }}
         className="sf-touch-target inline-flex max-w-[18rem] items-center gap-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-2.5 text-sm font-semibold text-[var(--sf-text)] transition-colors duration-[var(--sf-duration-hover)] hover:bg-[var(--sf-surface-selected)]"
       >
         <span
@@ -144,33 +191,37 @@ export function AccountMenu({
               </button>
             ) : null}
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onAccount?.();
-                triggerRef.current?.focus();
-              }}
-              className="flex min-h-[44px] w-full items-center gap-2.5 rounded-[var(--sf-radius-xs)] px-3 text-start text-sm font-medium text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
-            >
-              <UserIcon className="h-4 w-4 shrink-0 text-[var(--sf-text-secondary)]" />
-              <span>{copy.myAccountLabel}</span>
-            </button>
+            {onAccount ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onAccount();
+                  triggerRef.current?.focus();
+                }}
+                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-[var(--sf-radius-xs)] px-3 text-start text-sm font-medium text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+              >
+                <UserIcon className="h-4 w-4 shrink-0 text-[var(--sf-text-secondary)]" />
+                <span>{copy.myAccountLabel}</span>
+              </button>
+            ) : null}
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onSignOut?.();
-                triggerRef.current?.focus();
-              }}
-              className="flex min-h-[44px] w-full items-center gap-2.5 rounded-[var(--sf-radius-xs)] px-3 text-start text-sm font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-surface-selected)]"
-            >
-              <LogOutIcon className="h-4 w-4 shrink-0" />
-              <span>{copy.signOutLabel}</span>
-            </button>
+            {onSignOut ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onSignOut();
+                  triggerRef.current?.focus();
+                }}
+                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-[var(--sf-radius-xs)] px-3 text-start text-sm font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-surface-selected)]"
+              >
+                <LogOutIcon className="h-4 w-4 shrink-0" />
+                <span>{copy.signOutLabel}</span>
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -89,8 +89,8 @@ export const M03_REVIEW_SCENARIOS: readonly ReviewScenario[] = [
     id: "staff_empty",
     label: { ar: "موظف بلا صلاحيات", en: "Zero-right staff" },
     summary: {
-      ar: "موظف نشط بدون أي صلاحيات مفعّلة — تظهر رسالة واضحة مع الحساب والخروج فقط.",
-      en: "Active staff with zero capabilities — shows explanation with account/sign-out only.",
+      ar: "موظف نشط بدون أي صلاحيات مفعّلة — شاشة حالة وصول واضحة مع خيارات الاستعادة المسموحة فقط (حسابي / خروج / تصفح عام).",
+      en: "Active staff with zero capabilities — clear no-access experience with permitted recovery actions only (no empty rail or drawer).",
     },
     context: (locale) => ({
       status: "active",

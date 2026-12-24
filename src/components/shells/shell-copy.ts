@@ -24,9 +24,12 @@ export interface ShellCopy {
   readonly adminWorkspaceTitle: string;
   readonly restrictedPartnerTitle: string;
   readonly restrictedOwnerBody: string;
+  readonly restrictedOwnerNoBillingBody: string;
   readonly restrictedStaffBody: string;
   readonly emptyStaffTitle: string;
   readonly emptyStaffBody: string;
+  readonly accessStatusTitle: string;
+  readonly returnPublicLabel: string;
   readonly routeLabels: Record<AppRouteKey, string>;
   readonly adminStatusGroupLabel: string;
   readonly partnerPrimaryGroupLabel: string;
@@ -57,11 +60,15 @@ const AR_SHELL_COPY: ShellCopy = {
   restrictedPartnerTitle: "حساب المنشأة مقيّد حالياً",
   restrictedOwnerBody:
     "يمكنك الاطلاع على حالة الاشتراك فقط حتى يتم تفعيل المنشأة. لا تتوفر أدوات التشغيل الآن.",
+  restrictedOwnerNoBillingBody:
+    "حساب المنشأة غير مفعّل ولا يتاح له الدخول إلى التشغيل أو الاشتراك حالياً. يمكنك مراجعة حسابك أو تسجيل الخروج.",
   restrictedStaffBody:
     "الوصول إلى تشغيل المنشأة متوقف حالياً. يُرجى التواصل مع مالك المنشأة لمراجعة حالة الحساب.",
   emptyStaffTitle: "لا توجد صلاحيات تشغيل مفعّلة",
   emptyStaffBody:
     "تم تسجيل الدخول بنجاح لكن لم يتم منح هذا الحساب أي صلاحيات تشغيل حالياً. تواصل مع مالك المنشأة أو سجّل الخروج.",
+  accessStatusTitle: "حالة الوصول",
+  returnPublicLabel: "تصفح الملاعب العامة",
   routeLabels: {
     home: "الرئيسية",
     explore: "دوّر على ملعب",
@@ -69,6 +76,7 @@ const AR_SHELL_COPY: ShellCopy = {
     login: "تسجيل الدخول",
     register: "إنشاء حساب",
     account: "حسابي",
+    access_status: "حالة الوصول",
     partner_schedule: "الجدول اليومي",
     partner_pitches: "الملاعب",
     partner_recurring: "الحجوزات الأسبوعية",
@@ -110,11 +118,15 @@ const EN_SHELL_COPY: ShellCopy = {
   restrictedPartnerTitle: "Venue access is restricted",
   restrictedOwnerBody:
     "Only subscription status is available until the venue is active. Operational tools are paused.",
+  restrictedOwnerNoBillingBody:
+    "This venue account is not active and has no operational or billing access available. You can review your account or sign out.",
   restrictedStaffBody:
     "Operational access is currently paused. Contact the venue owner to review the account status.",
   emptyStaffTitle: "No operational permissions assigned",
   emptyStaffBody:
     "Your account has no active operational permissions yet. Contact the venue owner or sign out.",
+  accessStatusTitle: "Access status",
+  returnPublicLabel: "Browse public pitches",
   routeLabels: {
     home: "Home",
     explore: "Find a pitch",
@@ -122,6 +134,7 @@ const EN_SHELL_COPY: ShellCopy = {
     login: "Sign in",
     register: "Create account",
     account: "My account",
+    access_status: "Access status",
     partner_schedule: "Day schedule",
     partner_pitches: "Pitches",
     partner_recurring: "Weekly reservations",

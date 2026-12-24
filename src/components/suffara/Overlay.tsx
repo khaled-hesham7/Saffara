@@ -69,6 +69,26 @@ function useModalBehavior({
         ? document.activeElement
         : null;
 
+    // Move focus into the dialog synchronously BEFORE marking background
+    // siblings aria-hidden/inert so browsers never warn about hiding focus.
+    const moveFocusIntoDialog = () => {
+      if (initialFocusRef?.current) {
+        initialFocusRef.current.focus();
+        return;
+      }
+      const container = containerRef.current;
+      if (!container) {
+        return;
+      }
+      const focusables = getFocusableElements(container);
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        container.focus();
+      }
+    };
+    moveFocusIntoDialog();
+
     // Mark all sibling elements of document.body inert so background content
     // cannot be focused, clicked, or announced while the modal is open.
     const savedInertStates: Array<{
@@ -94,19 +114,9 @@ function useModalBehavior({
     document.body.style.overflow = "hidden";
 
     const focusTimer = window.setTimeout(() => {
-      if (initialFocusRef?.current) {
-        initialFocusRef.current.focus();
-        return;
-      }
       const container = containerRef.current;
-      if (!container) {
-        return;
-      }
-      const focusables = getFocusableElements(container);
-      if (focusables.length > 0) {
-        focusables[0].focus();
-      } else {
-        container.focus();
+      if (container && !container.contains(document.activeElement)) {
+        moveFocusIntoDialog();
       }
     }, 0);
 
