@@ -9,6 +9,7 @@ import {
   type Locale,
 } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { LocaleProvider } from "@/i18n/LocaleContext";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
 import "@/styles/suffara.css";
 
@@ -84,10 +85,19 @@ export default async function SuffaraLocaleLayout({
       className={`${alexandria.variable} ${barlowCondensed.variable}`}
     >
       <body>
-        <a href="#main-content" className="sf-skip-link">
-          {dict.common.skipToContent}
-        </a>
-        {children}
+        <LocaleProvider
+          locale={lang}
+          notFound={{
+            title: dict.common.notFoundTitle,
+            body: dict.common.notFoundBody,
+            backHome: dict.common.backHome,
+          }}
+        >
+          <a href="#main-content" className="sf-skip-link">
+            {dict.common.skipToContent}
+          </a>
+          {children}
+        </LocaleProvider>
       </body>
     </html>
   );

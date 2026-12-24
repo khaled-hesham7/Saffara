@@ -1,7 +1,13 @@
+"use client";
+
 import Link from "next/link";
-import { arDictionary } from "@/i18n/messages/ar";
+import { useLocaleContext } from "@/i18n/LocaleContext";
+import { localizePath } from "@/i18n/routing";
 
 export default function LocaleNotFound() {
+  const { locale, notFound } = useLocaleContext();
+  const homeHref = localizePath(locale, "/");
+
   return (
     <main
       id="main-content"
@@ -11,16 +17,16 @@ export default function LocaleNotFound() {
         404
       </p>
       <h1 className="text-2xl font-bold text-[var(--sf-text)]">
-        {arDictionary.common.notFoundTitle}
+        {notFound.title}
       </h1>
       <p className="text-base text-[var(--sf-text-secondary)]">
-        {arDictionary.common.notFoundBody}
+        {notFound.body}
       </p>
       <Link
-        href="/"
+        href={homeHref}
         className="sf-touch-target inline-flex items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-5 text-sm font-semibold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
       >
-        {arDictionary.common.backHome}
+        {notFound.backHome}
       </Link>
     </main>
   );

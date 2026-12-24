@@ -2,9 +2,9 @@ import type { Dictionary } from "../dictionaries";
 
 export const arDictionary: Dictionary = {
   meta: {
-    title: "صفارة · أساسيات المستند واللغة (مراجعة M01)",
+    title: "صفارة · مكتبة المكونات المشتركة ومعرض M02",
     description:
-      "صفحة مراجعة داخلية للتحقق من اتجاه RTL/LTR وأساسيات الخطوط وألوان Floodlights والتنسيقات.",
+      "معرض تفاعلي معزول للتحقق من مكونات Floodlights القابلة لإعادة الاستخدام في العربي RTL والإنجليزي LTR.",
   },
   common: {
     brandName: "Suffara",

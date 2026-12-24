@@ -78,10 +78,14 @@ test("M01 review surface exposure matches runtime mode (404 in normal prod, 200 
   const en = await followRedirectsWithLimit("/en?demo=1");
 
   if (!EXPECT_REVIEW) {
-    assert.equal(ar.res.status, 404, "Normal production must return 404 for M01 review surface /");
-    assert.equal(en.res.status, 404, "Normal production must return 404 for M01 review surface /en");
-    assert.doesNotMatch(ar.body, /01012345678|review@suffara\.example/);
-    assert.doesNotMatch(en.body, /01012345678|review@suffara\.example/);
+    assert.equal(ar.res.status, 404, "Normal production must return 404 for review surface /");
+    assert.equal(en.res.status, 404, "Normal production must return 404 for review surface /en");
+    assert.match(ar.body, /\\"locale\\":\\"ar\\"|"locale":"ar"/, "Expected Arabic locale payload on / 404");
+    assert.match(ar.body, /الصفحة غير موجودة/, "Expected localized Arabic 404 on /");
+    assert.match(en.body, /\\"locale\\":\\"en\\"|"locale":"en"/, "Expected English locale payload on /en 404");
+    assert.match(en.body, /Page not found/, "Expected localized English 404 on /en");
+    assert.doesNotMatch(ar.body, /01000000000|01012345678|review@suffara\.example|Floodlights Demo Pitch/);
+    assert.doesNotMatch(en.body, /01000000000|01012345678|review@suffara\.example|Floodlights Demo Pitch/);
     return;
   }
 
