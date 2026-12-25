@@ -21,3 +21,4 @@ class VenueMaxDistanceFilter implements Filter
         }
     }
 }
+

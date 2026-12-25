@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Player;
 
+use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ExplorePitchesRequest extends FormRequest
 {
@@ -34,15 +36,20 @@ class ExplorePitchesRequest extends FormRequest
         $filterKeys = [
             'search', 'city', 'sport_type', 'court_size', 'surface_type',
             'is_indoor', 'max_price', 'date', 'time', 'time_from', 'time_to',
-            'max_distance'
+            'max_distance', 'country_code', 'currency',
         ];
 
         $currentFilters = $this->input('filter', []);
         $newFilters = is_array($currentFilters) ? $currentFilters : [];
 
         foreach ($filterKeys as $key) {
-            if ($this->filled($key) && !isset($newFilters[$key])) {
-                $newFilters[$key] = $this->input($key);
+            if ($this->has($key)) {
+                $value = $this->input($key);
+                if (is_string($value) && in_array($key, ['country_code', 'currency'], true)) {
+                    $value = strtoupper($value);
+                    $this->merge([$key => $value]);
+                }
+                $newFilters[$key] = $value;
             }
         }
 
@@ -60,10 +67,10 @@ class ExplorePitchesRequest extends FormRequest
             'max_distance' => ['nullable', 'numeric', 'min:1', 'max:200'], // بالكيلومتر
 
             // فلتر الميعاد والتوقيت
-            'date'         => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'date'         => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.now('UTC')->subDays(2)->toDateString()],
             'time'         => ['nullable', 'date_format:H:i'],
-            'time_from'    => ['nullable', 'date_format:H:i'],
-            'time_to'      => ['nullable', 'date_format:H:i', 'after:time_from'],
+            'time_from'    => ['nullable', 'required_with:time_to', 'date_format:H:i'],
+            'time_to'      => ['nullable', 'required_with:time_from', 'date_format:H:i', 'after:time_from'],
 
             // فلاتر الملعب والرياضة
             'sport_type'   => ['nullable', 'string', 'max:50'],
@@ -71,6 +78,8 @@ class ExplorePitchesRequest extends FormRequest
             'surface_type' => ['nullable', 'string', 'max:50'],
             'is_indoor'    => ['nullable', 'boolean'],
             'city'         => ['nullable', 'string', 'max:100'],
+            'country_code' => ['nullable', 'string', Rule::in(array_keys(VenueMarkets::all()))],
+            'currency'     => ['nullable', 'string', 'regex:/^[A-Z]{3}$/'],
             'max_price'    => ['nullable', 'numeric', 'min:0'],
             'search'       => ['nullable', 'string', 'max:100'],
 
@@ -86,7 +95,7 @@ class ExplorePitchesRequest extends FormRequest
             'latitude.between'           => 'إحداثيات خط العرض (latitude) غير صحيحة.',
             'longitude.between'          => 'إحداثيات خط الطول (longitude) غير صحيحة.',
             'date.date_format'           => 'صيغة التاريخ يجب أن تكون YYYY-MM-DD.',
-            'date.after_or_equal'        => 'تاريخ البحث يجب أن يكون اليوم أو في المستقبل.',
+            'date.after_or_equal'        => 'تاريخ البحث خارج نطاق المواعيد المتاحة.',
             'time.date_format'           => 'صيغة الوقت يجب أن تكون HH:mm (مثال: 20:00).',
             'time_from.date_format'      => 'صيغة وقت البداية يجب أن تكون HH:mm.',
             'time_to.date_format'        => 'صيغة وقت النهاية يجب أن تكون HH:mm.',

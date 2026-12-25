@@ -2,10 +2,19 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class TenantRegisterRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('country_code'))) {
+            $this->merge(['country_code' => strtoupper($this->input('country_code'))]);
+        }
+    }
+
     public function authorize(): bool
     {
         return true;
@@ -13,6 +22,10 @@ class TenantRegisterRequest extends FormRequest
 
     public function rules(): array
     {
+        $markets = VenueMarkets::all();
+        $country = $this->input('country_code') ?? 'EG';
+        $timezones = is_string($country) && isset($markets[$country]) ? VenueMarkets::timezones($country) : [];
+
         return [
             // Owner Details
             'owner_name'     => ['required', 'string', 'max:255'],
@@ -29,6 +42,8 @@ class TenantRegisterRequest extends FormRequest
             'description'    => ['nullable', 'string'],
             'latitude'       => ['nullable', 'numeric', 'between:-90,90'],
             'longitude'      => ['nullable', 'numeric', 'between:-180,180'],
+            'country_code'   => ['nullable', 'string', Rule::in(array_keys($markets))],
+            'timezone'       => ['nullable', 'string', Rule::in($timezones)],
 
             // Logo or Preview Image
             'logo'           => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:5120'],

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Partner;
 
+use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdatePitchRequest extends FormRequest
@@ -13,6 +14,8 @@ class UpdatePitchRequest extends FormRequest
 
     public function rules(): array
     {
+        $amount = VenueMarkets::amountRule($this->user()?->tenant?->currency ?? 'EGP');
+
         return [
             'name'                 => ['sometimes', 'string', 'max:255'],
             'description'          => ['nullable', 'string'],
@@ -20,10 +23,10 @@ class UpdatePitchRequest extends FormRequest
             'court_size'           => ['nullable', 'string', 'max:50'],
             'surface_type'         => ['nullable', 'string', 'max:50'],
             'is_indoor'            => ['nullable', 'boolean'],
-            'manual_day_price'     => ['sometimes', 'numeric', 'min:0'],
-            'manual_night_price'   => ['sometimes', 'numeric', 'min:0'],
-            'online_day_price'     => ['sometimes', 'numeric', 'min:0'],
-            'online_night_price'   => ['sometimes', 'numeric', 'min:0'],
+            'manual_day_price'     => ['sometimes', 'numeric', 'min:0', 'max:999999.999', $amount],
+            'manual_night_price'   => ['sometimes', 'numeric', 'min:0', 'max:999999.999', $amount],
+            'online_day_price'     => ['sometimes', 'numeric', 'min:0', 'max:999999.999', $amount],
+            'online_night_price'   => ['sometimes', 'numeric', 'min:0', 'max:999999.999', $amount],
             'night_start_at'        => ['sometimes', 'date_format:H:i', 'nullable'],
             'opening_time'          => ['nullable', 'date_format:H:i'],
             'closing_time'          => ['nullable', 'date_format:H:i'],

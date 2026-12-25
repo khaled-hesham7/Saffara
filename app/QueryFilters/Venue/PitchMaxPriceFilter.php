@@ -15,12 +15,10 @@ class PitchMaxPriceFilter implements Filter
 
         $maxPrice = (float) $value;
 
-        $query->whereHas('pitches', function (Builder $q) use ($maxPrice) {
-            $q->where('status', 'active')
-              ->where(function (Builder $sub) use ($maxPrice) {
-                  $sub->where('online_day_price', '<=', $maxPrice)
-                      ->orWhere('online_night_price', '<=', $maxPrice);
-              });
+        $query->where(function (Builder $q) use ($maxPrice) {
+            $q->where('online_day_price', '<=', $maxPrice)
+                ->orWhere('online_night_price', '<=', $maxPrice);
         });
     }
 }
+

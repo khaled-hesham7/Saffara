@@ -19,7 +19,10 @@ use App\QueryFilters\Venue\VenueDistanceSort;
 use App\QueryFilters\Venue\VenueMaxDistanceFilter;
 use App\QueryFilters\Venue\VenueSearchFilter;
 use App\Services\PitchSlotService;
-use Carbon\Carbon;
+use App\Support\VenueTime;
+use App\Support\VenueMarkets;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -41,13 +44,54 @@ class PlayerPitchExploreController extends Controller
      */
     public function explore(ExplorePitchesRequest $request): JsonResponse
     {
-        // 1. الاستعلام الأساسي: النوادي النشطة التي تحتوي على ملاعب نشطة
-        $baseQuery = Tenant::query()
-            ->where('tenants.status', 'active')
-            ->whereNull('tenants.deleted_at')
-            ->whereHas('pitches', function ($q) {
-                $q->where('status', 'active');
+        $searchTime = $request->input('time');
+        $timeFrom = $request->input('time_from');
+        $timeTo = $request->input('time_to');
+        $searchDate = $request->validated('date');
+        $filterAvailability = $searchDate !== null || $searchTime !== null || ($timeFrom && $timeTo);
+        $country = $request->validated('country_code');
+        $currency = $request->validated('currency');
+        if ($currency === null && $request->filled('max_price')) {
+            $currency = VenueMarkets::all()[$country ?? 'EG']['currency'];
+        }
+        $sportType = $request->input('sport_type');
+        $pitchFilters = [
+            'sport_type' => new PitchSportTypeFilter(),
+            'court_size' => new PitchCourtSizeFilter(),
+            'surface_type' => new PitchSurfaceTypeFilter(),
+            'is_indoor' => new PitchIndoorFilter(),
+            'max_price' => $filterAvailability ? null : new PitchMaxPriceFilter(),
+        ];
+
+        $matchingPitches = function (Builder|Relation $pitches) use ($request, $pitchFilters, $searchDate, $filterAvailability) {
+            $query = $pitches instanceof Relation ? $pitches->getQuery() : $pitches;
+            $query->where('pitches.status', 'active');
+
+            foreach ($pitchFilters as $key => $filter) {
+                $value = $request->input($key);
+                if (is_string($value) && in_array($key, ['sport_type', 'court_size', 'surface_type'], true)) {
+                    $value = explode(',', $value);
+                }
+                $filter?->__invoke($query, $value, $key);
+            }
+
+            if ($filterAvailability) {
+                (new VenueAvailabilityFilter($request))($query, $searchDate, 'date');
+            }
+        };
+
+        $baseQuery = Tenant::operational()->whereHas('pitches', $matchingPitches);
+        if ($country !== null) {
+            $baseQuery->where(function (Builder $query) use ($country) {
+                $query->where('tenants.country_code', $country);
+                if ($country === 'EG') {
+                    $query->orWhere(fn (Builder $legacy) => $legacy->whereNull('tenants.country_code')->where('tenants.currency', 'EGP'));
+                }
             });
+        }
+        if ($currency !== null) {
+            $baseQuery->where('tenants.currency', $currency);
+        }
 
         // 2. إذا توفرت إحداثيات GPS، نقوم بحساب المسافة بالكيلومتر عبر Haversine
         $lat = $request->input('latitude', $request->input('filter.latitude'));
@@ -69,16 +113,19 @@ class PlayerPitchExploreController extends Controller
         }
 
         // 3. بناء الفلاتر والترتيب عبر Spatie QueryBuilder
+        // Pitch filters were applied together above; allow their names in filter[...] here.
         $queryBuilder = QueryBuilder::for($baseQuery, $request)
             ->allowedFilters(
                 AllowedFilter::partial('city'),
-                AllowedFilter::custom('search', new VenueSearchFilter()),
-                AllowedFilter::custom('sport_type', new PitchSportTypeFilter()),
-                AllowedFilter::custom('court_size', new PitchCourtSizeFilter()),
-                AllowedFilter::custom('surface_type', new PitchSurfaceTypeFilter()),
-                AllowedFilter::custom('is_indoor', new PitchIndoorFilter()),
-                AllowedFilter::custom('max_price', new PitchMaxPriceFilter()),
-                AllowedFilter::custom('date', new VenueAvailabilityFilter()),
+                AllowedFilter::custom('search', new VenueSearchFilter($matchingPitches)),
+                AllowedFilter::callback('sport_type', fn() => null),
+                AllowedFilter::callback('court_size', fn() => null),
+                AllowedFilter::callback('surface_type', fn() => null),
+                AllowedFilter::callback('is_indoor', fn() => null),
+                AllowedFilter::callback('max_price', fn() => null),
+                AllowedFilter::callback('country_code', fn() => null),
+                AllowedFilter::callback('currency', fn() => null),
+                AllowedFilter::callback('date', fn() => null),
                 AllowedFilter::callback('time', fn() => null),
                 AllowedFilter::callback('time_from', fn() => null),
                 AllowedFilter::callback('time_to', fn() => null),
@@ -102,45 +149,15 @@ class PlayerPitchExploreController extends Controller
             }
         }
 
-        // 4. تجهيز بارامترات التاريخ والوقت لفلترة الملاعب المحملة مسبقاً (Eager Loading)
-        $searchDate = $request->input('date', $request->input('filter.date'));
-        $searchTime = $request->input('time', $request->input('filter.time'));
-        $timeFrom   = $request->input('time_from', $request->input('filter.time_from'));
-        $timeTo     = $request->input('time_to', $request->input('filter.time_to'));
-        $sportType  = $request->input('sport_type', $request->input('filter.sport_type'));
-
-        $formattedTime = $searchTime ? Carbon::parse($searchTime)->format('H:i:s') : null;
-        $formattedFrom = $timeFrom ? Carbon::parse($timeFrom)->format('H:i:s') : null;
-        $formattedTo   = $timeTo ? Carbon::parse($timeTo)->format('H:i:s') : null;
-
-        // 5. تحميل العلاقات بكفاءة وبدون إرجاع الساعات (خفيف وسريع للفرونت إند)
         $queryBuilder->with([
             'media',
-            'pitches' => function ($pitchQ) use ($sportType, $searchDate, $formattedTime, $formattedFrom, $formattedTo) {
-                $pitchQ->where('status', 'active')->with('media');
-
-                if (!blank($sportType)) {
-                    if (is_array($sportType)) {
-                        $pitchQ->whereIn('sport_type', $sportType);
-                    } else {
-                        $pitchQ->where('sport_type', $sportType);
-                    }
-                }
-
-                if (!blank($searchDate)) {
-                    $pitchQ->whereHas('slots', function ($slotQ) use ($searchDate, $formattedTime, $formattedFrom, $formattedTo) {
-                        $slotQ->availableOnline()->where('date', $searchDate);
-                        if ($formattedTime) {
-                            $slotQ->where('start_time', $formattedTime);
-                        } elseif ($formattedFrom && $formattedTo) {
-                            $slotQ->where('start_time', '>=', $formattedFrom)->where('start_time', '<=', $formattedTo);
-                        }
-                    });
-                }
+            'pitches' => function ($pitches) use ($matchingPitches) {
+                $matchingPitches($pitches);
+                $pitches->with('media');
             },
         ]);
 
-        $perPage = (int) $request->input('per_page', 15);
+        $perPage = (int) ($request->validated('per_page') ?? 15);
         $venues = $queryBuilder->paginate($perPage)->withQueryString();
 
         return response()->json([
@@ -154,6 +171,9 @@ class PlayerPitchExploreController extends Controller
                     'sport_type'      => $sportType,
                     'city'            => $request->input('city', $request->input('filter.city')),
                     'date'            => $searchDate,
+                    'date_mode'       => $filterAvailability && $searchDate === null ? 'venue_today' : null,
+                    'country_code'    => $country,
+                    'currency'        => $currency,
                     'time'            => $searchTime,
                     'time_from'       => $timeFrom,
                     'time_to'         => $timeTo,
@@ -178,7 +198,7 @@ class PlayerPitchExploreController extends Controller
     {
         $tenant = $pitch->tenant;
 
-        if ($pitch->status !== 'active' || !$tenant || $tenant->status !== 'active') {
+        if ($pitch->status !== 'active' || !$tenant?->isOperational()) {
             return response()->json([
                 'success' => false,
                 'message' => 'عذراً، هذا الملعب غير متاح حالياً.',
@@ -207,24 +227,26 @@ class PlayerPitchExploreController extends Controller
     {
         $tenant = $pitch->tenant;
 
-        if ($pitch->status !== 'active' || !$tenant || $tenant->status !== 'active') {
+        if ($pitch->status !== 'active' || !$tenant?->isOperational()) {
             return response()->json([
                 'success' => false,
                 'message' => 'عذراً، هذا الملعب غير متاح حالياً.',
             ], 404);
         }
 
-        $dateString = $request->query('date', now()->toDateString());
-        $carbonDate = Carbon::parse($dateString);
-
-        if ($carbonDate->startOfDay()->lt(now()->startOfDay())) {
+        $validated = $request->validate(['date' => ['sometimes', 'required', 'date_format:Y-m-d']]);
+        $today = VenueTime::now($tenant)->startOfDay();
+        $dateString = $validated['date'] ?? $today->toDateString();
+        $carbonDate = VenueTime::date($dateString, $tenant);
+        $overnightStillAvailable = $carbonDate->isSameDay($today->copy()->subDay()) && $pitch->hasUpcomingSlots($carbonDate);
+        if ($carbonDate->lt($today) && !$overnightStillAvailable) {
             return response()->json([
                 'success' => false,
                 'message' => 'لا يمكن استعراض فترات في أيام سابقة.',
             ], 422);
         }
 
-        if ($carbonDate->startOfDay()->gt(now()->addDays(60)->startOfDay())) {
+        if ($carbonDate->gt($today->copy()->addDays(60))) {
             return response()->json([
                 'success' => false,
                 'message' => 'أقصى فترة مسموح باستعراضها هي 60 يوماً مقدماً.',
@@ -243,10 +265,10 @@ class PlayerPitchExploreController extends Controller
         // جلب الساعات المتاحة للأونلاين فقط (المفتوحة وغير المقفولة وغير المحجوزة)
         $availableSlots = PitchSlot::where('pitch_id', $pitch->id)
             ->where('date', $dateString)
-            ->availableOnline()
+            ->bookableOnline($tenant)
             ->orderBy('start_time')
             ->get()
-            ->map(function ($slot) {
+            ->map(function ($slot) use ($tenant) {
                 return [
                     'id'           => $slot->id,
                     'date'         => $slot->date?->toDateString(),
@@ -254,6 +276,7 @@ class PlayerPitchExploreController extends Controller
                     'end_time'     => substr($slot->end_time, 0, 5),
                     'time_label'   => substr($slot->start_time, 0, 5) . ' - ' . substr($slot->end_time, 0, 5),
                     'online_price' => (float) $slot->online_price,
+                    'currency'     => $tenant->currency,
                 ];
             });
 
@@ -265,6 +288,9 @@ class PlayerPitchExploreController extends Controller
                     'name' => $pitch->name,
                 ],
                 'date'            => $dateString,
+                'timezone'        => VenueTime::timezone($tenant),
+                'currency'        => $tenant->currency,
+                'country_code'    => $tenant->countryCode(),
                 'available_count' => $availableSlots->count(),
                 'slots'           => $availableSlots,
             ],

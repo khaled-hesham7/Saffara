@@ -31,7 +31,7 @@ class RecurringSchedule extends Model
 
     protected $casts = [
         'day_of_week'  => 'integer',
-        'agreed_price' => 'decimal:2',
+        'agreed_price' => 'decimal:3',
         'start_date'   => 'date',
         'end_date'     => 'date',
     ];

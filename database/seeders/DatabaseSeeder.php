@@ -19,6 +19,8 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        $this->call(PermissionsSeeder::class);
+
         // 1. إنشاء الأدوار الأساسية (Spatie Roles)
         $superAdminRole  = Role::firstOrCreate(['name' => 'super_admin']);
         $tenantOwnerRole = Role::firstOrCreate(['name' => 'tenant_owner']);

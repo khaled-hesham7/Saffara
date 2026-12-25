@@ -67,6 +67,8 @@ return [
 
     'timezone' => 'UTC',
 
+    'venue_timezone' => env('VENUE_TIMEZONE', 'Africa/Cairo'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

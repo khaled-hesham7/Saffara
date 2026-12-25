@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Pitch;
 use App\Services\PitchSlotService;
+use App\Support\VenueTime;
 use Illuminate\Console\Command;
 
 class GenerateSlotsCommand extends Command
@@ -26,17 +27,18 @@ class GenerateSlotsCommand extends Command
         $days = (int) $this->option('days');
         $this->info("Generating pitch slots for active pitches for {$days} days ahead...");
 
-        $activePitches = Pitch::where('status', 'active')->get();
+        $activePitches = Pitch::where('status', 'active')->with('tenant')->get();
         if ($activePitches->isEmpty()) {
             $this->warn('No active pitches found for generating slots.');
             return self::SUCCESS;
         }
 
-        $startDate = now()->toDateString();
-        $endDate   = now()->addDays($days)->toDateString();
         $totalGenerated = 0;
 
         foreach ($activePitches as $pitch) {
+            $today = VenueTime::now($pitch->tenant);
+            $startDate = $today->toDateString();
+            $endDate = $today->copy()->addDays($days)->toDateString();
             $count = $slotService->generateSlotForDateRange($pitch, $startDate, $endDate);
             $totalGenerated += $count;
             $this->line("Generated {$count} new slots for pitch: {$pitch->name}");

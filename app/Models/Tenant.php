@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -45,17 +46,46 @@ class Tenant extends Model implements HasMedia
         'commission_rate',
         'cancellation_deadline_hours',
         'currency',
+        'country_code',
+        'timezone',
     ];
 
     protected $casts = [
-        'subscription_price'          => 'decimal:2',
-        'commission_rate'             => 'decimal:2',
+        'subscription_price'          => 'decimal:3',
+        'commission_rate'             => 'decimal:3',
         'subscription_starts_at'      => 'datetime',
-        'subscription_expires_at'     => 'date',
+        'subscription_expires_at'     => 'datetime',
         'latitude'                    => 'float',
         'longitude'                   => 'float',
         'cancellation_deadline_hours' => 'integer',
     ];
+
+    public function hasExpiredSubscription(): bool
+    {
+        return (float) $this->subscription_price > 0
+            && $this->subscription_expires_at !== null
+            && $this->subscription_expires_at->lte(now());
+    }
+
+    public function countryCode(): ?string
+    {
+        return $this->country_code ?? ($this->currency === 'EGP' ? 'EG' : null);
+    }
+
+    public function isOperational(): bool
+    {
+        return $this->status === 'active' && !$this->hasExpiredSubscription();
+    }
+
+    public function scopeOperational(Builder $query): Builder
+    {
+        return $query->where('tenants.status', 'active')
+            ->where(function (Builder $query) {
+                $query->where('tenants.subscription_price', '<=', 0)
+                    ->orWhereNull('tenants.subscription_expires_at')
+                    ->orWhere('tenants.subscription_expires_at', '>', now());
+            });
+    }
 
     // =====================
     // Relationships

@@ -22,3 +22,4 @@ class VenueDistanceSort implements Sort
         }
     }
 }
+

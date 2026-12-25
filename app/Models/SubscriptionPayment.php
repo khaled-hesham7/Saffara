@@ -27,7 +27,7 @@ class SubscriptionPayment extends Model
     ];
 
     protected $casts = [
-        'amount'               => 'decimal:2',
+        'amount'               => 'decimal:3',
         'billing_period_start' => 'date',
         'billing_period_end'   => 'date',
         'paid_at'              => 'datetime',

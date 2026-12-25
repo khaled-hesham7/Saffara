@@ -13,13 +13,7 @@ class PitchSportTypeFilter implements Filter
             return;
         }
 
-        $query->whereHas('pitches', function (Builder $q) use ($value) {
-            $q->where('status', 'active');
-            if (is_array($value)) {
-                $q->whereIn('sport_type', $value);
-            } else {
-                $q->where('sport_type', $value);
-            }
-        });
+        $query->whereIn('sport_type', (array) $value);
     }
 }
+

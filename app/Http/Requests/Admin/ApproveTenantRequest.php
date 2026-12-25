@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ApproveTenantRequest extends FormRequest
@@ -13,11 +14,16 @@ class ApproveTenantRequest extends FormRequest
 
     public function rules(): array
     {
+        $currency = $this->route('tenant')?->currency ?? 'EGP';
+        $commissionRule = $this->input('commission_type') === 'fixed'
+            ? VenueMarkets::amountRule($currency)
+            : 'decimal:0,2';
+
         return [
-            'subscription_price'          => ['required', 'numeric', 'min:0'],
+            'subscription_price'          => ['required', 'numeric', 'min:0', 'max:99999999.999', VenueMarkets::amountRule($currency)],
             'subscription_billing_period' => ['nullable', 'string', 'in:monthly,yearly,custom'],
             'commission_type'             => ['required', 'string', 'in:none,percentage,fixed'],
-            'commission_rate'             => ['nullable', 'numeric', 'min:0'],
+            'commission_rate'             => ['nullable', 'numeric', 'min:0', 'max:999999.999', $commissionRule],
         ];
     }
 

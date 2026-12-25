@@ -7,9 +7,9 @@ use App\Models\PitchSlot;
 use App\Models\Payment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\VenueMarkets;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
 use Exception;
 
 class BookingService
@@ -57,6 +57,7 @@ class BookingService
             $booking = Booking::create([
                 'booking_code'      => $bookingCode,
                 'tenant_id'         => $tenant->id,
+                'currency'          => $tenant->currency,
                 'pitch_id'          => $pitch->id,
                 'pitch_slot_id'     => $slot->id,
                 'user_id'           => $customer->id,
@@ -66,7 +67,7 @@ class BookingService
                 'deposit_amount'    => $depositAmount,
                 'paid_amount'       => 0.00,
                 'remaining_amount'  => $remainingAmount,
-                'commission_amount' => $commissionAmount,
+                'commission_amount' => round((float) $commissionAmount, VenueMarkets::precision($tenant->currency)),
                 'status'            => 'pending_payment',
             ]);
 
@@ -106,6 +107,7 @@ class BookingService
             $booking = Booking::create([
                 'booking_code'      => $bookingCode,
                 'tenant_id'         => $tenant->id,
+                'currency'          => $tenant->currency,
                 'pitch_id'          => $pitch->id,
                 'pitch_slot_id'     => $slot->id,
                 'user_id'           => null,
@@ -129,7 +131,7 @@ class BookingService
                     'created_by_user_id' => $staffUser?->id,
                     'payment_code'       => 'PAY-' . strtoupper(Str::random(6)),
                     'amount'             => $paidAmount,
-                    'currency'           => $tenant->currency ?? 'EGP',
+                'currency'           => $booking->currency ?? $tenant->currency ?? 'EGP',
                     'payment_method'     => $paymentMethod,
                     'payment_type'       => ($paidAmount >= $totalPrice) ? 'full' : 'deposit',
                     'status'             => 'completed',
@@ -169,9 +171,10 @@ class BookingService
                 if ($refundDeposit !== null) {
                     $shouldRefund = $refundDeposit;
                 } else {
-                    $bookingTime = Carbon::parse($slot->date->toDateString() . ' ' . $slot->start_time);
-                    $hoursUntilMatch = now()->diffInHours($bookingTime, false);
-                    $shouldRefund = $hoursUntilMatch >= ($tenant->cancellation_deadline_hours ?? 6);
+                    $pitch = $booking->pitch()->withTrashed()->first();
+                    $bookingTime = $slot && $pitch ? $pitch->slotStartsAt($slot->date, $slot->start_time) : null;
+                    $shouldRefund = $bookingTime !== null
+                        && now()->diffInHours($bookingTime, false) >= ($tenant->cancellation_deadline_hours ?? 6);
                 }
                 $paymentMethod = 'online_gateway';
             }
@@ -184,7 +187,7 @@ class BookingService
                     'created_by_user_id' => $cancelledByUser?->id,
                     'payment_code'       => 'REF-' . strtoupper(Str::random(6)),
                     'amount'             => $paidAmount,
-                    'currency'           => $tenant->currency ?? 'EGP',
+                    'currency'           => $booking->currency ?? $tenant->currency ?? 'EGP',
                     'payment_method'     => $paymentMethod,
                     'payment_type'       => 'refund',
                     'status'             => 'completed',

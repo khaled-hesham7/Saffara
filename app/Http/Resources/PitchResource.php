@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Support\VenueMarkets;
+use App\Support\VenueTime;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -9,6 +11,9 @@ class PitchResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $tenant = $this->tenant;
+        $currency = $tenant?->currency ?? 'EGP';
+
         return [
             'id'                 => $this->id,
             'tenant_id'          => $this->tenant_id,
@@ -18,10 +23,13 @@ class PitchResource extends JsonResource
             'court_size'         => $this->court_size,
             'surface_type'       => $this->surface_type,
             'is_indoor'          => (bool) $this->is_indoor,
-            'manual_day_price'   => $this->manual_day_price,
-            'manual_night_price' => $this->manual_night_price,
-            'online_day_price'      => $this->online_day_price,
-            'online_night_price'    => $this->online_night_price,
+            'currency'            => $currency,
+            'country_code'        => $tenant?->countryCode(),
+            'timezone'            => VenueTime::timezone($tenant),
+            'manual_day_price'    => VenueMarkets::format($this->manual_day_price, $currency),
+            'manual_night_price'  => VenueMarkets::format($this->manual_night_price, $currency),
+            'online_day_price'    => VenueMarkets::format($this->online_day_price, $currency),
+            'online_night_price'  => VenueMarkets::format($this->online_night_price, $currency),
             'night_start_at'        => $this->night_start_at,
             'opening_time'          => $this->opening_time,
             'closing_time'          => $this->closing_time,

@@ -3,134 +3,202 @@
 namespace App\Services;
 
 use App\Models\Pitch;
+use App\Models\PitchPricingRule;
 use App\Models\PitchSlot;
+use App\Models\RecurringSchedule;
 use App\Models\User;
-use Carbon\Carbon;
+use App\Support\VenueTime;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PitchSlotService
 {
-    /**
-     * توليد الفترات الزمنية المجمّعة لملعب محدد خلال نطاق تواريخ معين (افتراضياً 24 ساعة لليوم بالكامل)
-     */
     public function generateSlotForDateRange(Pitch $pitch, string $startDate, string $endDate, ?string $openingTime = null, ?string $closingTime = null): int
     {
-        $createdCount = 0;
+        $created = 0;
+        $lastDay = VenueTime::date($endDate, $pitch->tenant);
+        for ($day = VenueTime::date($startDate, $pitch->tenant); $day->lte($lastDay); $day->addDay()) {
+            $created += DB::transaction(function () use ($pitch, $day, $openingTime, $closingTime) {
+                $locked = Pitch::whereKey($pitch->id)->lockForUpdate()->first();
 
-        $start = Carbon::parse($startDate);
-        $end   = Carbon::parse($endDate);
-
-        $openTime  = $openingTime ?? ($pitch->opening_time ?? '08:00:00');
-        $closeTime = $closingTime ?? ($pitch->closing_time ?? '02:00:00');
-        $duration  = (int) ($pitch->slot_duration_minutes ?? 60);
-
-        while ($start->lte($end)) {
-            $currentDate = $start->toDateString();
-
-            // مواعيد تشغيل اليوم (من وقت الفتح إلى الإغلاق)
-            $timeStart = Carbon::parse("$currentDate $openTime");
-            $timeEnd   = Carbon::parse("$currentDate $closeTime");
-
-            // إذا كان وقت الإغلاق يتجاوز منتصف الليل (مثلاً 02:00 فجراً) وليس نهاية اليوم 23:59:59
-            if ($timeEnd->lte($timeStart)) {
-                $timeEnd->addDay();
-            }
-
-            // جلب الحجوزات الثابتة النشطة لهذا الملعب ويوم الأسبوع المطبق
-            $currentDayOfWeek = $start->dayOfWeek; // 0 (Sun) to 6 (Sat)
-            $recurringSchedules = \App\Models\RecurringSchedule::where('pitch_id', $pitch->id)
-                ->where('day_of_week', $currentDayOfWeek)
-                ->where('status', 'active')
-                ->where('start_date', '<=', $currentDate)
-                ->where(function ($q) use ($currentDate) {
-                    $q->whereNull('end_date')
-                      ->orWhere('end_date', '>=', $currentDate);
-                })
-                ->get()
-                ->keyBy(function ($item) {
-                    return substr($item->start_time, 0, 5);
-                });
-
-            // جلب قواعد التسعير المخصصة والمثبتة النشطة لهذا الملعب ويوم الأسبوع
-            $pricingRules = \App\Models\PitchPricingRule::where('pitch_id', $pitch->id)
-                ->where('status', 'active')
-                ->where(function ($q) use ($currentDayOfWeek) {
-                    $q->whereNull('day_of_week')
-                      ->orWhere('day_of_week', $currentDayOfWeek);
-                })
-                ->get();
-
-            // اللوب الداخلي يلف على الفترات بالمدة المحددة
-            while ($timeStart < $timeEnd) {
-                $slotStart = $timeStart->format('H:i:s');
-                $slotEndTime = $timeStart->copy()->addMinutes($duration);
-                $slotEnd   = $slotEndTime->format('H:i:s');
-
-                // 1. السعر الافتراضي العام (صباحي / مسائي)
-                // الفترات بعد منتصف الليل (00:xx, 01:xx) تُعتبر ليلية تلقائياً لأنها قبل وقت الفتح
-                $nightStartTime = $pitch->night_start_at ?? '17:00:00';
-                $isNight = $slotStart >= $nightStartTime || $slotStart < $openTime;
-                $defaultManualPrice = $isNight ? $pitch->manual_night_price : $pitch->manual_day_price;
-                $defaultOnlinePrice = $isNight ? $pitch->online_night_price : $pitch->online_day_price;
-
-                // 2. فحص هل توجد قاعدة تسعير مثبتة لهذا اليوم والتوقيت (تعديل دائم لساعة بعينها)
-                $matchedRule = $pricingRules->first(function ($rule) use ($slotStart) {
-                    return $slotStart >= $rule->start_time && $slotStart < $rule->end_time;
-                });
-
-                if ($matchedRule) {
-                    $defaultManualPrice = (float) $matchedRule->manual_price_per_hour;
-                    $defaultOnlinePrice = (float) $matchedRule->online_price_per_hour;
-                }
-
-                // 3. فحص هل هناك حجز ثابت نشط يغطي هذه الساعة لعميل معين (أولوية قصوى)
-                $timeKey = substr($slotStart, 0, 5);
-                $recurring = $recurringSchedules->get($timeKey);
-
-                $isRecurring = $recurring !== null;
-                $initialStatus = $isRecurring ? 'booked' : 'available';
-                $finalManualPrice = $isRecurring ? (float) $recurring->agreed_price : ($defaultManualPrice ?? 200.00);
-                $finalOnlinePrice = $isRecurring ? (float) $recurring->agreed_price : ($defaultOnlinePrice ?? 180.00);
-
-                // الحفظ بذكاء بدون تكرار في قاعدة البيانات
-                $slot = PitchSlot::firstOrCreate([
-                    'pitch_id'   => $pitch->id,
-                    'date'       => $currentDate,
-                    'start_time' => $slotStart,
-                ], [
-                    'end_time'                => $slotEnd,
-                    'manual_price'            => $finalManualPrice,
-                    'online_price'            => $finalOnlinePrice,
-                    'status'                  => $initialStatus,
-                    'is_recurring'            => $isRecurring,
-                    'recurring_customer_name' => $isRecurring ? $recurring->customer_name : null,
-                    'recurring_schedule_id'   => $isRecurring ? $recurring->id : null,
-                ]);
-
-                // لو الفترة كانت متولدة مسبقاً كمتاحة ولكن تم إنشاء حجز ثابت لاحقاً ولم يكن مربوطاً بها بعد
-                if (!$slot->wasRecentlyCreated && $isRecurring && $slot->status === 'available' && !$slot->is_recurring) {
-                    $slot->update([
-                        'status'                  => 'booked',
-                        'is_recurring'            => true,
-                        'recurring_customer_name' => $recurring->customer_name,
-                        'recurring_schedule_id'   => $recurring->id,
-                        'manual_price'            => $finalManualPrice,
-                        'online_price'            => $finalOnlinePrice,
-                    ]);
-                }
-
-                if ($slot->wasRecentlyCreated) {
-                    $createdCount++;
-                }
-
-                // الانتقال للفترة التالية
-                $timeStart->addMinutes($duration);
-            }
-
-            // الانتقال لليوم التالي
-            $start->addDay();
+                return $locked ? $this->generateDay($locked, $day, $openingTime, $closingTime) : 0;
+            }, 3);
         }
 
-        return $createdCount;
+        return $created;
+    }
+
+    private function generateDay(Pitch $pitch, CarbonInterface $day, ?string $openingTime = null, ?string $closingTime = null, bool $upcomingOnly = false): int
+    {
+        $date = $day->toDateString();
+        $rules = $this->pricingRules($pitch, $day->dayOfWeek);
+        $schedules = $pitch->recurringSchedules()->where('day_of_week', $day->dayOfWeek)
+            ->where('status', 'active')->where('start_date', '<=', $date)
+            ->where(fn ($query) => $query->whereNull('end_date')->orWhere('end_date', '>=', $date))
+            ->whereNotExists(function ($query) use ($date) {
+                $query->selectRaw('1')->from('recurring_schedule_exceptions')
+                    ->whereColumn('recurring_schedule_id', 'recurring_schedules.id')
+                    ->where('date', $date);
+            })->get()->keyBy('start_time');
+
+        $created = 0;
+        foreach ($pitch->slotGrid($day, $openingTime, $closingTime) as $start => $end) {
+            if ($upcomingOnly && $pitch->slotStartsAt($day, $start)->lte(now())) {
+                continue;
+            }
+
+            $prices = $this->slotPrices($pitch, $rules, $start, $openingTime);
+            $slot = $this->gridSlot($pitch, $date, $start, $end, $prices);
+            $created += (int) $slot->wasRecentlyCreated;
+            $schedule = $schedules->get($start);
+
+            if ($schedule?->end_time === $end && $pitch->slotStartsAt($day, $start)->gt(now())) {
+                $this->reserveForRecurring($slot, $schedule);
+            }
+        }
+
+        return $created;
+    }
+
+    public function reserveForRecurring(PitchSlot $slot, RecurringSchedule $schedule): bool
+    {
+        if ($slot->recurring_schedule_id === $schedule->id) {
+            return true;
+        }
+
+        if ($slot->end_time !== $schedule->end_time || $slot->status !== 'available' || $slot->isLocked() || $slot->booking()->exists()
+            || !PitchSlot::whereKey($slot->id)->withoutOverlappingReservation()->exists()) {
+            return false;
+        }
+
+        return PitchSlot::whereKey($slot->id)->where('status', 'available')->availableOnline()->update([
+            'status' => 'booked',
+            'is_recurring' => true,
+            'recurring_customer_name' => $schedule->customer_name,
+            'recurring_schedule_id' => $schedule->id,
+            'manual_price' => $schedule->agreed_price,
+            'online_price' => $schedule->agreed_price,
+        ]) > 0;
+    }
+
+    public function gridSlot(Pitch $pitch, string $date, string $start, string $end, array $prices): PitchSlot
+    {
+        $slot = PitchSlot::withTrashed()->firstOrCreate([
+            'pitch_id' => $pitch->id,
+            'date' => $date,
+            'start_time' => $start,
+        ], ['end_time' => $end, 'status' => 'available'] + $prices);
+
+        if ($slot->trashed()) {
+            $slot->forceFill([
+                'end_time' => $end,
+                'status' => 'available',
+                'is_recurring' => false,
+                'recurring_customer_name' => null,
+                'recurring_schedule_id' => null,
+                'locked_by_user_id' => null,
+                'locked_until' => null,
+            ] + $prices);
+            $slot->restore();
+            $slot->wasRecentlyCreated = true;
+        }
+
+        return $slot;
+    }
+
+    /**
+     * Reconcile already generated dates without moving a reservation or silently removing a block.
+     * The caller holds the pitch lock and runs this inside the pitch update transaction.
+     */
+    public function reconcilePitchUpdate(Pitch $before, Pitch $pitch, bool $gridChanged): void
+    {
+        $today = VenueTime::now($pitch->tenant)->startOfDay();
+        $yesterday = $today->copy()->subDay()->toDateString();
+        if ($gridChanged) {
+            $grid = $pitch->slotGrid($today);
+            $incompatibleSchedule = $pitch->recurringSchedules()->where('status', 'active')
+                ->where(fn ($query) => $query->whereNull('end_date')->orWhere('end_date', '>=', $yesterday))
+                ->get()->contains(fn (RecurringSchedule $schedule) => ($grid[$schedule->start_time] ?? null) !== $schedule->end_time
+                    || !$before->slotStartsAt($today, $schedule->start_time)->equalTo($pitch->slotStartsAt($today, $schedule->start_time)));
+            if ($incompatibleSchedule) {
+                throw ValidationException::withMessages([
+                    'opening_time' => 'التغيير يتعارض مع حجز أسبوعي قائم. أوقف الحجز المتعارض قبل تعديل جدول الملعب.',
+                ]);
+            }
+        }
+
+        $days = $pitch->slots()->with('booking')->where('date', '>=', $yesterday)
+            ->orderBy('date')->get()->groupBy(fn (PitchSlot $slot) => $slot->date->toDateString());
+
+        foreach ($days as $date => $slots) {
+            $day = VenueTime::date($date, $pitch->tenant);
+            $grid = $pitch->slotGrid($day);
+            $rules = $this->pricingRules($pitch, $day->dayOfWeek);
+            foreach ($slots as $slot) {
+                $oldStart = $before->slotStartsAt($day, $slot->start_time);
+                $oldEnd = $before->slotEndsAt($day, $slot->start_time, $slot->end_time);
+                if ($oldEnd->lte(now())) {
+                    continue;
+                }
+
+                $newEnd = $grid[$slot->start_time] ?? null;
+                $newStart = $pitch->slotStartsAt($day, $slot->start_time);
+                $moved = !$oldStart->equalTo($newStart) || $newEnd !== $slot->end_time;
+                $protected = $slot->status !== 'available' || $slot->isLocked() || $slot->booking !== null;
+                if ($gridChanged && $moved && $protected) {
+                    throw ValidationException::withMessages([
+                        'opening_time' => 'لا يمكن تغيير فترة جارية أو محجوزة أو مغلقة ضمن جدول الملعب.',
+                    ]);
+                }
+                if ($protected || $oldStart->lte(now())) {
+                    continue;
+                }
+                if ($gridChanged && $newEnd === null) {
+                    $slot->delete();
+                    continue;
+                }
+
+                $previousPrices = $this->slotPrices($before, $rules, $slot->start_time);
+                $newPrices = $this->slotPrices($pitch, $rules, $slot->start_time);
+                $changes = $gridChanged ? ['end_time' => $newEnd] : [];
+                foreach ($newPrices as $key => $price) {
+                    if ((float) $slot->{$key} === (float) $previousPrices[$key]) {
+                        $changes[$key] = $price;
+                    }
+                }
+                $slot->update($changes);
+            }
+
+            if ($gridChanged) {
+                $this->generateDay($pitch, $day, upcomingOnly: true);
+            }
+        }
+    }
+
+    public function pricingRules(Pitch $pitch, int $weekday): Collection
+    {
+        return PitchPricingRule::where('pitch_id', $pitch->id)->where('status', 'active')
+            ->where(fn ($query) => $query->whereNull('day_of_week')->orWhere('day_of_week', $weekday))
+            ->orderByRaw('CASE WHEN day_of_week IS NULL THEN 1 ELSE 0 END')
+            ->latest('id')->get();
+    }
+
+    public function slotPrices(Pitch $pitch, Collection $rules, string $start, ?string $openingTime = null): array
+    {
+        $rule = $rules->first(function (PitchPricingRule $rule) use ($start) {
+            return $rule->end_time <= $rule->start_time
+                ? $start >= $rule->start_time || $start < $rule->end_time
+                : $start >= $rule->start_time && $start < $rule->end_time;
+        });
+        $opening = $openingTime ?? $pitch->opening_time ?? '08:00:00';
+        $night = $start >= ($pitch->night_start_at ?? '17:00:00') || $start < $opening;
+
+        return [
+            'manual_price' => $rule?->manual_price_per_hour ?? ($night ? $pitch->manual_night_price : $pitch->manual_day_price) ?? 200,
+            'online_price' => $rule?->online_price_per_hour ?? ($night ? $pitch->online_night_price : $pitch->online_day_price) ?? 180,
+        ];
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Player;
 
+use App\Support\VenueTime;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -52,6 +53,7 @@ class ExploreVenueResource extends JsonResource
                 'online_day_price'   => (float) $pitch->online_day_price,
                 'online_night_price' => (float) $pitch->online_night_price,
                 'starting_price'     => $minPitchPrice,
+                'currency'           => $this->currency,
                 'primary_image_url'  => $primaryImage,
             ];
         })->values();
@@ -61,6 +63,9 @@ class ExploreVenueResource extends JsonResource
             'name'             => $this->name,
             'slug'             => $this->slug,
             'city'             => $this->city,
+            'country_code'     => $this->resource->countryCode(),
+            'currency'         => $this->currency,
+            'timezone'         => VenueTime::timezone($this->resource),
             'address'          => $this->address,
             'phone'            => $this->phone,
             'logo_url'         => $this->getFirstMediaUrl('logo') ?: null,

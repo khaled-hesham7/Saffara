@@ -13,13 +13,7 @@ class PitchSurfaceTypeFilter implements Filter
             return;
         }
 
-        $query->whereHas('pitches', function (Builder $q) use ($value) {
-            $q->where('status', 'active');
-            if (is_array($value)) {
-                $q->whereIn('surface_type', $value);
-            } else {
-                $q->where('surface_type', $value);
-            }
-        });
+        $query->whereIn('surface_type', (array) $value);
     }
 }
+

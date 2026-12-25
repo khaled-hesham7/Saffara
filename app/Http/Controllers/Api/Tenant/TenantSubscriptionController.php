@@ -7,6 +7,8 @@ use App\Http\Requests\Partner\PaySubscriptionRequest;
 use App\Http\Resources\SubscriptionPaymentResource;
 use App\Http\Resources\TenantResource;
 use App\Models\SubscriptionPayment;
+use App\Support\VenueMarkets;
+use App\Support\VenueTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,12 +34,14 @@ class TenantSubscriptionController extends Controller
             'success' => true,
             'data'    => [
                 'tenant'                  => new TenantResource($tenant),
-                'subscription_price'      => $tenant->subscription_price,
+                'subscription_price'      => VenueMarkets::format($tenant->subscription_price, $tenant->currency),
                 'billing_period'          => $tenant->subscription_billing_period,
                 'currency'                => $tenant->currency ?? 'EGP',
+                'country_code'            => $tenant->countryCode(),
+                'timezone'                => VenueTime::timezone($tenant),
                 'status'                  => $tenant->status,
                 'commission_type'         => $tenant->commission_type,
-                'commission_rate'         => $tenant->commission_rate,
+                'commission_rate'         => VenueMarkets::format($tenant->commission_rate, $tenant->commission_type === 'fixed' ? $tenant->currency : 'EGP'),
             ],
         ]);
     }
@@ -67,8 +71,8 @@ class TenantSubscriptionController extends Controller
 
         return DB::transaction(function () use ($request, $user, $tenant) {
             $billingPeriod = $tenant->subscription_billing_period;
-            $startDate = now();
-            $expiresDate = $billingPeriod === 'yearly' ? now()->addYear() : now()->addMonth();
+            $startDate = VenueTime::now($tenant);
+            $expiresDate = $billingPeriod === 'yearly' ? $startDate->copy()->addYearNoOverflow() : $startDate->copy()->addMonthNoOverflow();
 
             // 1. تسجيل دفعة الاشتراك في جدول subscription_payments
             $payment = SubscriptionPayment::create([
@@ -88,8 +92,8 @@ class TenantSubscriptionController extends Controller
             // 2. تفعيل النادي رسمياً
             $tenant->update([
                 'status'                  => 'active',
-                'subscription_starts_at'  => $startDate,
-                'subscription_expires_at' => $expiresDate,
+                'subscription_starts_at'  => $startDate->copy()->utc(),
+                'subscription_expires_at' => $expiresDate->copy()->utc(),
             ]);
 
             // 3. تفعيل حساب المالك

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,8 @@ class Booking extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const STATUSES = ['pending_payment', 'confirmed', 'completed', 'cancelled', 'no_show'];
+
     protected $fillable = [
         'booking_code',
         'tenant_id',
@@ -21,6 +24,8 @@ class Booking extends Model
         'recurring_schedule_id',
         'customer_name',
         'customer_phone',
+        'notes',
+        'currency',
         'booking_type',
         'unit_price',
         'total_price',
@@ -34,14 +39,23 @@ class Booking extends Model
     ];
 
     protected $casts = [
-        'unit_price'        => 'decimal:2',
-        'total_price'       => 'decimal:2',
-        'deposit_amount'    => 'decimal:2',
-        'paid_amount'       => 'decimal:2',
-        'remaining_amount'  => 'decimal:2',
-        'commission_amount' => 'decimal:2',
+        'unit_price'        => 'decimal:3',
+        'total_price'       => 'decimal:3',
+        'deposit_amount'    => 'decimal:3',
+        'paid_amount'       => 'decimal:3',
+        'remaining_amount'  => 'decimal:3',
+        'commission_amount' => 'decimal:3',
         'cancelled_at'      => 'datetime',
     ];
+
+    public function scopeWithHistoryDetails(Builder $query): Builder
+    {
+        return $query->with([
+            'tenant' => fn ($tenant) => $tenant->withTrashed(),
+            'pitch' => fn ($pitch) => $pitch->withTrashed(),
+            'slot' => fn ($slot) => $slot->withTrashed(),
+        ]);
+    }
 
     // =====================
     // Relationships

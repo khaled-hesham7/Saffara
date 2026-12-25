@@ -13,13 +13,7 @@ class PitchCourtSizeFilter implements Filter
             return;
         }
 
-        $query->whereHas('pitches', function (Builder $q) use ($value) {
-            $q->where('status', 'active');
-            if (is_array($value)) {
-                $q->whereIn('court_size', $value);
-            } else {
-                $q->where('court_size', $value);
-            }
-        });
+        $query->whereIn('court_size', (array) $value);
     }
 }
+

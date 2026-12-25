@@ -53,7 +53,7 @@ class PermissionsSeeder extends Seeder
 
         // إعطاء جميع الصلاحيات لمالك المنشأة (tenant_owner)
         $ownerRole = Role::firstOrCreate(['name' => 'tenant_owner', 'guard_name' => 'web']);
-        $ownerRole->syncPermissions(array_keys($permissions));
+        $ownerRole->givePermissionTo(array_keys($permissions));
 
         // إعطاء دور موظف المنشأة (tenant_staff) كقالب فارغ تماماً - الصلاحيات تمنح فقط بشكل مخصص لكل موظف
         Role::firstOrCreate(['name' => 'tenant_staff', 'guard_name' => 'web']);

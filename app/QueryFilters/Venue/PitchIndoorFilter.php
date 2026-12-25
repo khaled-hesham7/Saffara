@@ -15,9 +15,7 @@ class PitchIndoorFilter implements Filter
 
         $isIndoor = filter_var($value, FILTER_VALIDATE_BOOLEAN);
 
-        $query->whereHas('pitches', function (Builder $q) use ($isIndoor) {
-            $q->where('status', 'active')
-              ->where('is_indoor', $isIndoor);
-        });
+        $query->where('is_indoor', $isIndoor);
     }
 }
+

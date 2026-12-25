@@ -9,6 +9,8 @@ use App\Http\Resources\Auth\UserProfileResource;
 use App\Http\Resources\TenantResource;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\VenueMarkets;
+use App\Support\VenueTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -64,12 +66,12 @@ class LoginController extends Controller
             }
 
             // فحص انتهاء صلاحية الاشتراك تلقائياً وتحويله لمعلق (suspended)
-            $hasExpiredSubscription = (float) $tenant->subscription_price > 0 
-                && $tenant->subscription_expires_at 
-                && $tenant->subscription_expires_at->isPast();
-
-            if ($hasExpiredSubscription && $tenant->status === 'active') {
-                $tenant->update(['status' => 'suspended']);
+            if ($tenant->status === 'active' && $tenant->hasExpiredSubscription()) {
+                $tenant->newQuery()->whereKey($tenant->id)
+                    ->where('status', 'active')
+                    ->where('subscription_price', '>', 0)
+                    ->where('subscription_expires_at', '<=', now())
+                    ->update(['status' => 'suspended']);
                 $tenant->refresh();
             }
 
@@ -91,10 +93,14 @@ class LoginController extends Controller
                         'token'        => $token,
                         'redirect_url' => '/partner/subscription/checkout',
                         'subscription' => [
-                            'price'          => $tenant->subscription_price,
+                            'price'          => VenueMarkets::format($tenant->subscription_price, $tenant->currency),
                             'billing_period' => $tenant->subscription_billing_period,
                             'currency'       => $tenant->currency ?? 'EGP',
+                            'country_code'   => $tenant->countryCode(),
+                            'timezone'       => VenueTime::timezone($tenant),
                             'expires_at'     => $tenant->subscription_expires_at?->toDateTimeString(),
+                            'expires_at_local' => $tenant->subscription_expires_at?->copy()
+                                ->setTimezone(VenueTime::timezone($tenant))->toIso8601String(),
                         ],
                         'tenant'       => new TenantResource($tenant),
                     ],

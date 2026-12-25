@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\VenueTime;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -35,6 +36,7 @@ class RecurringScheduleResource extends JsonResource
         $dayOfWeek = (int) $this->day_of_week;
         $startTime = substr($this->start_time, 0, 5);
         $endTime   = substr($this->end_time, 0, 5);
+        $tenant = $this->pitch?->tenant ?? $this->tenant;
 
         return [
             'id'             => $this->id,
@@ -59,11 +61,13 @@ class RecurringScheduleResource extends JsonResource
             'end_date'       => $this->end_date?->toDateString(),
             'is_open_ended'  => $this->end_date === null, // true تعني تثبيت مفتوح للأبد حتى يتم تغييره
             'agreed_price'   => (float) $this->agreed_price,
+            'currency'       => $tenant?->currency ?? 'EGP',
+            'timezone'       => VenueTime::timezone($tenant),
             'status'         => $this->status, // active, paused, cancelled
             'notes'          => $this->notes,
             'created_at'     => $this->created_at?->toDateTimeString(),
             'upcoming_slots_count' => $this->when($this->relationLoaded('slots'), function () {
-                return $this->slots->where('date', '>=', now()->toDateString())->count();
+                return $this->slots->count();
             }),
         ];
     }

@@ -26,7 +26,7 @@ class ApplyRecurringSchedulesCommand extends Command
         $weeks = (int) $this->option('weeks');
         $this->info("Applying active recurring schedules for {$weeks} weeks ahead...");
 
-        $activeSchedules = RecurringSchedule::where('status', 'active')->get();
+        $activeSchedules = RecurringSchedule::where('status', 'active')->whereHas('pitch')->get();
         if ($activeSchedules->isEmpty()) {
             $this->warn('No active recurring schedules found.');
             return self::SUCCESS;

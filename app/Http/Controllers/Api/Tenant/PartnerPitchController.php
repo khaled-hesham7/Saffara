@@ -9,6 +9,8 @@ use App\Http\Requests\Partner\TogglePitchStatusRequest;
 use App\Http\Requests\Partner\UpdatePitchRequest;
 use App\Http\Resources\PitchResource;
 use App\Models\Pitch;
+use App\Services\PitchSlotService;
+use App\Support\VenueTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +32,7 @@ class PartnerPitchController extends Controller
             ], 404);
         }
 
-        $query = $tenant->pitches()->with('media');
+        $query = $tenant->pitches()->with(['media', 'tenant']);
 
         // فلترة اختيارية بنوع الرياضة أو الحالة
         if ($request->filled('sport_type')) {
@@ -104,8 +106,8 @@ class PartnerPitchController extends Controller
             if ($pitch->status === 'active') {
                 app(\App\Services\PitchSlotService::class)->generateSlotForDateRange(
                     $pitch,
-                    now()->toDateString(),
-                    now()->addDays(30)->toDateString()
+                    VenueTime::now($tenant)->toDateString(),
+                    VenueTime::now($tenant)->addDays(30)->toDateString()
                 );
             }
 
@@ -143,9 +145,19 @@ class PartnerPitchController extends Controller
             $validated = $request->validated();
 
             // استبعاد حقول الميديا من التحديث لأنها ليست أعمدة في قاعدة البيانات
-            $pitch->update(collect($validated)->except([
+            $pitch = Pitch::whereKey($pitch->id)->lockForUpdate()->firstOrFail();
+            $before = clone $pitch;
+            $pitch->fill(collect($validated)->except([
                 'images', 'videos', 'replace_images', 'replace_videos', 'delete_media_ids',
             ])->toArray());
+            $gridChanged = $pitch->isDirty(['opening_time', 'closing_time', 'slot_duration_minutes']);
+            $pricesChanged = $pitch->isDirty([
+                'manual_day_price', 'manual_night_price', 'online_day_price', 'online_night_price', 'night_start_at',
+            ]);
+            $pitch->save();
+            if ($gridChanged || $pricesChanged) {
+                app(PitchSlotService::class)->reconcilePitchUpdate($before, $pitch, $gridChanged);
+            }
 
             // 1. التعامل مع الصور: استبدال أو إضافة
             if ($request->hasFile('images')) {
@@ -194,12 +206,30 @@ class PartnerPitchController extends Controller
     {
         $this->authorizeTenantPitch($request, $pitch);
 
-        $pitch->delete();
+        return DB::transaction(function () use ($pitch) {
+            $pitch = Pitch::whereKey($pitch->id)->lockForUpdate()->firstOrFail();
 
-        return response()->json([
-            'success' => true,
-            'message' => 'تم حذف الملعب بنجاح.',
-        ]);
+            $hasReservations = $pitch->slots()->notEnded($pitch->tenant)
+                ->where(fn ($slots) => $slots->where('status', 'booked')->orWhereHas('booking'))
+                ->exists();
+            $hasRecurring = $pitch->recurringSchedules()->where('status', 'active')
+                ->where(fn ($schedules) => $schedules->whereNull('end_date')->orWhere('end_date', '>=', VenueTime::now($pitch->tenant)->toDateString()))
+                ->exists();
+
+            if ($hasReservations || $hasRecurring) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'لا يمكن حذف ملعب عليه حجوزات قائمة أو حجوزات أسبوعية نشطة.',
+                ], 422);
+            }
+
+            $pitch->delete();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'تم حذف الملعب بنجاح.',
+            ]);
+        }, 3);
     }
 
     /**

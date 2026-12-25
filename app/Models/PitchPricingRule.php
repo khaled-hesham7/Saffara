@@ -27,9 +27,9 @@ class PitchPricingRule extends Model
 
     protected $casts = [
         'day_of_week'           => 'integer',
-        'manual_price_per_hour' => 'decimal:2',
-        'online_price_per_hour' => 'decimal:2',
-        'min_deposit_amount'    => 'decimal:2',
+        'manual_price_per_hour' => 'decimal:3',
+        'online_price_per_hour' => 'decimal:3',
+        'min_deposit_amount'    => 'decimal:3',
     ];
 
     // =====================

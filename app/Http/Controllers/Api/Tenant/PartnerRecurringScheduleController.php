@@ -39,7 +39,7 @@ class PartnerRecurringScheduleController extends Controller
             ], 403);
         }
 
-        $query = RecurringSchedule::with(['pitch'])
+        $query = RecurringSchedule::with(['pitch.tenant'])
             ->where('tenant_id', $tenant->id);
 
         if ($request->filled('pitch_id')) {
@@ -113,8 +113,9 @@ class PartnerRecurringScheduleController extends Controller
     {
         $this->authorizeTenantSchedule($request, $recurringSchedule);
 
-        $recurringSchedule->load(['pitch', 'slots' => function ($q) {
-            $q->where('date', '>=', now()->toDateString())->orderBy('date')->limit(12);
+        $recurringSchedule->loadMissing('pitch.tenant');
+        $recurringSchedule->load(['slots' => function ($q) use ($recurringSchedule) {
+            $q->upcoming($recurringSchedule->pitch?->tenant)->orderBy('date')->limit(12);
         }]);
 
         return response()->json([
@@ -155,7 +156,11 @@ class PartnerRecurringScheduleController extends Controller
     {
         $this->authorizeTenantSchedule($request, $recurringSchedule);
 
-        $newStatus = $this->scheduleService->togglePauseRecurringSchedule($recurringSchedule);
+        try {
+            $newStatus = $this->scheduleService->togglePauseRecurringSchedule($recurringSchedule);
+        } catch (Exception $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
 
         $message = $newStatus === 'paused'
             ? 'تم إيقاف الحجز الثابت مؤقتاً وتحرير الفترات المستقبلية لتصبح متاحة للحجز.'
@@ -177,7 +182,7 @@ class PartnerRecurringScheduleController extends Controller
         $this->authorizeTenantSchedule($request, $recurringSchedule);
 
         $this->scheduleService->cancelRecurringSchedule($recurringSchedule);
-        $recurringSchedule->delete(); // Soft delete
+
 
         return response()->json([
             'success' => true,
@@ -205,7 +210,7 @@ class PartnerRecurringScheduleController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => "تم فتح فترة يوم ({$request->date}) للحجز بهذا الأسبوع فقط مع استمرار الحجز الثابت لباقي الأسابيع.",
+                'message' => "تم استثناء فترة يوم ({$request->date}) من الحجز الثابت لهذا الأسبوع فقط.",
                 'data'    => new PitchSlotResource($slot),
             ]);
         } catch (Exception $e) {

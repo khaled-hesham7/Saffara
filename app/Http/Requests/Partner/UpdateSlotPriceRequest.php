@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Partner;
 
+use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateSlotPriceRequest extends FormRequest
@@ -13,9 +14,11 @@ class UpdateSlotPriceRequest extends FormRequest
 
     public function rules(): array
     {
+        $amount = VenueMarkets::amountRule($this->user()?->tenant?->currency ?? 'EGP');
+
         return [
-            'manual_price'    => ['required', 'numeric', 'min:0'],
-            'online_price'    => ['nullable', 'numeric', 'min:0'],
+            'manual_price'    => ['required', 'numeric', 'min:0', 'max:999999.999', $amount],
+            'online_price'    => ['nullable', 'numeric', 'min:0', 'max:999999.999', $amount],
             'apply_to_future' => ['nullable', 'boolean'],
         ];
     }
