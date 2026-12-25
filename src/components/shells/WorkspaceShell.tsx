@@ -356,7 +356,7 @@ export function WorkspaceShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-[var(--sf-container-workspace)] flex-1 space-y-4 p-4 outline-none sm:p-6"
+          className="mx-auto w-full max-w-[var(--sf-container-workspace)] flex-1 space-y-4 p-3 outline-none sm:p-5"
         >
           {isLoading ? (
             <LoadingRegion label={copy.identityLoadingLabel} />

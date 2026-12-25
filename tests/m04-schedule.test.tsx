@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { M04PrototypeWorkbench } from "@/components/showcase/M04PrototypeWorkbench";
 import { getM04Pitches, getM04ScheduleDay, M04_TODAY_DATE } from "@/components/showcase/m04-fixtures";
 import { getOperatorActionVisibility } from "@/features/identity/access";
 import {
@@ -10,6 +11,38 @@ import {
   isRequestCurrent,
   resolveScheduleSlotsChronologically,
 } from "@/features/schedule";
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/",
+}));
+
+function mockMatchMedia(widthPx: number) {
+  const original = window.matchMedia;
+  window.matchMedia = vi.fn().mockImplementation((query: string) => {
+    const maxMatch = query.match(/max-width:\s*(\d+)px/);
+    const minMatch = query.match(/min-width:\s*(\d+)px/);
+    let matches = false;
+    if (maxMatch) {
+      matches = widthPx <= Number(maxMatch[1]);
+    } else if (minMatch) {
+      matches = widthPx >= Number(minMatch[1]);
+    }
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    };
+  });
+  return () => {
+    window.matchMedia = original;
+  };
+}
 
 describe("M04 schedule utilities & D29 overnight resolution", () => {
   it("sorts Thursday shift chronologically through Friday spillover with day separator", () => {
@@ -209,8 +242,12 @@ describe("S10DayScheduleView interactive prototype", () => {
       />
     );
 
-    // Limited staff MUST NOT see customer names or booked revenue
+    // Limited staff MUST keep weekly reservation operational badge & aggregate count visible
+    expect(screen.getAllByText("Weekly reservation").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Weekly")).toBeInTheDocument();
+    // Limited staff MUST NOT see customer names, recurring names, or booked revenue
     expect(screen.queryByText(/Karim Selim/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Thursday Crew/)).not.toBeInTheDocument();
     expect(screen.queryByText(/EGP 1,600/)).not.toBeInTheDocument();
     expect(screen.getAllByText("Restricted by permission").length).toBeGreaterThanOrEqual(2);
 
@@ -317,5 +354,84 @@ describe("S10DayScheduleView interactive prototype", () => {
     const dialog = await screen.findByRole("dialog", { name: /Manual booking draft/i });
     await user.click(within(dialog).getByRole("button", { name: /Cancel and return/i }));
     expect(onPanelOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("auto-collapses sidebar in M04PrototypeWorkbench at 1440px when opening weekly details and restores on close", async () => {
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="ar" switchLabel="تغيير اللغة" />);
+
+      const aside = document.querySelector("aside");
+      expect(aside).toBeInTheDocument();
+      expect(aside).not.toHaveAttribute("data-collapsed");
+
+      const table = screen.getByRole("table");
+      const weeklyBtn = within(table).getByRole("button", {
+        name: /عرض السلسلة.*23:00–00:00/i,
+      });
+      await user.click(weeklyBtn);
+
+      // Sidebar auto-collapses on 1440px (< 1600px) and detail shows Friday end date
+      expect(aside).toHaveAttribute("data-collapsed", "true");
+      const detailPanel = screen.getByRole("complementary", { name: "تفاصيل الفترة" });
+      expect(within(detailPanel).getByText(/النهاية:.*الجمعة، 25 ديسمبر/)).toBeInTheDocument();
+      expect(within(detailPanel).getAllByText("غير متاح").length).toBeGreaterThanOrEqual(2);
+
+      // Close panel restores sidebar expansion cleanly
+      await user.click(within(detailPanel).getByRole("button", { name: "إغلاق التفاصيل" }));
+      expect(aside).not.toHaveAttribute("data-collapsed");
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("opens mobile booking Sheet at 390px without duplicate heading and restores focus on Escape", async () => {
+    const restoreMedia = mockMatchMedia(390);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="ar" switchLabel="تغيير اللغة" />);
+
+      const mobileList = document.querySelector("ul.xl\\:hidden") as HTMLElement;
+      expect(mobileList).toBeInTheDocument();
+      const bookBtn = within(mobileList).getByRole("button", {
+        name: /تسجيل حجز.*01:00–02:00/i,
+      });
+      await user.click(bookBtn);
+
+      const dialog = await screen.findByRole("dialog", { name: "مسودة حجز يدوي" });
+      // No duplicate heading inside the sheet body
+      expect(within(dialog).queryAllByText("مسودة حجز يدوي")).toHaveLength(1);
+
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await waitFor(() => expect(bookBtn).toHaveFocus());
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("closes desktop adjacent booking editor cleanly on Escape", async () => {
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      const table = screen.getByRole("table");
+      const bookBtn = within(table).getByRole("button", {
+        name: /Record booking.*01:00–02:00/i,
+      });
+      await user.click(bookBtn);
+
+      const editorAside = screen.getByRole("complementary", { name: "Manual booking draft" });
+      const nameInput = within(editorAside).getByLabelText(/Customer name/i);
+      await user.click(nameInput);
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByRole("complementary", { name: "Manual booking draft" })).not.toBeInTheDocument();
+      expect(screen.getByRole("complementary", { name: "Slot details" })).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
   });
 });

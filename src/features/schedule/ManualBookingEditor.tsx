@@ -403,15 +403,17 @@ export function ManualBookingEditor({
         </div>
       ) : null}
 
-      <TextField
-        label={copy.editorNotesLabel}
-        hint={copy.editorNotesHint}
-        value={draft.notes}
-        onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
-      />
+      <div className="pb-4">
+        <TextField
+          label={copy.editorNotesLabel}
+          hint={copy.editorNotesHint}
+          value={draft.notes}
+          onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
+        />
+      </div>
 
       {/* Sticky Reachable Actions */}
-      <div className="sticky bottom-0 flex flex-col gap-2 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)] pt-3">
+      <div className="sticky bottom-0 flex flex-col gap-2 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)] pb-1 pt-3">
         <Button
           type="submit"
           variant="primary"

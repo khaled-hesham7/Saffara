@@ -96,8 +96,8 @@ export function RadioChoiceGroup({
                 onChange={() => onChange(opt.value)}
                 className="mt-1 h-4 w-4 shrink-0 accent-[var(--sf-action)]"
               />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
-                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--sf-text)]">
+              <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-start">
+                <span className="inline-flex w-full items-center justify-start gap-1.5 text-start text-sm font-semibold text-[var(--sf-text)]">
                   <span>{opt.label}</span>
                   {isSelected ? (
                     <CheckIcon className="h-4 w-4 shrink-0 text-[var(--sf-action)]" />

@@ -293,7 +293,7 @@ export function M04PrototypeWorkbench({
           </div>
 
           {controlsExpanded ? (
-            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--sf-divider)] pt-3 md:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--sf-divider)] pt-3 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
               {/* Role switch */}
               <div className="space-y-1.5">
                 <p className="text-[11px] font-semibold text-[var(--sf-text-secondary)]">
@@ -435,7 +435,7 @@ export function M04PrototypeWorkbench({
       {/* Main Prototype Area (Scoped dark theme applies ONLY inside this wrapper when toggled) */}
       <div
         data-theme={scopedDarkSample ? "dark" : undefined}
-        className="mx-auto max-w-[var(--sf-container-workspace)] p-3 sm:p-5 bg-[var(--sf-canvas)]"
+        className="mx-auto max-w-[var(--sf-container-workspace)] p-3 sm:p-4 bg-[var(--sf-canvas)]"
       >
         {scopedDarkSample ? (
           <div className="mb-3">
@@ -505,7 +505,10 @@ export function M04PrototypeWorkbench({
               onChangeDate={handleChangeDate}
               onRefresh={handleRefresh}
               onPanelOpenChange={(isOpen) => {
-                if (typeof window !== "undefined" && window.innerWidth < 1600) {
+                if (
+                  typeof window !== "undefined" &&
+                  window.matchMedia("(max-width: 1599px)").matches
+                ) {
                   setSidebarCollapsed(isOpen);
                 }
               }}

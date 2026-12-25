@@ -89,7 +89,8 @@ export function S10DayScheduleView({
   const [notice, setNotice] = useState<string | null>(null);
   const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
 
-  const rowActionRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
+  const desktopActionRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
+  const mobileActionRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
   const lastInvokingSlotRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -99,6 +100,10 @@ export function S10DayScheduleView({
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
+
+  const isMobileOrTabletViewport = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(max-width: 1279px)").matches;
 
   const pitch =
     pitches.find((p) => p.id === selectedPitchId) ?? pitches[0];
@@ -127,12 +132,16 @@ export function S10DayScheduleView({
       return;
     }
     window.setTimeout(() => {
-      rowActionRefs.current.get(slotId)?.focus();
+      const targetMap = isMobileOrTabletViewport()
+        ? mobileActionRefs.current
+        : desktopActionRefs.current;
+      targetMap.get(slotId)?.focus();
     }, 0);
   };
 
   const openDetails = (slot: ResolvedScheduleSlot) => {
     lastInvokingSlotRef.current = slot.id;
+    setIsNarrowDesktop(isMobileOrTabletViewport());
     setSelectedSlotId(slot.id);
     setEditorSlotId(null);
     setNotice(null);
@@ -141,6 +150,7 @@ export function S10DayScheduleView({
 
   const openBookingEditor = (slot: ResolvedScheduleSlot) => {
     lastInvokingSlotRef.current = slot.id;
+    setIsNarrowDesktop(isMobileOrTabletViewport());
     setSelectedSlotId(slot.id);
     setEditorSlotId(slot.id);
     setNotice(null);
@@ -475,8 +485,8 @@ export function S10DayScheduleView({
       {/* Main Schedule Body + Adjacent Wide-Desktop Inspector */}
       <div
         className={twMerge(
-          "grid grid-cols-1 gap-4 items-start",
-          panelIsOpen && !isNarrowDesktop ? "xl:grid-cols-[minmax(0,1fr)_20.75rem]" : ""
+          "grid grid-cols-1 gap-3 items-start",
+          panelIsOpen && !isNarrowDesktop ? "xl:grid-cols-[minmax(0,1fr)_19.5rem]" : ""
         )}
       >
         <div className="min-w-0 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] overflow-hidden">
@@ -506,29 +516,29 @@ export function S10DayScheduleView({
             <>
               {/* Desktop Operational Table (Floodlights A + C column discipline) */}
               <div className="hidden xl:block overflow-x-auto">
-                <table className="w-full border-collapse text-start text-sm">
+                <table className="w-full border-collapse text-start text-xs">
                   <caption className="sr-only">{copy.tableCaption}</caption>
                   <thead>
                     <tr className="h-11 border-b border-[var(--sf-divider)] bg-[var(--sf-surface-selected)] text-xs font-semibold text-[var(--sf-text)]">
-                      <th scope="col" className="w-[104px] px-2 text-start whitespace-nowrap">
+                      <th scope="col" className="w-[96px] px-1.5 text-start whitespace-nowrap">
                         {copy.colTime}
                       </th>
-                      <th scope="col" className="w-[106px] px-2 text-start whitespace-nowrap">
+                      <th scope="col" className="w-[98px] px-1.5 text-start whitespace-nowrap">
                         {copy.colActualDate}
                       </th>
-                      <th scope="col" className="w-[116px] px-2 text-start whitespace-nowrap">
+                      <th scope="col" className="w-[108px] px-1.5 text-start whitespace-nowrap">
                         {copy.colStatus}
                       </th>
-                      <th scope="col" className="min-w-[112px] px-2 text-start">
+                      <th scope="col" className="min-w-[104px] px-1.5 text-start">
                         {copy.colCustomer}
                       </th>
-                      <th scope="col" className="w-[82px] px-2 text-end whitespace-nowrap">
+                      <th scope="col" className="w-[74px] px-1.5 text-end whitespace-nowrap">
                         {copy.colManualPrice}
                       </th>
-                      <th scope="col" className="w-[104px] px-2 text-start whitespace-nowrap">
+                      <th scope="col" className="w-[96px] px-1.5 text-start whitespace-nowrap">
                         {copy.colPayment}
                       </th>
-                      <th scope="col" className="w-[96px] px-2 text-end whitespace-nowrap">
+                      <th scope="col" className="w-[88px] px-1.5 text-end whitespace-nowrap">
                         {copy.colAction}
                       </th>
                     </tr>
@@ -592,9 +602,9 @@ export function S10DayScheduleView({
                           >
                             <th
                               scope="row"
-                              className="px-2.5 py-3 text-start font-normal align-middle whitespace-nowrap"
+                              className="px-1.5 py-2.5 text-start font-normal align-middle whitespace-nowrap"
                             >
-                              <bdi dir="ltr" className="sf-tabular block text-sm font-bold text-[var(--sf-text)]">
+                              <bdi dir="ltr" className="sf-tabular block text-[13px] font-bold text-[var(--sf-text)]">
                                 {startLabel}–{endLabel}
                               </bdi>
                               {slot.endsOnNextCalendarDay && endDateShort ? (
@@ -604,33 +614,42 @@ export function S10DayScheduleView({
                               ) : null}
                             </th>
 
-                            <td className="px-2.5 py-3 text-xs font-medium text-[var(--sf-text)] align-middle whitespace-nowrap">
+                            <td className="px-1.5 py-2.5 text-xs font-medium text-[var(--sf-text)] align-middle whitespace-nowrap">
                               {actualDateShort}
                             </td>
 
-                            <td className="px-2 py-2.5 align-middle">
+                            <td className="px-1.5 py-2.5 align-middle">
                               <div className="flex flex-col items-start gap-1">
                                 <StatusBadge
                                   tone={statusToBadgeTone(slot.raw.status)}
                                   label={copy.statusLabels[slot.raw.status]}
                                   compact
+                                  className="px-1.5 py-0.5 text-[11px]"
                                 />
                                 {slot.raw.is_locked ? (
                                   <StatusBadge
                                     tone="locked"
                                     label={copy.lockedMarker}
                                     compact
+                                    className="px-1.5 py-0.5 text-[11px]"
                                   />
                                 ) : null}
                               </div>
                             </td>
 
-                            <td className="px-2 py-2.5 text-xs align-middle">
+                            <td className="px-1.5 py-2.5 text-xs align-middle">
                               {customer.restricted ? (
-                                <span className="inline-flex items-center gap-1 text-[var(--sf-text-secondary)]">
-                                  <LockIcon className="h-3.5 w-3.5 shrink-0" />
-                                  <span>{customer.text}</span>
-                                </span>
+                                <div className="space-y-0.5">
+                                  <span className="inline-flex items-center gap-1 text-[var(--sf-text-secondary)]">
+                                    <LockIcon className="h-3.5 w-3.5 shrink-0" />
+                                    <span>{customer.text}</span>
+                                  </span>
+                                  {customer.isRecurring ? (
+                                    <span className="block text-[11px] font-semibold text-[var(--sf-info)]">
+                                      {copy.recurringMarker}
+                                    </span>
+                                  ) : null}
+                                </div>
                               ) : (
                                 <div className="space-y-0.5">
                                   <span className="block font-medium text-[var(--sf-text)] leading-snug">
@@ -645,8 +664,8 @@ export function S10DayScheduleView({
                               )}
                             </td>
 
-                            <td className="px-2 py-2.5 text-end align-middle whitespace-nowrap">
-                              <span className="sf-bidi-isolate sf-tabular block text-sm font-semibold text-[var(--sf-text)]">
+                            <td className="px-1.5 py-2.5 text-end align-middle whitespace-nowrap">
+                              <span className="sf-bidi-isolate sf-tabular block text-[13px] font-semibold text-[var(--sf-text)]">
                                 {formatSlotPrice(slot.raw.manual_price)}
                               </span>
                               <span className="block text-[11px] text-[var(--sf-text-secondary)]">
@@ -654,9 +673,9 @@ export function S10DayScheduleView({
                               </span>
                             </td>
 
-                            <td className="px-2 py-2.5 align-middle">
+                            <td className="px-1.5 py-2.5 align-middle">
                               {slot.raw.booking && !actionVisibility.canViewBookings ? (
-                                <span className="inline-flex items-center gap-1 text-xs text-[var(--sf-text-secondary)]">
+                                <span className="inline-flex items-center gap-1 text-[11px] text-[var(--sf-text-secondary)]">
                                   <LockIcon className="h-3.5 w-3.5 shrink-0" />
                                   {copy.restrictedField}
                                 </span>
@@ -669,18 +688,19 @@ export function S10DayScheduleView({
                                   tone={paymentToBadgeTone(slot.paymentState)}
                                   label={copy.paymentLabels[slot.paymentState]}
                                   compact
+                                  className="px-1.5 py-0.5 text-[11px]"
                                 />
                               )}
                             </td>
 
-                            <td className="px-2 py-2.5 text-end align-middle">
+                            <td className="px-1.5 py-2.5 text-end align-middle">
                               <Button
                                 ref={(el) => {
-                                  rowActionRefs.current.set(slot.id, el);
+                                  desktopActionRefs.current.set(slot.id, el);
                                 }}
                                 variant={canBook ? "primary" : "outline"}
                                 aria-label={getAccessibleActionName(slot, actionVerb)}
-                                className="whitespace-nowrap px-2.5 text-xs"
+                                className="min-h-[44px] whitespace-nowrap px-2 text-xs"
                                 onClick={() =>
                                   canBook
                                     ? openBookingEditor(slot)
@@ -772,16 +792,30 @@ export function S10DayScheduleView({
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="min-w-0">
+                          <div className="min-w-0 space-y-0.5">
                             {customer.restricted ? (
-                              <span className="inline-flex items-center gap-1 text-[var(--sf-text-secondary)]">
-                                <LockIcon className="h-3.5 w-3.5 shrink-0" />
-                                {customer.text}
-                              </span>
+                              <>
+                                <span className="inline-flex items-center gap-1 text-[var(--sf-text-secondary)]">
+                                  <LockIcon className="h-3.5 w-3.5 shrink-0" />
+                                  {customer.text}
+                                </span>
+                                {customer.isRecurring ? (
+                                  <span className="block text-[11px] font-semibold text-[var(--sf-info)]">
+                                    {copy.recurringMarker}
+                                  </span>
+                                ) : null}
+                              </>
                             ) : (
-                              <span className="font-semibold text-[var(--sf-text)]">
-                                {customer.text}
-                              </span>
+                              <>
+                                <span className="font-semibold text-[var(--sf-text)]">
+                                  {customer.text}
+                                </span>
+                                {customer.isRecurring ? (
+                                  <span className="block text-[11px] font-semibold text-[var(--sf-info)]">
+                                    {copy.recurringMarker}
+                                  </span>
+                                ) : null}
+                              </>
                             )}
                           </div>
                           <div className="flex items-center gap-2">
@@ -800,6 +834,9 @@ export function S10DayScheduleView({
                         </div>
 
                         <Button
+                          ref={(el) => {
+                            mobileActionRefs.current.set(slot.id, el);
+                          }}
                           variant={canBook ? "primary" : "outline"}
                           fullWidth
                           aria-label={getAccessibleActionName(slot, actionVerb)}

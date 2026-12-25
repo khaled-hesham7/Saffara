@@ -155,7 +155,7 @@ export function SlotDetailPanel({
       ) : null}
 
       {/* Time & Dual Dates */}
-      <dl className="grid grid-cols-2 gap-3 rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-3 text-xs">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-3 text-xs">
         <div>
           <dt className="text-[var(--sf-text-secondary)]">{copy.colTime}</dt>
           <dd className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
@@ -171,7 +171,7 @@ export function SlotDetailPanel({
             {slot.durationMinutes ? copy.detailMinutesUnit : ""}
           </dd>
         </div>
-        <div>
+        <div className="col-span-2 border-t border-[var(--sf-divider)] pt-2">
           <dt className="text-[var(--sf-text-secondary)]">{copy.detailActualDate}</dt>
           <dd className="mt-0.5 font-semibold text-[var(--sf-text)]">
             {actualDateLabel}
@@ -182,7 +182,7 @@ export function SlotDetailPanel({
             ) : null}
           </dd>
         </div>
-        <div>
+        <div className="col-span-2">
           <dt className="text-[var(--sf-text-secondary)]">{copy.detailOperatingDate}</dt>
           <dd className="mt-0.5 font-semibold text-[var(--sf-text)]">
             {operatingDateLabel}
