@@ -18,6 +18,12 @@ import {
   loadReviewExploreFixtures,
   loadReviewPitchDetailFixture,
 } from "@/features/discovery/review/DiscoveryFixtureProvider.enabled";
+import {
+  assemblePlayingDateAvailability,
+  computeRequiredOperatingDates,
+  type OperatingDayFetchEntry,
+  type PlayingDateAvailabilityPayload,
+} from "@/features/discovery/playing-date";
 import { createApiError, type ApiError } from "@/lib/results";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
 import { assertServerOnly } from "@/server/assert-server";
@@ -173,4 +179,93 @@ export async function readPitchAvailableSlots(
   }
 
   return { ok: false, error: unconfiguredError("A44"), source: "unconfigured" };
+}
+
+/**
+ * Assembles confirmed starts strictly matching the player's selected actual
+ * local playing date (D29), combining ONLY permitted operating days inside
+ * A44's inclusive UTC [today, today+60] window. Zero speculative prefetch.
+ */
+export async function readPitchPlayingDateAvailability(
+  pitch: PlayerPitchDetail,
+  playingDate: string,
+  options?: {
+    readonly signal?: AbortSignal;
+    readonly simulateRefreshChange?: boolean;
+    readonly simulatePriorDayFail?: boolean;
+    readonly now?: () => Date;
+    readonly apiTodayUtcIso?: string;
+    readonly sourceHint?: DiscoveryDataSource;
+  }
+): Promise<{
+  readonly payload: PlayingDateAvailabilityPayload;
+  readonly source: DiscoveryDataSource;
+  readonly error: ApiError | null;
+}> {
+  assertServerOnly("src/features/discovery/server/discovery-service.ts");
+
+  const apiTodayUtcIso =
+    options?.apiTodayUtcIso ?? getServerTodayIsoDate(options?.now);
+  const plan = computeRequiredOperatingDates(
+    playingDate,
+    pitch.openingTime,
+    pitch.closingTime,
+    apiTodayUtcIso
+  );
+
+  const entries: OperatingDayFetchEntry[] = [];
+  let effectiveSource: DiscoveryDataSource = options?.sourceHint ?? "unconfigured";
+  let lastError: ApiError | null = null;
+
+  for (const opDate of plan.permittedDates) {
+    if (
+      options?.simulatePriorDayFail &&
+      opDate < playingDate &&
+      canUseReviewFixtures()
+    ) {
+      entries.push({ operatingDate: opDate, result: null, failed: true });
+      effectiveSource = "review_fixture";
+      lastError = createApiError({
+        code: "upstream_error",
+        status: 502,
+        message: "Simulated prior-day read failure.",
+        operationId: "A44",
+      });
+      continue;
+    }
+
+    const res = await readPitchAvailableSlots(
+      pitch.id,
+      {
+        date: opDate,
+        openingTime: pitch.openingTime,
+        closingTime: pitch.closingTime,
+      },
+      {
+        signal: options?.signal,
+        simulateRefreshChange: options?.simulateRefreshChange,
+      }
+    );
+    effectiveSource = res.source;
+    if (res.ok) {
+      entries.push({ operatingDate: opDate, result: res.data, failed: false });
+    } else {
+      entries.push({ operatingDate: opDate, result: null, failed: true });
+      lastError = res.error;
+    }
+  }
+
+  const payload = assemblePlayingDateAvailability(entries, {
+    selectedPlayingDate: playingDate,
+    pitch: { id: pitch.id, name: pitch.name },
+    openingTime: pitch.openingTime,
+    closingTime: pitch.closingTime,
+    venueTimeZone: pitch.venueTimeZone ?? null,
+    apiTodayUtcIso,
+    skippedDates: plan.skippedDates,
+    initialPartialReasons: plan.partialReasons,
+    now: options?.now,
+  });
+
+  return { payload, source: effectiveSource, error: lastError };
 }

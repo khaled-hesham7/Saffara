@@ -143,6 +143,8 @@ export interface PlayerPitchDetail {
   readonly openingTime: string | null;
   readonly closingTime: string | null;
   readonly slotDurationMinutes: number | null;
+  /** Verified IANA timezone when supplied (never assumed; omitted by Laravel c4b9b20). */
+  readonly venueTimeZone?: string | null;
   readonly amenities: readonly string[];
   readonly images: readonly PitchMediaImage[];
   readonly videos: readonly PitchMediaVideo[];

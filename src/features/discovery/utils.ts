@@ -146,3 +146,70 @@ export function addDaysIso(isoDate: string, days: number): string {
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
 }
+
+const ALLOWED_RETURN_QUERY_KEYS = new Set([
+  "search",
+  "city",
+  "sport_type",
+  "court_size",
+  "surface_type",
+  "is_indoor",
+  "max_price",
+  "date",
+  "time",
+  "time_from",
+  "time_to",
+  "sort",
+  "page",
+  "per_page",
+]);
+
+/**
+ * Validates and re-localizes a return_to parameter pointing strictly to Explore.
+ * Rejects external origins, protocol-relative URLs, non-Explore paths, and coordinates.
+ */
+export function validateSafeExploreReturn(
+  raw: string | null | undefined,
+  locale: Locale
+): string {
+  const fallback = localizePath(locale, "/explore");
+  if (!raw || typeof raw !== "string") {
+    return fallback;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return fallback;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, "https://suffara.local");
+  } catch {
+    return fallback;
+  }
+
+  if (parsed.origin !== "https://suffara.local") {
+    return fallback;
+  }
+  if (
+    parsed.pathname !== "/explore" &&
+    parsed.pathname !== "/ar/explore" &&
+    parsed.pathname !== "/en/explore"
+  ) {
+    return fallback;
+  }
+
+  const safeParams = new URLSearchParams();
+  for (const [key, value] of parsed.searchParams.entries()) {
+    if (!ALLOWED_RETURN_QUERY_KEYS.has(key) || !value.trim()) {
+      continue;
+    }
+    if ((key === "page" || key === "per_page") && !/^[1-9]\d*$/.test(value.trim())) {
+      continue;
+    }
+    safeParams.set(key, value.trim().slice(0, 100));
+  }
+
+  const qs = safeParams.toString();
+  return qs ? `${fallback}?${qs}` : fallback;
+}

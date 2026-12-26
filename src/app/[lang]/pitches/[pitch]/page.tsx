@@ -7,10 +7,14 @@ import { PitchDetailClient } from "@/features/discovery/components/PitchDetailCl
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import {
-  readPitchAvailableSlots,
   readPitchDetail,
+  readPitchPlayingDateAvailability,
 } from "@/features/discovery/server/discovery-service";
-import { addDaysIso, localizePath } from "@/features/discovery/utils";
+import {
+  addDaysIso,
+  localizePath,
+  validateSafeExploreReturn,
+} from "@/features/discovery/utils";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -70,6 +74,9 @@ export default async function PitchDetailPage({
       ? requestedDate
       : todayIsoDate;
 
+  const rawReturn = typeof sp.return_to === "string" ? sp.return_to : null;
+  const returnToHref = validateSafeExploreReturn(rawReturn, lang);
+
   const detailOutcome = await readPitchDetail(pitch);
 
   if (!detailOutcome.ok) {
@@ -96,7 +103,7 @@ export default async function PitchDetailPage({
             />
             <div className="mt-5">
               <Link
-                href={localizePath(lang, "/explore")}
+                href={returnToHref || localizePath(lang, "/explore")}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-5 text-sm font-semibold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
               >
                 {copy.s04BackToExplore}
@@ -108,12 +115,15 @@ export default async function PitchDetailPage({
     );
   }
 
-  // Single initial read ONLY for the chosen operating date — zero speculative prefetch!
-  const slotsOutcome = await readPitchAvailableSlots(detailOutcome.data.id, {
-    date: selectedDate,
-    openingTime: detailOutcome.data.openingTime,
-    closingTime: detailOutcome.data.closingTime,
-  });
+  // Combine ONLY permitted operating days for the selected actual playing date (D29)
+  const { payload, error } = await readPitchPlayingDateAvailability(
+    detailOutcome.data,
+    selectedDate,
+    {
+      apiTodayUtcIso: todayIsoDate,
+      sourceHint: detailOutcome.source,
+    }
+  );
 
   return (
     <PublicSiteShell
@@ -127,8 +137,14 @@ export default async function PitchDetailPage({
         pitch={detailOutcome.data}
         initialDate={selectedDate}
         todayIsoDate={todayIsoDate}
-        initialSlotsResult={slotsOutcome.ok ? slotsOutcome.data : null}
-        initialSlotsError={!slotsOutcome.ok ? slotsOutcome.error.message : null}
+        initialAvailability={payload}
+        initialSlotsResult={null}
+        initialSlotsError={
+          payload.coverageStatus === "unavailable" && error
+            ? error.message
+            : null
+        }
+        returnToHref={returnToHref}
         source={detailOutcome.source}
       />
     </PublicSiteShell>

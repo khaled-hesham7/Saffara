@@ -148,6 +148,20 @@ export interface DiscoveryCopy {
   readonly s04ActualDateLabel: string;
   readonly s04OperatingDateLabel: string;
   readonly s04OvernightBadge: string;
+  readonly s04EndsNextDayPrefix: string;
+  readonly s04PartialCoverageTitle: string;
+  readonly s04PartialPriorOutOfRange: string;
+  readonly s04PartialPriorFailed: string;
+  readonly s04PartialAmbiguousHours: string;
+  readonly s04PartialUnverifiedTz: string;
+  readonly s04SlotDisabledElapsed: string;
+  readonly s04SlotDisabledUnresolved: string;
+  readonly s04SlotDisabledUnverifiedTz: string;
+  readonly s04SlotDisabledOutOfRange: string;
+  readonly s04UnverifiedTitle: string;
+  readonly s04UnverifiedPendingBody: string;
+  readonly s04UnverifiedFailedBody: string;
+  readonly s04SimulatePriorFailLabel: string;
   readonly s04CallCta: string;
   readonly s04CallGeneralCta: string;
   readonly s04CallDisclaimer: string;
@@ -213,9 +227,9 @@ const AR: DiscoveryCopy = {
   navClose: "إغلاق",
   navMainAria: "التنقل الرئيسي",
   skipToContent: "انتقل إلى المحتوى الرئيسي",
-  reviewBannerTitle: "وضع المعاينة البصرية (M06) · بيانات وهمية معزولة",
+  reviewBannerTitle: "وضع المعاينة البصرية · بيانات تجريبية معزولة",
   reviewBannerBody:
-    "يتم عرض ملاعب وأسعار وأرقام هواتف وهمية للمراجعة البصرية فقط — غير متصلة بخادم حي ولا يتم عرضها في نسخة الإنتاج العادية.",
+    "تُعرض ملاعب وأسعار وأرقام هواتف تجريبية للمعاينة فقط — غير متصلة بخادم فعلي ولا تظهر في نسخة التشغيل العادية.",
   footerDescription:
     "منصة رياضية لاكتشاف ملاعب الكرة والبادل في مصر والتواصل المباشر مع الملعب لتأكيد الميعاد والسعر.",
   footerDiscoverHeading: "للاعبين",
@@ -340,12 +354,12 @@ const AR: DiscoveryCopy = {
   s04IndoorLabel: "مغطى",
   s04OutdoorLabel: "خارجي",
   s04AvailabilityHeading: "اختيار الميعاد والاتصال بالملعب",
-  s04DateSelectLabel: "يوم الوردية (التاريخ التشغيلي)",
+  s04DateSelectLabel: "تاريخ اللعب الفعلي",
   s04PrevDay: "اليوم السابق",
   s04NextDay: "اليوم التالي",
   s04RefreshTimes: "تحديث المواعيد",
   s04SimulateChangeLabel: "محاكاة تغيّر عند العودة من المكالمة",
-  s04SimulateChangeHint: "أداة معاينة فقط (P08): تعيد تحميل المواعيد مع حذف 01:00 ورفع سعر 00:00.",
+  s04SimulateChangeHint: "أداة معاينة فقط: تعيد تحميل المواعيد مع تعديل أحد المواعيد وسعره.",
   s04LoadingTimes: "جاري جلب المواعيد المتاحة...",
   s04TimesErrorTitle: "تعذّر تحديث المواعيد لهذا اليوم",
   s04TimesErrorBody:
@@ -365,6 +379,26 @@ const AR: DiscoveryCopy = {
   s04ActualDateLabel: "التاريخ الفعلي للعب",
   s04OperatingDateLabel: "تاريخ وردية الملعب",
   s04OvernightBadge: "بعد منتصف الليل",
+  s04EndsNextDayPrefix: "ينتهي",
+  s04PartialCoverageTitle: "تغطية جزئية للمواعيد المعروضة",
+  s04PartialPriorOutOfRange:
+    "قد توجد مواعيد فجر اليوم ضمن وردية الأمس غير المتاحة عبر البحث العام حالياً — تواصل مع الملعب للاستفسار عنها.",
+  s04PartialPriorFailed:
+    "تعذّر قراءة مواعيد ما بعد منتصف الليل من وردية اليوم السابق. المواعيد الظاهرة مؤكدة، ويمكنك إعادة المحاولة أو الاتصال مباشرة.",
+  s04PartialAmbiguousHours:
+    "ساعات العمل غير كافية لتأكيد مواعيد ما بعد منتصف الليل بدقة — تواصل مع الملعب للتأكد.",
+  s04PartialUnverifiedTz:
+    "المنطقة الزمنية للملعب غير موثّقة بعد — تأكّد من الميعاد هاتفياً قبل التوجّه للملعب.",
+  s04SlotDisabledElapsed: "انتهى وقت البدء",
+  s04SlotDisabledUnresolved: "تاريخ غير محسوم",
+  s04SlotDisabledUnverifiedTz: "وقت غير موثّق",
+  s04SlotDisabledOutOfRange: "خارج النطاق المتاح",
+  s04UnverifiedTitle: "تعذّر تأكيد الميعاد المختار حالياً",
+  s04UnverifiedPendingBody:
+    "جاري إعادة التحقق من الميعاد والسعر. يمكنك الاتصال بالملعب للاستفسار العام حتى يكتمل التحديث.",
+  s04UnverifiedFailedBody:
+    "فشل تحديث المواعيد، لذلك لا يمكن تأكيد الميعاد المختار حالياً. أعد المحاولة أو استخدم الاتصال العام بالملعب.",
+  s04SimulatePriorFailLabel: "محاكاة فشل وردية اليوم السابق",
   s04CallCta: "اتصل لتأكيد الميعاد والسعر",
   s04CallGeneralCta: "اتصل للاستفسار العام عن التوفر",
   s04CallDisclaimer:
@@ -418,9 +452,9 @@ const AR: DiscoveryCopy = {
   s05Faq2A: "في مرحلة الإطلاق الحالية يصل اللاعب لملعبك ويتصل بك مباشرة لتأكيد الميعاد والسعر النهائي، وتسجّل أنت الحجز في جدولك.",
   s05Faq3Q: "كم تكلفة الاشتراك بعد التجربة؟",
   s05Faq3A: "تُحدَّد الشروط والباقة بالتواصل المباشر مع كل منشأة حسب عدد الملاعب وطريقة العمل — بدون نشر أسعار افتراضية.",
-  s05AvailabilityNoticeTitle: "بوابة تقديم الطلبات قيد الإطلاق",
+  s05AvailabilityNoticeTitle: "بوابة تقديم الطلبات قريباً",
   s05AvailabilityNoticeBody:
-    "هذه صفحة تعريفية فقط في المرحلة الحالية (M06). نموذج تقديم طلب تسجيل المنشأة سيُضاف في المرحلة القادمة (M07) ولن نعرض أي رابط غير مكتمل.",
+    "هذه الصفحة تعرّفك بمزايا صفّارة وشروط الانضمام لأصحاب الملاعب. نموذج تقديم الطلب الإلكتروني سيُتاح قريباً.",
   // Shared
   unavailableValue: "غير متاح",
   freePriceLabel: "مجاني (0)",
@@ -436,9 +470,9 @@ const EN: DiscoveryCopy = {
   navClose: "Close",
   navMainAria: "Main navigation",
   skipToContent: "Skip to main content",
-  reviewBannerTitle: "M06 Visual Review Mode · Isolated Fictional Data",
+  reviewBannerTitle: "Visual Review Mode · Isolated Sample Data",
   reviewBannerBody:
-    "Synthetic venues, prices, and phone numbers are shown strictly for visual review — never connected to a live server and excluded from normal production builds.",
+    "Sample venues, prices, and phone numbers are shown strictly for visual review — never connected to a live server and excluded from standard production.",
   footerDescription:
     "Sports discovery built for football and padel pitches in Egypt — compare real times and call the venue directly to confirm.",
   footerDiscoverHeading: "For players",
@@ -563,12 +597,12 @@ const EN: DiscoveryCopy = {
   s04IndoorLabel: "Indoor",
   s04OutdoorLabel: "Outdoor",
   s04AvailabilityHeading: "Choose a time & call the venue",
-  s04DateSelectLabel: "Operating shift date",
+  s04DateSelectLabel: "Actual playing date",
   s04PrevDay: "Previous day",
   s04NextDay: "Next day",
   s04RefreshTimes: "Refresh times",
   s04SimulateChangeLabel: "Simulate post-call update",
-  s04SimulateChangeHint: "Review helper (P08): refreshes times removing 01:00 and raising 00:00 by EGP 50.",
+  s04SimulateChangeHint: "Review helper: refreshes times simulating a changed price and removed slot.",
   s04LoadingTimes: "Loading available times...",
   s04TimesErrorTitle: "Could not load times for this day",
   s04TimesErrorBody:
@@ -588,6 +622,26 @@ const EN: DiscoveryCopy = {
   s04ActualDateLabel: "Actual playing date",
   s04OperatingDateLabel: "Venue operating date",
   s04OvernightBadge: "After midnight",
+  s04EndsNextDayPrefix: "Ends",
+  s04PartialCoverageTitle: "Partial availability coverage",
+  s04PartialPriorOutOfRange:
+    "Early-morning starts from yesterday's shift are outside the public lookup window — call the venue to ask about them.",
+  s04PartialPriorFailed:
+    "Could not load after-midnight starts from the previous operating day. Confirmed times remain shown; retry or call directly.",
+  s04PartialAmbiguousHours:
+    "Operating hours are insufficient to confirm after-midnight dates reliably — confirm directly with the venue.",
+  s04PartialUnverifiedTz:
+    "This venue's timezone is not verified yet — confirm the exact start time by phone before visiting.",
+  s04SlotDisabledElapsed: "Start time passed",
+  s04SlotDisabledUnresolved: "Unresolved date",
+  s04SlotDisabledUnverifiedTz: "Unverified time",
+  s04SlotDisabledOutOfRange: "Out of range",
+  s04UnverifiedTitle: "Selected time is currently unverified",
+  s04UnverifiedPendingBody:
+    "Re-checking availability and pricing. General venue contact remains available while updating.",
+  s04UnverifiedFailedBody:
+    "Could not refresh availability, so the selected time cannot be verified right now. Retry or call for general availability.",
+  s04SimulatePriorFailLabel: "Simulate prior-day read failure",
   s04CallCta: "Call to confirm time and price",
   s04CallGeneralCta: "Call for general availability",
   s04CallDisclaimer:
@@ -641,9 +695,9 @@ const EN: DiscoveryCopy = {
   s05Faq2A: "At launch, players discover your pitch and call directly to confirm time and final price, while your desk records bookings in the schedule.",
   s05Faq3Q: "How much does a subscription cost after the trial?",
   s05Faq3A: "Terms are agreed individually with each venue based on courts and workflow — we never publish placeholder prices.",
-  s05AvailabilityNoticeTitle: "Venue application form coming next",
+  s05AvailabilityNoticeTitle: "Venue applications opening soon",
   s05AvailabilityNoticeBody:
-    "This page introduces Suffara for venues (M06). The full application form arrives in M07, so no unfinished links are exposed.",
+    "Learn how Suffara works for sports venues and our onboarding terms. The online venue application form will open soon.",
   // Shared
   unavailableValue: "Unavailable",
   freePriceLabel: "Free (0)",

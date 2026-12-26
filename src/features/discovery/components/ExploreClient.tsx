@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -100,12 +99,15 @@ export function ExploreClient({
   todayIsoDate,
 }: ExploreClientProps) {
   const copy = getDiscoveryCopy(locale);
-  const router = useRouter();
 
   const [applied, setApplied] = useState<ExplorePitchesQueryInput>(initialFilters);
   const [draft, setDraft] = useState<ExplorePitchesQueryInput>(initialFilters);
   const [result, setResult] = useState<ExplorePitchesResult | null>(initialResult);
   const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
+  const [lastFailedRequest, setLastFailedRequest] = useState<{
+    readonly filters: ExplorePitchesQueryInput;
+    readonly coords: { readonly lat: number; readonly lng: number } | null;
+  } | null>(initialError ? { filters: initialFilters, coords: null } : null);
   const [source, setSource] = useState(initialSource);
   const [isLoading, setIsLoading] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
@@ -118,25 +120,28 @@ export function ExploreClient({
   const guardRef = useRef(createStaleResponseGuard());
   const abortRef = useRef<AbortController | null>(null);
 
-  // Restore scroll position when navigating back from S04 pitch details
+  const currentExploreHref = buildExploreHref(locale, applied);
+  const scrollKey = `${SCROLL_STORAGE_KEY}:${currentExploreHref}`;
+
+  // Restore scroll position for the exact active filter/page URL when returning from S04
   useEffect(() => {
     try {
-      const saved = window.sessionStorage.getItem(SCROLL_STORAGE_KEY);
+      const saved = window.sessionStorage.getItem(scrollKey);
       if (saved) {
         const y = Number(saved);
         if (Number.isFinite(y) && y > 0) {
           window.scrollTo({ top: y, behavior: "instant" });
         }
-        window.sessionStorage.removeItem(SCROLL_STORAGE_KEY);
+        window.sessionStorage.removeItem(scrollKey);
       }
     } catch {
       // Ignore storage access errors in private contexts
     }
-  }, []);
+  }, [scrollKey]);
 
   const saveScrollPosition = () => {
     try {
-      window.sessionStorage.setItem(SCROLL_STORAGE_KEY, String(window.scrollY));
+      window.sessionStorage.setItem(scrollKey, String(window.scrollY));
     } catch {
       // Ignore storage access errors
     }
@@ -145,7 +150,7 @@ export function ExploreClient({
   const fetchExplore = useCallback(
     async (
       nextFilters: ExplorePitchesQueryInput,
-      nextCoords: { lat: number; lng: number } | null,
+      nextCoords: { readonly lat: number; readonly lng: number } | null,
       updateUrl: boolean
     ) => {
       abortRef.current?.abort();
@@ -155,14 +160,20 @@ export function ExploreClient({
 
       setIsLoading(true);
       setErrorMsg(null);
+      setApplied(nextFilters);
 
-      if (updateUrl) {
+      if (updateUrl && typeof window !== "undefined") {
+        // Use History API directly so filter/page updates do not trigger an RSC
+        // navigation that would hard-fail to chrome-error when the network drops.
         const href = buildExploreHref(locale, nextFilters);
-        router.replace(href, { scroll: false });
+        window.history.replaceState(null, "", href);
       }
 
       try {
-        const qs = toApiSearchParams(nextFilters, nextCoords).toString();
+        const qs = toApiSearchParams(
+          nextFilters,
+          nextCoords ? { lat: nextCoords.lat, lng: nextCoords.lng } : null
+        ).toString();
         const res = await fetch(`/api/discovery/explore?${qs}`, {
           cache: "no-store",
           signal: controller.signal,
@@ -178,12 +189,13 @@ export function ExploreClient({
         }
 
         if (!res.ok || !payload.ok) {
+          setLastFailedRequest({ filters: nextFilters, coords: nextCoords });
           setErrorMsg(payload?.error?.message ?? copy.s02ErrorBody);
           return;
         }
 
+        setLastFailedRequest(null);
         setResult(payload.data as ExplorePitchesResult);
-        setApplied(nextFilters);
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
           return;
@@ -191,6 +203,7 @@ export function ExploreClient({
         if (!guardRef.current.isCurrent(token)) {
           return;
         }
+        setLastFailedRequest({ filters: nextFilters, coords: nextCoords });
         setErrorMsg(copy.s02ErrorBody);
       } finally {
         if (guardRef.current.isCurrent(token)) {
@@ -198,7 +211,7 @@ export function ExploreClient({
         }
       }
     },
-    [copy.s02ErrorBody, locale, router]
+    [copy.s02ErrorBody, locale]
   );
 
   const handleApply = (e?: React.FormEvent) => {
@@ -556,7 +569,9 @@ export function ExploreClient({
                   <span className="sf-tabular text-[var(--sf-action)]">
                     {formatNumber(result.pagination.total, locale)}
                   </span>{" "}
-                  {copy.s02ResultCountUnit}
+                  {locale === "en" && result.pagination.total === 1
+                    ? "venue"
+                    : copy.s02ResultCountUnit}
                 </>
               ) : null}
             </p>
@@ -609,7 +624,13 @@ export function ExploreClient({
                 title={copy.s02ErrorTitle}
                 description={errorMsg}
                 retryLabel={copy.s02Retry}
-                onRetry={() => void fetchExplore(applied, coords, false)}
+                onRetry={() => {
+                  const target = lastFailedRequest ?? {
+                    filters: applied,
+                    coords,
+                  };
+                  void fetchExplore(target.filters, target.coords, false);
+                }}
               />
             </div>
           ) : isLoading && !result ? (
@@ -670,9 +691,15 @@ export function ExploreClient({
                   {/* Individual pitches inside venue group */}
                   <div className="divide-y divide-[var(--sf-divider)]">
                     {venue.pitches.map((pitch) => {
+                      const detailParams = new URLSearchParams();
+                      if (applied.date) {
+                        detailParams.set("date", applied.date);
+                      }
+                      // Preserve validated filters & pagination on return (never includes coords!)
+                      detailParams.set("return_to", currentExploreHref);
                       const detailHref = localizePath(
                         locale,
-                        `/pitches/${pitch.id}${applied.date ? `?date=${encodeURIComponent(applied.date)}` : ""}`
+                        `/pitches/${pitch.id}?${detailParams.toString()}`
                       );
                       return (
                         <div

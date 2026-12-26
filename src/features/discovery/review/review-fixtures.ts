@@ -47,6 +47,7 @@ const REVIEW_PITCHES: readonly FixturePitchRecord[] = [
       openingTime: "18:00",
       closingTime: "03:00",
       slotDurationMinutes: 60,
+      venueTimeZone: "Africa/Cairo",
       amenities: ["lighting", "parking", "changing_rooms", "cafe", "water"],
       images: [
         { id: 1, url: "/images/suffara/hero-floodlights.jpg" },
@@ -91,6 +92,7 @@ const REVIEW_PITCHES: readonly FixturePitchRecord[] = [
       openingTime: "16:00",
       closingTime: "02:00",
       slotDurationMinutes: 60,
+      venueTimeZone: "Africa/Cairo",
       amenities: ["lighting", "parking", "seating", "prayer_room"],
       images: [{ id: 3, url: "/images/suffara/sport-football.jpg" }],
       videos: [],
@@ -129,6 +131,7 @@ const REVIEW_PITCHES: readonly FixturePitchRecord[] = [
       openingTime: "10:00",
       closingTime: "01:00",
       slotDurationMinutes: 60,
+      venueTimeZone: "Africa/Cairo",
       amenities: ["lighting", "equipment_rental", "cafe", "changing_rooms"],
       images: [{ id: 4, url: "/images/suffara/sport-padel.jpg" }],
       videos: [],
@@ -169,6 +172,7 @@ const REVIEW_PITCHES: readonly FixturePitchRecord[] = [
       openingTime: "09:00",
       closingTime: "23:00",
       slotDurationMinutes: 60,
+      venueTimeZone: "Africa/Cairo",
       amenities: ["indoor", "lighting"],
       images: [],
       videos: [],
@@ -387,7 +391,7 @@ export function getReviewAvailableSlots(
     });
   }
 
-  // Optional P08 simulation: after returning from a call, drop one slot & bump another's price
+  // Optional simulation: after returning from a call, drop one slot & bump another's price
   const baseList = simulateRefreshChange
     ? rec.baseSlots
         .filter((s) => s.startTime !== "01:00")

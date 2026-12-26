@@ -228,13 +228,13 @@ describe("M06 discovery utilities & P06 Explore behavior", () => {
 });
 
 describe("M06 P07 & P08 Pitch detail, D29 overnight dates, and safe phone handoff", () => {
-  it("P07: sorts overnight slots chronologically (Thu 23:00 -> Fri 00:00 -> Fri 01:00) and displays dual dates", async () => {
+  it("P07: combines only confirmed starts on the selected actual playing date (Fri Dec 25 from Thu Dec 24 spillover) and excludes Fri Dec 25 23:00", async () => {
     const user = userEvent.setup();
     render(
       <PitchDetailClient
         locale="en"
         pitch={SAMPLE_PITCH}
-        initialDate="2026-12-24"
+        initialDate="2026-12-25"
         todayIsoDate="2026-12-24"
         initialSlotsResult={SAMPLE_OVERNIGHT_SLOTS}
         initialSlotsError={null}
@@ -243,32 +243,51 @@ describe("M06 P07 & P08 Pitch detail, D29 overnight dates, and safe phone handof
     );
 
     const slotButtons = screen.getAllByRole("button", { name: /EGP\s*420/i });
-    expect(slotButtons).toHaveLength(3);
-    expect(slotButtons[0]).toHaveTextContent(/11:00 PM.*12:00 AM/i);
-    expect(slotButtons[1]).toHaveTextContent(/12:00 AM.*1:00 AM/i);
-    expect(slotButtons[2]).toHaveTextContent(/1:00 AM.*2:00 AM/i);
-    expect(slotButtons[2]).toHaveTextContent(/After midnight/i);
+    expect(slotButtons).toHaveLength(2);
+    expect(slotButtons[0]).toHaveTextContent(/12:00 AM.*1:00 AM/i);
+    expect(slotButtons[1]).toHaveTextContent(/1:00 AM.*2:00 AM/i);
+    expect(slotButtons[1]).toHaveTextContent(/After midnight/i);
+    expect(screen.queryByRole("button", { name: /11:00 PM.*12:00 AM/i })).not.toBeInTheDocument();
 
     // Selecting Fri 01:00 shows BOTH actual playing date & server operating date + call disclaimer
-    await user.click(slotButtons[2]);
-    expect(screen.getByText(/Actual playing date/i)).toBeInTheDocument();
+    await user.click(slotButtons[1]);
+    expect(screen.getAllByText(/Actual playing date/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/Venue operating date/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Call to confirm time and price/i })).toBeInTheDocument();
     expect(screen.getByText(/never creates a reservation/i)).toBeInTheDocument();
   });
 
   it("P07 & P08: preserves general contact on empty/failed slots, intercepts test dial safely, and flags post-call price change", async () => {
-    const changedSlots: PlayerAvailableSlotsResult = {
-      ...SAMPLE_OVERNIGHT_SLOTS,
-      slots: SAMPLE_OVERNIGHT_SLOTS.slots.map((s) =>
-        s.id === 2 ? { ...s, onlinePrice: 470 } : s
-      ),
+    const changedPayload = {
+      playingDate: "2026-12-25",
+      pitch: { id: 901, name: "Night Court 1" },
+      coverageStatus: "complete",
+      partialReasons: [],
+      requestedOperatingDates: ["2026-12-24", "2026-12-25"],
+      failedOperatingDates: [],
+      skippedOperatingDates: [],
+      slots: [
+        {
+          id: 2,
+          operatingDate: "2026-12-24",
+          actualDate: "2026-12-25",
+          endActualDate: "2026-12-25",
+          endsOnNextCalendarDay: false,
+          isOvernightRollover: true,
+          unresolvedDateReason: null,
+          startTime: "00:00",
+          endTime: "01:00",
+          timeLabel: "00:00 - 01:00",
+          onlinePrice: 470,
+          eligibility: "selectable",
+        },
+      ],
     };
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         new Response(
-          JSON.stringify({ ok: true, source: "review_fixture", data: changedSlots }),
+          JSON.stringify({ ok: true, source: "review_fixture", data: changedPayload }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
       )
@@ -279,7 +298,7 @@ describe("M06 P07 & P08 Pitch detail, D29 overnight dates, and safe phone handof
       <PitchDetailClient
         locale="en"
         pitch={SAMPLE_PITCH}
-        initialDate="2026-12-24"
+        initialDate="2026-12-25"
         todayIsoDate="2026-12-24"
         initialSlotsResult={SAMPLE_OVERNIGHT_SLOTS}
         initialSlotsError={null}
