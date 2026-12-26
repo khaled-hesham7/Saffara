@@ -42,6 +42,13 @@ const FORBIDDEN_MARKERS = [
   "ملعب بادل 1 (تجريبي)",
   "Unresolved Hours Pitch",
   "ملعب ساعات غير مؤكدة",
+  // M05 server-only HTTP boundary & env secrets
+  "SUFFARA_API_ORIGIN",
+  "SUFFARA_API_TIMEOUT_MS",
+  "SUFFARA_API_MAX_RETRIES",
+  "SUFFARA_ALLOW_INSECURE_LOCAL_API",
+  "Security boundary violation",
+  "OPERATION_ALLOWLIST",
 ];
 
 function walkFiles(dir) {

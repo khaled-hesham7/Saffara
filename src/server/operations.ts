@@ -1,0 +1,153 @@
+import { createApiError, err, ok, type Result } from "@/lib/results";
+import { assertServerOnly } from "./assert-server";
+
+export type AllowedHttpMethod = "GET";
+
+/**
+ * Explicit allowlist of reviewed Laravel operations enabled in M05.
+ * Future operations (A01–A41) remain intentionally excluded until their milestone.
+ */
+export type OperationId = "A42" | "A43" | "A44";
+
+export type PathParamsMap = {
+  A42: undefined;
+  A43: { readonly pitch: number };
+  A44: { readonly pitch: number };
+};
+
+export interface OperationSpec<ID extends OperationId> {
+  readonly id: ID;
+  readonly method: AllowedHttpMethod;
+  readonly access: "public";
+  /**
+   * True only for pure, side-effect-free reads.
+   * A44 is FALSE because Laravel's PitchSlotService may generate missing slots on read!
+   */
+  readonly retryable: boolean;
+  /** Documents whether an upstream GET may mutate database state (e.g. slot generation). */
+  readonly mayGenerateRecordsOnRead: boolean;
+  /** Safe default cache policy for the Next.js server fetch layer. */
+  readonly cacheMode: "no-store";
+  /** Builds a strictly validated, encoded relative API path. */
+  buildPath(params: PathParamsMap[ID]): Result<string>;
+}
+
+const MAX_SAFE_RESOURCE_ID = Number.MAX_SAFE_INTEGER;
+
+/**
+ * Strictly validates positive integer route-bound IDs to prevent path traversal,
+ * negative IDs, scientific notation, whitespace, or encoded slash injection.
+ */
+export function validatePositiveIntegerId(
+  value: unknown,
+  label: string
+): Result<number> {
+  assertServerOnly("src/server/operations.ts");
+
+  if (typeof value === "number") {
+    if (
+      !Number.isSafeInteger(value) ||
+      value <= 0 ||
+      value > MAX_SAFE_RESOURCE_ID
+    ) {
+      return err(
+        createApiError({
+          code: "invalid_request",
+          message: `Invalid ${label} identifier.`,
+        })
+      );
+    }
+    return ok(value);
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) {
+      return err(
+        createApiError({
+          code: "invalid_request",
+          message: `Invalid ${label} identifier.`,
+        })
+      );
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      return err(
+        createApiError({
+          code: "invalid_request",
+          message: `Invalid ${label} identifier.`,
+        })
+      );
+    }
+    return ok(parsed);
+  }
+
+  return err(
+    createApiError({
+      code: "invalid_request",
+      message: `Invalid ${label} identifier.`,
+    })
+  );
+}
+
+export const OPERATION_ALLOWLIST: {
+  readonly [K in OperationId]: OperationSpec<K>;
+} = {
+  A42: {
+    id: "A42",
+    method: "GET",
+    access: "public",
+    retryable: true,
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/player/explore"),
+  },
+  A43: {
+    id: "A43",
+    method: "GET",
+    access: "public",
+    retryable: true,
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: (params) => {
+      const idRes = validatePositiveIntegerId(params?.pitch, "pitch");
+      if (!idRes.ok) {
+        return idRes;
+      }
+      return ok(`/api/v1/player/pitches/${encodeURIComponent(String(idRes.data))}`);
+    },
+  },
+  A44: {
+    id: "A44",
+    method: "GET",
+    access: "public",
+    retryable: false, // IMPORTANT: PitchSlotService may generate missing slots on read!
+    mayGenerateRecordsOnRead: true,
+    cacheMode: "no-store",
+    buildPath: (params) => {
+      const idRes = validatePositiveIntegerId(params?.pitch, "pitch");
+      if (!idRes.ok) {
+        return idRes;
+      }
+      return ok(
+        `/api/v1/player/pitches/${encodeURIComponent(String(idRes.data))}/available-slots`
+      );
+    },
+  },
+};
+
+export function getOperationSpec<ID extends OperationId>(
+  operationId: string
+): Result<OperationSpec<ID>> {
+  assertServerOnly("src/server/operations.ts");
+
+  if (!Object.prototype.hasOwnProperty.call(OPERATION_ALLOWLIST, operationId)) {
+    return err(
+      createApiError({
+        code: "disallowed_operation",
+        message: `Operation "${operationId}" is not in the approved M05 allowlist.`,
+      })
+    );
+  }
+  return ok(OPERATION_ALLOWLIST[operationId as OperationId] as OperationSpec<ID>);
+}

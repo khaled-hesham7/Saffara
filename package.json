@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/m01-foundations.test.mjs",
     "test:components": "vitest run",
+    "test:contracts": "vitest run tests/contracts",
     "test:http": "node --test tests/m01-http-routing.test.mjs",
     "test:isolation": "node --test tests/m02-prod-isolation.test.mjs"
   },
