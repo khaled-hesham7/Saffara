@@ -8,6 +8,10 @@ const DISABLED_REVIEW_ENTRY = path.resolve(
   CONFIG_DIR,
   "src/components/showcase/ReviewShowcaseEntry.disabled.tsx"
 );
+const DISABLED_DISCOVERY_FIXTURES = path.resolve(
+  CONFIG_DIR,
+  "src/features/discovery/review/DiscoveryFixtureProvider.disabled.ts"
+);
 
 /**
  * Use Next.js's official phase argument (not process.env.NODE_ENV, which may be
@@ -60,6 +64,10 @@ export default function createNextConfig(phase: string): NextConfig {
           new context.webpack.NormalModuleReplacementPlugin(
             /ReviewShowcaseEntry\.enabled(?:\.tsx)?$/,
             DISABLED_REVIEW_ENTRY
+          ),
+          new context.webpack.NormalModuleReplacementPlugin(
+            /DiscoveryFixtureProvider\.enabled(?:\.ts)?$/,
+            DISABLED_DISCOVERY_FIXTURES
           )
         );
       }

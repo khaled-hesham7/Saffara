@@ -49,6 +49,15 @@ const FORBIDDEN_MARKERS = [
   "SUFFARA_ALLOW_INSECURE_LOCAL_API",
   "Security boundary violation",
   "OPERATION_ALLOWLIST",
+  // M06 visual-review discovery fixtures
+  "al-gezirah-arena-review",
+  "palm-padel-giza-review",
+  "alex-harbor-court-review",
+  "01000000901",
+  "01000000903",
+  "ساحة الجزيرة الرياضية",
+  "نادي بالم بادل",
+  "مركز الميناء الرياضي",
 ];
 
 function walkFiles(dir) {
@@ -106,11 +115,26 @@ test(
     const origin = process.env.SUFFARA_TEST_ORIGIN;
     const chunkUrls = new Set();
 
-    for (const route of ["/", "/en"]) {
+    for (const route of ["/", "/en", "/explore", "/en/for-venues"]) {
       const res = await fetch(`${origin}${route}`);
       const html = await res.text();
       if (EXPECT_ISOLATED) {
-        assert.equal(res.status, 404, `Expected 404 for ${route} in normal prod`);
+        assert.equal(res.status, 200, `Expected 200 for public route ${route}`);
+        for (const marker of FORBIDDEN_MARKERS) {
+          assert.ok(!html.includes(marker), `Leaked "${marker}" in HTML of ${route}`);
+        }
+      }
+      const scriptMatches = html.matchAll(/\/_next\/static\/chunks\/[^"'\s\\]+\.js/g);
+      for (const m of scriptMatches) {
+        chunkUrls.add(m[0]);
+      }
+    }
+
+    for (const route of ["/review", "/en/review"]) {
+      const res = await fetch(`${origin}${route}`);
+      const html = await res.text();
+      if (EXPECT_ISOLATED) {
+        assert.equal(res.status, 404, `Expected 404 for gated review route ${route} in normal prod`);
         for (const marker of FORBIDDEN_MARKERS) {
           assert.ok(!html.includes(marker), `Leaked "${marker}" in HTML of ${route}`);
         }

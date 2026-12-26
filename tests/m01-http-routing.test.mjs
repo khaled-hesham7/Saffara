@@ -44,13 +44,18 @@ test("HTTP routing canonicalizes /ar, preserves queries, excludes assets/legacy,
   assert.equal(arNested.status, 308);
   assert.equal(arNested.headers.get("location"), "/explore?page=2");
 
-  // Duplicate locale prefix canonicalizes without loop
+  // Duplicate locale prefix canonicalizes without loop onto real S02 /explore
   const dupAr = await followRedirectsWithLimit("/ar/ar/explore?page=2");
   assert.ok(dupAr.hops.length >= 2 && dupAr.hops.length <= 4);
-  assert.equal(dupAr.res.status, 404);
+  assert.equal(dupAr.res.status, 200);
+  assert.match(dupAr.body, /<html lang="ar" dir="rtl"/);
 
   // Asset & legacy exclusions stay reachable with HTTP 200 and TailAdmin lang="en"
-  for (const assetPath of ["/images/logo/logo.svg", "/favicon.ico"]) {
+  for (const assetPath of [
+    "/images/logo/logo.svg",
+    "/images/suffara/hero-floodlights.jpg",
+    "/favicon.ico",
+  ]) {
     const res = await fetch(`${ORIGIN}${assetPath}`, { redirect: "manual" });
     assert.equal(res.status, 200, `Expected 200 for ${assetPath}`);
   }
@@ -73,29 +78,38 @@ test("HTTP routing canonicalizes /ar, preserves queries, excludes assets/legacy,
   assert.ok(!doubleSlash.headers.get("location")?.startsWith("//"));
 });
 
-test("M01 review surface exposure matches runtime mode (404 in normal prod, 200 in review/dev)", { skip: SKIP_REASON }, async () => {
-  const ar = await followRedirectsWithLimit("/?demo=1");
-  const en = await followRedirectsWithLimit("/en?demo=1");
+test("Public M06 routes serve localized HTML while /review stays gated by runtime mode", { skip: SKIP_REASON }, async () => {
+  // Public S01, S02, S05 return 200 in both normal prod and review mode
+  const s01Ar = await followRedirectsWithLimit("/");
+  const s01En = await followRedirectsWithLimit("/en");
+  assert.equal(s01Ar.res.status, 200);
+  assert.match(s01Ar.body, /<html lang="ar" dir="rtl"/);
+  assert.equal(s01Ar.hops.length, 1);
+  assert.equal(s01En.res.status, 200);
+  assert.match(s01En.body, /<html lang="en" dir="ltr"/);
+  assert.equal(s01En.hops.length, 1);
+
+  const s02Ar = await followRedirectsWithLimit("/explore");
+  const s05En = await followRedirectsWithLimit("/en/for-venues");
+  assert.equal(s02Ar.res.status, 200);
+  assert.equal(s05En.res.status, 200);
+
+  // M02–M04 review workbench moved to /review & /en/review — remains strictly gated!
+  const revAr = await followRedirectsWithLimit("/review");
+  const revEn = await followRedirectsWithLimit("/en/review");
 
   if (!EXPECT_REVIEW) {
-    assert.equal(ar.res.status, 404, "Normal production must return 404 for review surface /");
-    assert.equal(en.res.status, 404, "Normal production must return 404 for review surface /en");
-    assert.match(ar.body, /\\"locale\\":\\"ar\\"|"locale":"ar"/, "Expected Arabic locale payload on / 404");
-    assert.match(ar.body, /الصفحة غير موجودة/, "Expected localized Arabic 404 on /");
-    assert.match(en.body, /\\"locale\\":\\"en\\"|"locale":"en"/, "Expected English locale payload on /en 404");
-    assert.match(en.body, /Page not found/, "Expected localized English 404 on /en");
-    assert.doesNotMatch(ar.body, /01000000000|01012345678|review@suffara\.example|Floodlights Demo Pitch/);
-    assert.doesNotMatch(en.body, /01000000000|01012345678|review@suffara\.example|Floodlights Demo Pitch/);
+    assert.equal(revAr.res.status, 404, "Normal production must return 404 for /review");
+    assert.equal(revEn.res.status, 404, "Normal production must return 404 for /en/review");
+    assert.match(revAr.body, /الصفحة غير موجودة/, "Expected localized Arabic 404 on /review");
+    assert.match(revEn.body, /Page not found/, "Expected localized English 404 on /en/review");
+    assert.doesNotMatch(s02Ar.body, /01000000901|01000000903|al-gezirah-arena-review|ساحة الجزيرة الرياضية/);
     return;
   }
 
-  assert.equal(ar.res.status, 200);
-  assert.match(ar.body, /<html lang="ar" dir="rtl"/);
-  assert.match(ar.body, /noindex/);
-  assert.equal(ar.hops.length, 1, "Default Arabic / must rewrite without external redirect");
-
-  assert.equal(en.res.status, 200);
-  assert.match(en.body, /<html lang="en" dir="ltr"/);
-  assert.match(en.body, /noindex/);
-  assert.equal(en.hops.length, 1, "English /en must serve directly without redirect");
+  assert.equal(revAr.res.status, 200);
+  assert.match(revAr.body, /<html lang="ar" dir="rtl"/);
+  assert.match(revAr.body, /noindex/);
+  assert.equal(revEn.res.status, 200);
+  assert.match(revEn.body, /<html lang="en" dir="ltr"/);
 });

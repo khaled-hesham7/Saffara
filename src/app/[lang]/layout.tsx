@@ -36,21 +36,18 @@ export async function generateMetadata({
 }: {
   params: Promise<{ lang: string }>;
 }): Promise<Metadata> {
-  if (!isReviewSurfaceEnabled()) {
-    return {
-      title: "Suffara",
-      robots: {
-        index: false,
-        follow: false,
-      },
-    };
-  }
   const { lang: rawLang } = await params;
   const lang = normalizeLocale(rawLang);
   if (!lang) {
     return {};
   }
   const dict = getDictionary(lang);
+  if (!isReviewSurfaceEnabled()) {
+    return {
+      title: "Suffara",
+      description: dict.meta.description,
+    };
+  }
   return {
     title: dict.meta.title,
     description: dict.meta.description,
