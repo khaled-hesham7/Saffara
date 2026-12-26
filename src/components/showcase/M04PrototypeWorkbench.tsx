@@ -72,6 +72,7 @@ export function M04PrototypeWorkbench({
     useState<ConflictSimulationMode>("none");
   const [scopedDarkSample, setScopedDarkSample] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   const pitches = getM04Pitches(locale);
   const initialPitchParam = Number(searchParams.get("pitch"));
@@ -185,6 +186,8 @@ export function M04PrototypeWorkbench({
 
   const handleRoleSwitch = (nextRole: M04RoleScenarioId) => {
     setRoleId(nextRole);
+    setConflictMode("none");
+    setSidebarCollapsed(false);
     syncUrl(view, nextRole, selectedPitchId, operatingDate);
   };
 
@@ -205,6 +208,7 @@ export function M04PrototypeWorkbench({
       setViewMode("normal");
     }
     setConflictMode("none");
+    setRefreshVersion((v) => v + 1);
     loadSchedule(selectedPitchId, operatingDate);
   };
 
@@ -555,6 +559,9 @@ export function M04PrototypeWorkbench({
             </div>
           ) : (
             <S10DayScheduleView
+              key={roleId}
+              identityKey={roleId}
+              refreshVersion={refreshVersion}
               locale={locale}
               venueName={venueName}
               pitches={pitches}

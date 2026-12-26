@@ -34,6 +34,8 @@ export interface ManualBookingEditorProps {
   conflictMode: ConflictSimulationMode;
   /** Live permission + schedule-freshness gate checked at handler time as well as render time. */
   canSubmit?: boolean;
+  /** Incremented on every schedule refresh (header Refresh or conflict recovery). */
+  refreshVersion?: number;
   autoFocusFirstField?: boolean;
   onCancel: () => void;
   onRefreshSchedule: () => void;
@@ -58,6 +60,7 @@ export function ManualBookingEditor({
   slot,
   conflictMode,
   canSubmit = true,
+  refreshVersion = 0,
   autoFocusFirstField = false,
   onCancel,
   onRefreshSchedule,
@@ -66,6 +69,7 @@ export function ManualBookingEditor({
   onDraftValidated,
   hideHeader = false,
 }: ManualBookingEditorProps) {
+  const serverPriceMinor = parseMinor(slot.raw.manual_price);
   const [draft, setDraft] = useState<ManualBookingDraft>({
     customerName: "",
     customerPhone: "",
@@ -76,14 +80,32 @@ export function ManualBookingEditor({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submittedOnce, setSubmittedOnce] = useState(false);
   const [isPending, setIsPending] = useState(false);
-  const [acceptedPriceMinor, setAcceptedPriceMinor] = useState<number | null>(
+  const [acknowledgedPriceMinor, setAcknowledgedPriceMinor] = useState<number>(
+    () => serverPriceMinor
+  );
+  const [localOverrideMinor, setLocalOverrideMinor] = useState<number | null>(
     null
   );
   const [activeConflict, setActiveConflict] =
     useState<ConflictSimulationMode>("none");
-  const activePriceMinor =
-    acceptedPriceMinor ?? parseMinor(slot.raw.manual_price);
+  const [seenRefreshVersion, setSeenRefreshVersion] = useState(refreshVersion);
   const [previewSuccess, setPreviewSuccess] = useState<string | null>(null);
+
+  // Clear stale conflict/success state whenever the schedule refreshes (main or recovery button)
+  if (refreshVersion !== seenRefreshVersion) {
+    setSeenRefreshVersion(refreshVersion);
+    setActiveConflict("none");
+    setLocalOverrideMinor(null);
+    setPreviewSuccess(null);
+    setIsPending(false);
+  }
+
+  // Always prefer authoritative schedule price when parent owns state via onPriceAccepted
+  const activePriceMinor = onPriceAccepted
+    ? serverPriceMinor
+    : localOverrideMinor ?? serverPriceMinor;
+  const hasUnconfirmedPriceChange =
+    onPriceAccepted !== undefined && serverPriceMinor !== acknowledgedPriceMinor;
 
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -91,14 +113,16 @@ export function ManualBookingEditor({
   const paymentGroupRef = useRef<HTMLDivElement>(null);
   const pendingTimerRef = useRef<number | null>(null);
   const canSubmitRef = useRef(canSubmit);
+  const hasUnconfirmedPriceChangeRef = useRef(hasUnconfirmedPriceChange);
 
   useEffect(() => {
     canSubmitRef.current = canSubmit;
-    if (!canSubmit && pendingTimerRef.current !== null) {
+    hasUnconfirmedPriceChangeRef.current = hasUnconfirmedPriceChange;
+    if ((!canSubmit || hasUnconfirmedPriceChange) && pendingTimerRef.current !== null) {
       window.clearTimeout(pendingTimerRef.current);
       pendingTimerRef.current = null;
     }
-  }, [canSubmit]);
+  }, [canSubmit, hasUnconfirmedPriceChange]);
 
   // Cancel any pending local validation callback on unmount
   useEffect(() => {
@@ -129,7 +153,11 @@ export function ManualBookingEditor({
   );
 
   const showError = (field: keyof typeof evaluation.errors) =>
-    submittedOnce || touched[field] ? evaluation.errors[field] : undefined;
+    submittedOnce ||
+    touched[field] ||
+    (field === "depositInput" && hasUnconfirmedPriceChange)
+      ? evaluation.errors[field]
+      : undefined;
 
   const startLabel = formatTime(slot.raw.start_time, locale, "staff");
   const endLabel = formatTime(slot.raw.end_time, locale, "staff");
@@ -151,7 +179,7 @@ export function ManualBookingEditor({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (isPending || !canSubmitRef.current) {
+    if (isPending || !canSubmitRef.current || hasUnconfirmedPriceChangeRef.current) {
       return;
     }
     setSubmittedOnce(true);
@@ -178,7 +206,7 @@ export function ManualBookingEditor({
 
     pendingTimerRef.current = window.setTimeout(() => {
       pendingTimerRef.current = null;
-      if (!canSubmitRef.current) {
+      if (!canSubmitRef.current || hasUnconfirmedPriceChangeRef.current) {
         setIsPending(false);
         return;
       }
@@ -212,18 +240,25 @@ export function ManualBookingEditor({
   };
 
   const acceptPriceChange = () => {
-    setAcceptedPriceMinor(SIMULATED_NEW_PRICE_MINOR);
+    setAcknowledgedPriceMinor(SIMULATED_NEW_PRICE_MINOR);
+    if (!onPriceAccepted) {
+      setLocalOverrideMinor(SIMULATED_NEW_PRICE_MINOR);
+    }
     setActiveConflict("none");
     setPreviewSuccess(null);
     onPriceAccepted?.(slot.id, SIMULATED_NEW_PRICE_MINOR);
     onConflictConsumed?.();
   };
 
+  const confirmRefreshedPrice = () => {
+    setAcknowledgedPriceMinor(serverPriceMinor);
+    setPreviewSuccess(null);
+  };
+
   const handleRefreshAndRecover = () => {
     onRefreshSchedule();
     setActiveConflict("none");
     setPreviewSuccess(null);
-    setAcceptedPriceMinor(null);
     onConflictConsumed?.();
   };
 
@@ -281,6 +316,25 @@ export function ManualBookingEditor({
           </p>
         ) : null}
       </div>
+
+      {/* Refreshed Authoritative Price Change Reconfirmation */}
+      {hasUnconfirmedPriceChange ? (
+        <div className="space-y-2">
+          <InlineAlert
+            tone="warning"
+            title={copy.refreshPriceChangedTitle}
+            description={copy.refreshPriceChangedBody
+              .replace("{newPrice}", formatMinorCurrency(serverPriceMinor, locale))
+              .replace(
+                "{oldPrice}",
+                formatMinorCurrency(acknowledgedPriceMinor, locale)
+              )}
+          />
+          <Button variant="primary" fullWidth onClick={confirmRefreshedPrice}>
+            {copy.conflictAcceptNewPrice}
+          </Button>
+        </div>
+      ) : null}
 
       {/* Active Conflict Recovery Alerts */}
       {activeConflict === "slot_unavailable" ? (
@@ -505,6 +559,7 @@ export function ManualBookingEditor({
           pendingLabel={copy.editorSubmittingLabel}
           disabled={
             !canSubmit ||
+            hasUnconfirmedPriceChange ||
             activeConflict === "slot_unavailable" ||
             activeConflict === "slot_locked"
           }

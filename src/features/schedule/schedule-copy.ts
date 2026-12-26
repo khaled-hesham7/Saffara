@@ -102,6 +102,8 @@ export interface ScheduleCopy {
   readonly conflictPriceTitle: string;
   readonly conflictPriceBody: string;
   readonly conflictAcceptNewPrice: string;
+  readonly refreshPriceChangedTitle: string;
+  readonly refreshPriceChangedBody: string;
   readonly conflictLockedTitle: string;
   readonly conflictLockedBody: string;
   readonly conflictFailedTitle: string;
@@ -239,6 +241,9 @@ const AR_COPY: ScheduleCopy = {
   conflictPriceBody:
     "السعر المحدّث للفترة هو {newPrice} بدلاً من {oldPrice} — يجب تأكيد السعر الجديد قبل متابعة المسودة.",
   conflictAcceptNewPrice: "تأكيد السعر الجديد والمتابعة",
+  refreshPriceChangedTitle: "تغيّر السعر المعتمد بعد تحديث الجدول",
+  refreshPriceChangedBody:
+    "أعاد تحديث الجدول السعر المعتمد {newPrice} بدلاً من {oldPrice}. تم تحديث الحسابات، ويلزم تأكيد السعر قبل التحقق من المسودة.",
   conflictLockedTitle: "الفترة مؤمّنة مؤقتاً (تعارض محاكى)",
   conflictLockedBody:
     "توجد عملية جارية على هذه الفترة. انتظر أو حدّث الجدول قبل إعادة المحاولة.",
@@ -379,6 +384,9 @@ const EN_COPY: ScheduleCopy = {
   conflictPriceBody:
     "The updated price is {newPrice} instead of {oldPrice}. Confirm the new price before continuing.",
   conflictAcceptNewPrice: "Confirm new price and continue",
+  refreshPriceChangedTitle: "Authoritative price changed after refresh",
+  refreshPriceChangedBody:
+    "Refreshing the schedule returned {newPrice} instead of {oldPrice}. Payment calculations were updated — confirm the new price before validating the draft.",
   conflictLockedTitle: "Slot temporarily locked (simulated conflict)",
   conflictLockedBody:
     "Another action is active on this slot. Wait or refresh the schedule before retrying.",

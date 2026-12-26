@@ -49,6 +49,10 @@ export interface S10DayScheduleViewProps {
   viewMode: ScheduleViewMode;
   conflictMode: ConflictSimulationMode;
   actionVisibility: OperatorActionVisibility;
+  /** Changing identity closes any open draft/panel and clears notices even if both identities can book. */
+  identityKey?: string;
+  /** Incremented whenever the schedule refreshes (header Refresh or conflict recovery). */
+  refreshVersion?: number;
   initialSelectedSlotId?: number | null;
   initialEditorOpen?: boolean;
   onSelectPitch: (pitchId: number) => void;
@@ -74,6 +78,8 @@ export function S10DayScheduleView({
   viewMode,
   conflictMode,
   actionVisibility,
+  identityKey = "default",
+  refreshVersion = 0,
   initialSelectedSlotId = null,
   initialEditorOpen = false,
   onSelectPitch,
@@ -91,7 +97,16 @@ export function S10DayScheduleView({
     initialEditorOpen ? initialSelectedSlotId : null
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [seenIdentityKey, setSeenIdentityKey] = useState(identityKey);
   const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
+
+  // Immediately isolate draft, selection, and notices whenever the acting identity changes
+  if (identityKey !== seenIdentityKey) {
+    setSeenIdentityKey(identityKey);
+    setSelectedSlotId(null);
+    setEditorSlotId(null);
+    setNotice(null);
+  }
 
   const desktopActionRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
   const mobileActionRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
@@ -295,13 +310,14 @@ export function S10DayScheduleView({
 
   const activeSidePanelContent = editorSlot ? (
     <ManualBookingEditor
-      key={`editor-${editorSlot.id}-${pitch.id}-${operatingDate}`}
+      key={`editor-${identityKey}-${editorSlot.id}-${pitch.id}-${operatingDate}`}
       locale={locale}
       copy={copy}
       venueName={venueName}
       pitch={pitch}
       slot={editorSlot}
       conflictMode={conflictMode}
+      refreshVersion={refreshVersion}
       canSubmit={
         scheduleWritable &&
         actionVisibility.canManualBook &&

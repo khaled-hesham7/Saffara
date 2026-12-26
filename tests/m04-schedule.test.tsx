@@ -722,3 +722,271 @@ describe("M04 targeted functional regression suite (items 1–8)", () => {
     }
   });
 });
+
+describe("M04 identity-bound draft & refresh price consistency regressions", () => {
+  it("9a. clears draft, conflicts, and notices when switching from Active owner to Limited staff (both can book)", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.selectOptions(
+        screen.getByLabelText("Booking conflict simulation"),
+        "operation_failed"
+      );
+
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      const editorAside = screen.getByRole("complementary", {
+        name: "Manual booking draft",
+      });
+      await user.type(within(editorAside).getByLabelText(/Customer name/i), "Owner Draft");
+      await user.type(within(editorAside).getByLabelText(/Customer phone/i), "01011112222");
+      await user.click(within(editorAside).getByRole("radio", { name: /Partial deposit/i }));
+      await user.type(within(editorAside).getByLabelText(/Deposit amount/i), "100");
+      await user.click(
+        within(editorAside).getByRole("button", { name: /Preview draft confirmation/i })
+      );
+      await within(editorAside).findByText(/Operation failed \(simulated error\)/i);
+
+      // Switch to Limited staff (ALSO has bookings.manual_create!)
+      await user.click(screen.getByRole("button", { name: "Limited staff" }));
+
+      // Editor, sensitive draft, and conflict alert MUST all be cleared immediately
+      expect(
+        screen.queryByRole("complementary", { name: "Manual booking draft" })
+      ).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("Owner Draft")).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("01011112222")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Operation failed \(simulated error\)/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByLabelText("Booking conflict simulation")
+      ).toHaveValue("none");
+
+      // Reopening editor as Limited staff starts completely fresh
+      await user.click(
+        within(screen.getByRole("table")).getByRole("button", {
+          name: /Record booking.*01:00–02:00/i,
+        })
+      );
+      const freshAside = screen.getByRole("complementary", {
+        name: "Manual booking draft",
+      });
+      expect(within(freshAside).getByLabelText(/Customer name/i)).toHaveValue("");
+      expect(within(freshAside).getByLabelText(/Customer phone/i)).toHaveValue("");
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("9b. clears draft and cancels pending validation when switching from Limited staff to Active owner", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.click(screen.getByRole("button", { name: "Limited staff" }));
+
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      const editorAside = screen.getByRole("complementary", {
+        name: "Manual booking draft",
+      });
+      await user.type(within(editorAside).getByLabelText(/Customer name/i), "Staff Pending");
+      await user.type(within(editorAside).getByLabelText(/Customer phone/i), "01033334444");
+      await user.click(within(editorAside).getByRole("radio", { name: /Full payment/i }));
+
+      // Start pending local validation, then immediately switch back to Active owner
+      await user.click(
+        within(editorAside).getByRole("button", { name: /Preview draft confirmation/i })
+      );
+      await user.click(screen.getByRole("button", { name: "Active owner" }));
+
+      // Wait longer than the 280ms local validation timer to ensure stale callback was cancelled
+      await new Promise((r) => setTimeout(r, 400));
+
+      expect(
+        screen.queryByRole("complementary", { name: "Manual booking draft" })
+      ).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("Staff Pending")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Validated locally/i)).not.toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("10a. syncs authoritative price on main schedule Refresh after accepting 450, requires reconfirmation, and revalidates deposit > 400", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.selectOptions(
+        screen.getByLabelText("Booking conflict simulation"),
+        "price_changed"
+      );
+
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      const editorAside = screen.getByRole("complementary", {
+        name: "Manual booking draft",
+      });
+      await user.type(within(editorAside).getByLabelText(/Customer name/i), "Price Refresh");
+      await user.type(within(editorAside).getByLabelText(/Customer phone/i), "01055556666");
+      await user.click(within(editorAside).getByRole("radio", { name: /Partial deposit/i }));
+      await user.type(within(editorAside).getByLabelText(/Deposit amount/i), "100");
+
+      // Trigger and accept 400 -> 450
+      await user.click(
+        within(editorAside).getByRole("button", { name: /Preview draft confirmation/i })
+      );
+      await user.click(
+        await within(editorAside).findByRole("button", {
+          name: /Confirm new price and continue/i,
+        })
+      );
+
+      // Update deposit to 420 (valid for 450, INVALID for refreshed 400!)
+      const depositInput = within(editorAside).getByLabelText(/Deposit amount/i);
+      await user.clear(depositInput);
+      await user.type(depositInput, "420");
+
+      // Click the MAIN schedule header Refresh button (outside editor)
+      const mainRefreshBtn = screen.getByRole("button", { name: "Refresh" });
+      await user.click(mainRefreshBtn);
+
+      // Table AND editor anchor/balance MUST reflect authoritative EGP 400 (alert explicitly cites old EGP 450 -> new EGP 400)
+      const row = document.querySelector('tr[data-slot-id="308"]') as HTMLElement;
+      expect(within(row).getByText(/EGP\s*400/i)).toBeInTheDocument();
+      expect(
+        within(editorAside).getByText(/Authoritative price changed after refresh/i)
+      ).toBeInTheDocument();
+      expect(
+        within(editorAside).getByText(/returned EGP\s*400 instead of EGP\s*450/i)
+      ).toBeInTheDocument();
+      expect(
+        within(editorAside).getByText(/Example for 400: enter 100 to leave 300 remaining\./i)
+      ).toBeInTheDocument();
+
+      // Payment validation must catch deposit 420 > refreshed price 400
+      expect(
+        within(editorAside).getByText(/Deposit cannot exceed|exceed/i)
+      ).toBeInTheDocument();
+
+      // Operator must be notified of the refreshed price change and blocked from silent submit
+      const submitBtn = within(editorAside).getByRole("button", {
+        name: /Preview draft confirmation/i,
+      });
+      expect(submitBtn).toBeDisabled();
+      const reconfirmBtn = within(editorAside).getByRole("button", {
+        name: /Confirm new price and continue/i,
+      });
+      await user.click(reconfirmBtn);
+
+      // Now fix deposit to 100 and confirm clean validation at 400 / 100 / 300
+      await user.clear(depositInput);
+      await user.type(depositInput, "100");
+      expect(submitBtn).toBeEnabled();
+      await user.click(submitBtn);
+      await waitFor(() => {
+        expect(
+          within(editorAside).getByText(/Draft validated locally only/i)
+        ).toBeInTheDocument();
+      });
+      expect(within(editorAside).getByText(/EGP\s*300/i)).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("10b. syncs authoritative price on conflict-recovery Refresh schedule after accepting 450 and requires reconfirmation before validating", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.selectOptions(
+        screen.getByLabelText("Booking conflict simulation"),
+        "price_changed"
+      );
+
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      const editorAside = screen.getByRole("complementary", {
+        name: "Manual booking draft",
+      });
+      await user.type(within(editorAside).getByLabelText(/Customer name/i), "Lock Price Sync");
+      await user.type(within(editorAside).getByLabelText(/Customer phone/i), "01077778888");
+      await user.click(within(editorAside).getByRole("radio", { name: /Partial deposit/i }));
+      await user.type(within(editorAside).getByLabelText(/Deposit amount/i), "100");
+
+      // Accept 400 -> 450
+      await user.click(
+        within(editorAside).getByRole("button", { name: /Preview draft confirmation/i })
+      );
+      await user.click(
+        await within(editorAside).findByRole("button", {
+          name: /Confirm new price and continue/i,
+        })
+      );
+
+      // Now trigger temporary lock and click conflict-recovery Refresh schedule
+      await user.selectOptions(
+        screen.getByLabelText("Booking conflict simulation"),
+        "slot_locked"
+      );
+      await user.click(
+        within(editorAside).getByRole("button", { name: /Preview draft confirmation/i })
+      );
+      const recoveryRefreshBtn = await within(editorAside).findByRole("button", {
+        name: "Refresh schedule",
+      });
+      await user.click(recoveryRefreshBtn);
+
+      // Table and editor both reflect authoritative EGP 400, AND reconfirmation is required
+      const row = document.querySelector('tr[data-slot-id="308"]') as HTMLElement;
+      expect(within(row).getByText(/EGP\s*400/i)).toBeInTheDocument();
+      expect(
+        within(editorAside).getByText(/Authoritative price changed after refresh/i)
+      ).toBeInTheDocument();
+      expect(
+        within(editorAside).getByText(/Example for 400: enter 100 to leave 300 remaining\./i)
+      ).toBeInTheDocument();
+      const submitBtn = within(editorAside).getByRole("button", {
+        name: /Preview draft confirmation/i,
+      });
+      expect(submitBtn).toBeDisabled();
+
+      const reconfirmBtn = within(editorAside).getByRole("button", {
+        name: /Confirm new price and continue/i,
+      });
+      await user.click(reconfirmBtn);
+      expect(submitBtn).toBeEnabled();
+      await user.click(submitBtn);
+      await waitFor(() => {
+        expect(
+          within(editorAside).getByText(/Draft validated locally only/i)
+        ).toBeInTheDocument();
+      });
+      expect(within(editorAside).getByText(/EGP\s*300/i)).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
+  });
+});
