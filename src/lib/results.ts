@@ -67,7 +67,7 @@ export function createApiError(
 export function parseRetryAfterMs(
   headerValue: string | null | undefined,
   nowMs: number = Date.now(),
-  maxMs: number = 30_000
+  maxMs: number = 86_400_000
 ): number | null {
   if (!headerValue) {
     return null;

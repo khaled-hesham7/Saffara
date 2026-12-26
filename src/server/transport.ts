@@ -19,7 +19,6 @@ import {
 import {
   emitSafeLog,
   redactString,
-  sanitizeUrlForLog,
   type SafeLogger,
 } from "./redact";
 
@@ -270,18 +269,55 @@ function isStale(
   return guard !== undefined && token !== undefined && !guard.isCurrent(token);
 }
 
-async function fetchOnce(
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason ?? new Error("Aborted"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason ?? new Error("Aborted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+type FetchBodyOutcome =
+  | {
+      readonly kind: "response";
+      readonly status: number;
+      readonly ok: boolean;
+      readonly retryAfterMs: number | null;
+      readonly rawText: string;
+    }
+  | {
+      readonly kind: "redirect";
+      readonly status: number;
+    }
+  | { readonly kind: "timeout" }
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "network"; readonly message: string };
+
+/**
+ * Covers the ENTIRE request AND response-body consumption lifecycle with one
+ * timeout timer and external abort listener, cleaning up on every exit path.
+ */
+async function fetchAndReadBodyOnce(
   fetchImpl: FetchLike,
   url: string,
   method: AllowedHttpMethod,
   timeoutMs: number,
   externalSignal?: AbortSignal
-): Promise<
-  | { readonly kind: "response"; readonly response: Response }
-  | { readonly kind: "timeout" }
-  | { readonly kind: "cancelled" }
-  | { readonly kind: "network"; readonly message: string }
-> {
+): Promise<FetchBodyOutcome> {
   if (externalSignal?.aborted) {
     return { kind: "cancelled" };
   }
@@ -291,25 +327,47 @@ async function fetchOnce(
 
   const timer = setTimeout(() => {
     timedOut = true;
-    controller.abort(new Error("Request timeout"));
+    const errObj = new Error("Request timeout");
+    errObj.name = "TimeoutError";
+    controller.abort(errObj);
   }, timeoutMs);
 
   const onExternalAbort = () => {
-    controller.abort(externalSignal?.reason);
+    const errObj = new Error("Request cancelled");
+    errObj.name = "AbortError";
+    controller.abort(externalSignal?.reason ?? errObj);
   };
   externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
 
   try {
-    const response = await fetchImpl(url, {
-      method,
-      headers: {
-        Accept: "application/json",
-      },
-      redirect: "manual",
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    return { kind: "response", response };
+    const response = await raceWithAbort(
+      fetchImpl(url, {
+        method,
+        headers: {
+          Accept: "application/json",
+        },
+        redirect: "manual",
+        cache: "no-store",
+        signal: controller.signal,
+      }),
+      controller.signal
+    );
+
+    const status = response.status;
+    if (status >= 300 && status < 400) {
+      return { kind: "redirect", status };
+    }
+
+    const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+    const rawText = await raceWithAbort(response.text(), controller.signal);
+
+    return {
+      kind: "response",
+      status,
+      ok: response.ok,
+      retryAfterMs,
+      rawText,
+    };
   } catch (error) {
     if (timedOut) {
       return { kind: "timeout" };
@@ -390,10 +448,29 @@ export async function executeApiOperation<ID extends OperationId>(
     return err({ ...urlRes.error, operationId: spec.id });
   }
   const url = urlRes.data;
-  const safePath = sanitizeUrlForLog(url);
+  const queryKeys = input.query
+    ? Object.keys(input.query)
+        .filter((k) => {
+          const v = input.query?.[k];
+          return v !== undefined && v !== null && v !== "";
+        })
+        .sort()
+    : [];
+  // Log ONLY operation metadata and static route template — never raw URLs or query values
+  const safeLogMeta = {
+    operationId: spec.id,
+    method: spec.method,
+    routeTemplate: spec.routeTemplate,
+    hasQuery: queryKeys.length > 0,
+    queryParamKeys: queryKeys,
+  };
 
   // 5. Reject if already stale before issuing a network call
   if (isStale(staleGuard, requestToken)) {
+    emitSafeLog(logger, "info", "api.stale_discarded", {
+      ...safeLogMeta,
+      phase: "preflight",
+    });
     return err(
       createApiError({
         code: "stale_response",
@@ -414,8 +491,38 @@ export async function executeApiOperation<ID extends OperationId>(
   let lastError: ApiError | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    // Recheck cancellation and stale tokens immediately before every attempt
+    if (isStale(staleGuard, requestToken)) {
+      emitSafeLog(logger, "info", "api.stale_discarded", {
+        ...safeLogMeta,
+        attempt,
+        phase: "before_attempt",
+      });
+      return err(
+        createApiError({
+          code: "stale_response",
+          message: "Superseded request was skipped before retry.",
+          operationId: spec.id,
+        })
+      );
+    }
+    if (signal?.aborted) {
+      emitSafeLog(logger, "info", "api.cancelled", {
+        ...safeLogMeta,
+        attempt,
+        phase: "before_attempt",
+      });
+      return err(
+        createApiError({
+          code: "cancelled",
+          message: "Request was cancelled.",
+          operationId: spec.id,
+        })
+      );
+    }
+
     const startMs = Date.now();
-    const outcome = await fetchOnce(
+    const outcome = await fetchAndReadBodyOnce(
       fetchImpl,
       url,
       spec.method,
@@ -426,8 +533,7 @@ export async function executeApiOperation<ID extends OperationId>(
 
     if (isStale(staleGuard, requestToken)) {
       emitSafeLog(logger, "info", "api.stale_discarded", {
-        operationId: spec.id,
-        path: safePath,
+        ...safeLogMeta,
         attempt,
         durationMs,
       });
@@ -442,8 +548,7 @@ export async function executeApiOperation<ID extends OperationId>(
 
     if (outcome.kind === "cancelled") {
       emitSafeLog(logger, "info", "api.cancelled", {
-        operationId: spec.id,
-        path: safePath,
+        ...safeLogMeta,
         attempt,
         durationMs,
       });
@@ -464,8 +569,7 @@ export async function executeApiOperation<ID extends OperationId>(
         operationId: spec.id,
       });
       emitSafeLog(logger, "warn", "api.timeout", {
-        operationId: spec.id,
-        path: safePath,
+        ...safeLogMeta,
         attempt,
         durationMs,
       });
@@ -477,47 +581,28 @@ export async function executeApiOperation<ID extends OperationId>(
         operationId: spec.id,
       });
       emitSafeLog(logger, "warn", "api.network_error", {
-        operationId: spec.id,
-        path: safePath,
+        ...safeLogMeta,
         attempt,
         durationMs,
         error: outcome.message,
       });
+    } else if (outcome.kind === "redirect") {
+      const redirectError = normalizeHttpError(
+        outcome.status,
+        null,
+        null,
+        spec.id,
+        spec.retryable
+      );
+      emitSafeLog(logger, "warn", "api.unexpected_redirect", {
+        ...safeLogMeta,
+        status: outcome.status,
+        attempt,
+        durationMs,
+      });
+      return err(redirectError);
     } else {
-      const { response } = outcome;
-      const status = response.status;
-      const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-
-      // Reject redirects explicitly without following upstream Location headers
-      if (status >= 300 && status < 400) {
-        const redirectError = normalizeHttpError(
-          status,
-          null,
-          null,
-          spec.id,
-          spec.retryable
-        );
-        emitSafeLog(logger, "warn", "api.unexpected_redirect", {
-          operationId: spec.id,
-          path: safePath,
-          status,
-          attempt,
-          durationMs,
-        });
-        return err(redirectError);
-      }
-
-      // Safely read and parse JSON body
-      const rawText = await response.text().catch(() => "");
-      if (isStale(staleGuard, requestToken)) {
-        return err(
-          createApiError({
-            code: "stale_response",
-            message: "Delayed response was discarded because a newer request superseded it.",
-            operationId: spec.id,
-          })
-        );
-      }
+      const { status, ok: responseOk, retryAfterMs, rawText } = outcome;
 
       let parsedBody: unknown = null;
       let isValidJson = false;
@@ -530,7 +615,7 @@ export async function executeApiOperation<ID extends OperationId>(
         }
       }
 
-      if (!response.ok) {
+      if (!responseOk) {
         lastError = normalizeHttpError(
           status,
           isValidJson ? parsedBody : null,
@@ -539,8 +624,7 @@ export async function executeApiOperation<ID extends OperationId>(
           spec.retryable
         );
         emitSafeLog(logger, status >= 500 ? "error" : "warn", "api.http_error", {
-          operationId: spec.id,
-          path: safePath,
+          ...safeLogMeta,
           status,
           code: lastError.code,
           attempt,
@@ -548,8 +632,7 @@ export async function executeApiOperation<ID extends OperationId>(
         });
       } else if (!isValidJson) {
         emitSafeLog(logger, "error", "api.invalid_json", {
-          operationId: spec.id,
-          path: safePath,
+          ...safeLogMeta,
           status,
           attempt,
           durationMs,
@@ -581,8 +664,7 @@ export async function executeApiOperation<ID extends OperationId>(
             operationId: spec.id,
           });
           emitSafeLog(logger, "warn", "api.business_refusal", {
-            operationId: spec.id,
-            path: safePath,
+            ...safeLogMeta,
             status,
             attempt,
             durationMs,
@@ -591,8 +673,7 @@ export async function executeApiOperation<ID extends OperationId>(
         }
 
         emitSafeLog(logger, "info", "api.success", {
-          operationId: spec.id,
-          path: safePath,
+          ...safeLogMeta,
           status,
           attempt,
           durationMs,
@@ -607,14 +688,39 @@ export async function executeApiOperation<ID extends OperationId>(
     }
 
     // Controlled retry ONLY for pure safe reads on transient errors
+    const retryAfterBudgetExceeded =
+      lastError !== null &&
+      lastError.retryAfterMs !== null &&
+      lastError.retryAfterMs > MAX_RETRY_DELAY_MS;
+
     const canRetry =
       spec.retryable &&
       attempt < maxAttempts &&
       lastError !== null &&
       lastError.retryable &&
-      !signal?.aborted;
+      !retryAfterBudgetExceeded &&
+      !signal?.aborted &&
+      !isStale(staleGuard, requestToken);
 
     if (!canRetry) {
+      if (isStale(staleGuard, requestToken)) {
+        return err(
+          createApiError({
+            code: "stale_response",
+            message: "Delayed response was discarded because a newer request superseded it.",
+            operationId: spec.id,
+          })
+        );
+      }
+      if (signal?.aborted) {
+        return err(
+          createApiError({
+            code: "cancelled",
+            message: "Request was cancelled.",
+            operationId: spec.id,
+          })
+        );
+      }
       return err(
         lastError ??
           createApiError({
@@ -625,10 +731,11 @@ export async function executeApiOperation<ID extends OperationId>(
       );
     }
 
-    const waitMs = Math.min(
-      lastError?.retryAfterMs ?? DEFAULT_RETRY_DELAY_MS,
-      MAX_RETRY_DELAY_MS
-    );
+    // Never retry earlier than upstream Retry-After instruction
+    const waitMs =
+      lastError?.retryAfterMs !== null && lastError?.retryAfterMs !== undefined
+        ? lastError.retryAfterMs
+        : DEFAULT_RETRY_DELAY_MS;
     try {
       await sleepImpl(waitMs, signal);
     } catch {

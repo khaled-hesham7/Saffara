@@ -14,6 +14,7 @@ import type {
   PlayerPitchDetail,
 } from "./types";
 import {
+  getServerTodayIsoDate,
   parseAvailableSlotsResponse,
   parseExploreResponse,
   parsePitchDetailResponse,
@@ -25,6 +26,8 @@ import {
 export interface DiscoveryAdapterOptions extends TransportOptions {
   /** Explicit YYYY-MM-DD reference date for deterministic validation in tests and SSR. */
   readonly todayIsoDate?: string;
+  /** Deterministic clock hook used when todayIsoDate is omitted (evaluated in Laravel UTC timezone). */
+  readonly now?: () => Date;
 }
 
 /**
@@ -37,7 +40,9 @@ export async function explorePitches(
 ): Promise<Result<ExplorePitchesResult>> {
   assertServerOnly("src/features/discovery/adapters/discovery-adapters.ts");
 
-  const queryRes = validateExploreQuery(input, options.todayIsoDate);
+  const referenceDate =
+    options.todayIsoDate ?? getServerTodayIsoDate(options.now);
+  const queryRes = validateExploreQuery(input, referenceDate);
   if (!queryRes.ok) {
     return queryRes;
   }
@@ -90,7 +95,7 @@ export async function getPlayerPitchDetail(
     return transportRes;
   }
 
-  return parsePitchDetailResponse(transportRes.data.body);
+  return parsePitchDetailResponse(transportRes.data.body, idRes.data);
 }
 
 /**
@@ -111,7 +116,9 @@ export async function getPlayerPitchAvailableSlots(
     return idRes;
   }
 
-  const queryRes = validateAvailableSlotsQuery(query, options.todayIsoDate);
+  const referenceDate =
+    options.todayIsoDate ?? getServerTodayIsoDate(options.now);
+  const queryRes = validateAvailableSlotsQuery(query, referenceDate);
   if (!queryRes.ok) {
     return queryRes;
   }
@@ -128,8 +135,15 @@ export async function getPlayerPitchAvailableSlots(
     return transportRes;
   }
 
-  return parseAvailableSlotsResponse(transportRes.data.body, {
-    openingTime: query.openingTime,
-    closingTime: query.closingTime,
-  });
+  return parseAvailableSlotsResponse(
+    transportRes.data.body,
+    {
+      openingTime: query.openingTime,
+      closingTime: query.closingTime,
+    },
+    {
+      pitchId: idRes.data,
+      date: typeof queryRes.data.date === "string" ? queryRes.data.date : undefined,
+    }
+  );
 }

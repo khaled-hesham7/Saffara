@@ -19,6 +19,8 @@ export interface OperationSpec<ID extends OperationId> {
   readonly id: ID;
   readonly method: AllowedHttpMethod;
   readonly access: "public";
+  /** Static route template safe for structured logging (no user data or query values). */
+  readonly routeTemplate: string;
   /**
    * True only for pure, side-effect-free reads.
    * A44 is FALSE because Laravel's PitchSlotService may generate missing slots on read!
@@ -97,6 +99,7 @@ export const OPERATION_ALLOWLIST: {
     id: "A42",
     method: "GET",
     access: "public",
+    routeTemplate: "/api/v1/player/explore",
     retryable: true,
     mayGenerateRecordsOnRead: false,
     cacheMode: "no-store",
@@ -106,6 +109,7 @@ export const OPERATION_ALLOWLIST: {
     id: "A43",
     method: "GET",
     access: "public",
+    routeTemplate: "/api/v1/player/pitches/{pitch}",
     retryable: true,
     mayGenerateRecordsOnRead: false,
     cacheMode: "no-store",
@@ -121,6 +125,7 @@ export const OPERATION_ALLOWLIST: {
     id: "A44",
     method: "GET",
     access: "public",
+    routeTemplate: "/api/v1/player/pitches/{pitch}/available-slots",
     retryable: false, // IMPORTANT: PitchSlotService may generate missing slots on read!
     mayGenerateRecordsOnRead: true,
     cacheMode: "no-store",

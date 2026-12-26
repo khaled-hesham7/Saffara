@@ -24,7 +24,31 @@ import type {
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const HH_MM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const CLOCK_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
 const DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
+
+/** Verified against Saffara/config/app.php ('timezone' => 'UTC'). */
+export const LARAVEL_APP_TIMEZONE = "UTC";
+
+/**
+ * Returns today's YYYY-MM-DD calendar date in the authoritative Laravel app timezone.
+ * Supports deterministic clock injection for tests.
+ */
+export function getServerTodayIsoDate(
+  now: () => Date = () => new Date(),
+  timeZone: string = LARAVEL_APP_TIMEZONE
+): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now());
+  const y = parts.find((p) => p.type === "year")?.value ?? "";
+  const m = parts.find((p) => p.type === "month")?.value ?? "";
+  const d = parts.find((p) => p.type === "day")?.value ?? "";
+  return `${y}-${m}-${d}`;
+}
 
 const ALLOWED_SORTS = new Set([
   "distance",
@@ -597,7 +621,8 @@ export function parseExploreResponse(raw: unknown): Result<ExplorePitchesResult>
 }
 
 export function parsePitchDetailResponse(
-  raw: unknown
+  raw: unknown,
+  expectedPitchId?: number
 ): Result<PlayerPitchDetail> {
   if (!isRecord(raw) || raw.success !== true || !isRecord(raw.data)) {
     return invalidResponse("A43", "expected success envelope with data object");
@@ -606,6 +631,12 @@ export function parsePitchDetailResponse(
   const id = parseStrictId(d.id);
   if (id === null || typeof d.name !== "string") {
     return invalidResponse("A43", "pitch requires positive id and name");
+  }
+  if (expectedPitchId !== undefined && id !== expectedPitchId) {
+    return invalidResponse(
+      "A43",
+      `pitch id mismatch (expected ${expectedPitchId}, received ${id})`
+    );
   }
 
   const dayRes = parseOptionalNumber(d, "online_day_price");
@@ -703,6 +734,10 @@ export function parseAvailableSlotsResponse(
   operatingHours?: {
     readonly openingTime?: string | null;
     readonly closingTime?: string | null;
+  },
+  expected?: {
+    readonly pitchId?: number;
+    readonly date?: string;
   }
 ): Result<PlayerAvailableSlotsResult> {
   if (!isRecord(raw) || raw.success !== true || !isRecord(raw.data)) {
@@ -716,8 +751,20 @@ export function parseAvailableSlotsResponse(
   if (pitchId === null || typeof d.pitch.name !== "string") {
     return invalidResponse("A44", "pitch requires positive id and name");
   }
+  if (expected?.pitchId !== undefined && pitchId !== expected.pitchId) {
+    return invalidResponse(
+      "A44",
+      `pitch id mismatch (expected ${expected.pitchId}, received ${pitchId})`
+    );
+  }
   if (typeof d.date !== "string" || !isValidCalendarDate(d.date)) {
     return invalidResponse("A44", "date must be valid YYYY-MM-DD");
+  }
+  if (expected?.date !== undefined && d.date !== expected.date) {
+    return invalidResponse(
+      "A44",
+      `operating date mismatch (expected ${expected.date}, received ${d.date})`
+    );
   }
   if (!Array.isArray(d.slots)) {
     return invalidResponse("A44", "slots must be an array");
@@ -727,7 +774,14 @@ export function parseAvailableSlotsResponse(
   if (availableCount === null) {
     return invalidResponse("A44", "available_count must be a non-negative integer");
   }
+  if (availableCount !== d.slots.length) {
+    return invalidResponse(
+      "A44",
+      `available_count (${availableCount}) does not match slots length (${d.slots.length})`
+    );
+  }
 
+  const seenSlotIds = new Set<number>();
   const slots: PlayerAvailableSlot[] = [];
   for (const s of d.slots) {
     if (!isRecord(s)) {
@@ -741,6 +795,15 @@ export function parseAvailableSlotsResponse(
     ) {
       return invalidResponse("A44", "slot requires id, start_time, and end_time");
     }
+    if (seenSlotIds.has(slotId)) {
+      return invalidResponse("A44", `duplicate slot id (${slotId})`);
+    }
+    seenSlotIds.add(slotId);
+
+    if (!CLOCK_TIME_RE.test(s.start_time) || !CLOCK_TIME_RE.test(s.end_time)) {
+      return invalidResponse("A44", "slot start_time and end_time must be valid HH:mm(:ss) clock times");
+    }
+
     const dateRes = parseOptionalString(s, "date");
     const priceRes = parseOptionalNumber(s, "online_price");
     if (!dateRes.ok || !priceRes.ok) {
@@ -748,6 +811,12 @@ export function parseAvailableSlotsResponse(
     }
 
     const rawOperatingDate = dateRes.value ?? null;
+    if (rawOperatingDate !== null && rawOperatingDate !== d.date) {
+      return invalidResponse(
+        "A44",
+        `slot operating date (${rawOperatingDate}) conflicts with response date (${d.date})`
+      );
+    }
     let actualDate: string | null = null;
     let isOvernightRollover = false;
     let unresolvedDateReason: PlayerAvailableSlot["unresolvedDateReason"] = null;

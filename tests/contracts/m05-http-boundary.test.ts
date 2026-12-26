@@ -632,7 +632,9 @@ describe("M05 redaction & server-only isolation boundary", () => {
     const cleanUrl = sanitizeUrlForLog(
       "https://api.example.test/api/v1/player/explore?city=Cairo&latitude=30.04&longitude=31.24&token=xyz"
     );
-    expect(cleanUrl).toContain("city=Cairo");
+    expect(cleanUrl).toContain("/api/v1/player/explore");
+    expect(cleanUrl).toContain("city=[REDACTED]");
+    expect(cleanUrl).not.toContain("Cairo");
     expect(cleanUrl).not.toContain("30.04");
     expect(cleanUrl).not.toContain("31.24");
     expect(cleanUrl).not.toContain("xyz");
@@ -678,5 +680,301 @@ describe("M05 redaction & server-only isolation boundary", () => {
     };
     walk(srcRoot);
     expect(violations).toEqual([]);
+  });
+});
+
+describe("M05 corrective pass regression suite (issues 1–5)", () => {
+  it("1. rejects mismatched pitch IDs, mismatched dates, inconsistent counts, duplicate slot IDs, conflicting slot dates, and invalid times", async () => {
+    // A43: requested 999, response returned 21
+    const mismatchA43 = await getPlayerPitchDetail(
+      999,
+      {},
+      { config: TEST_CONFIG, fetchImpl: async () => jsonResponse(FIXTURE_A43_VALID) }
+    );
+    expect(mismatchA43.ok).toBe(false);
+    if (!mismatchA43.ok) {
+      expect(mismatchA43.error.code).toBe("invalid_response");
+    }
+
+    // A44: requested pitch 999, response returned 21
+    const mismatchA44Pitch = await getPlayerPitchAvailableSlots(
+      999,
+      { date: "2026-12-24" },
+      {
+        config: TEST_CONFIG,
+        todayIsoDate: "2026-12-24",
+        fetchImpl: async () => jsonResponse(FIXTURE_A44_OVERNIGHT),
+      }
+    );
+    expect(mismatchA44Pitch.ok).toBe(false);
+    if (!mismatchA44Pitch.ok) {
+      expect(mismatchA44Pitch.error.code).toBe("invalid_response");
+    }
+
+    // A44: requested 2026-12-25, response returned 2026-12-24
+    const mismatchA44Date = await getPlayerPitchAvailableSlots(
+      21,
+      { date: "2026-12-25" },
+      {
+        config: TEST_CONFIG,
+        todayIsoDate: "2026-12-24",
+        fetchImpl: async () => jsonResponse(FIXTURE_A44_OVERNIGHT),
+      }
+    );
+    expect(mismatchA44Date.ok).toBe(false);
+    if (!mismatchA44Date.ok) {
+      expect(mismatchA44Date.error.code).toBe("invalid_response");
+    }
+
+    // A44: inconsistent available_count (claims 5, actually 3)
+    const badCountPayload = {
+      ...FIXTURE_A44_OVERNIGHT,
+      data: { ...FIXTURE_A44_OVERNIGHT.data, available_count: 5 },
+    };
+    const badCount = await getPlayerPitchAvailableSlots(
+      21,
+      { date: "2026-12-24" },
+      {
+        config: TEST_CONFIG,
+        todayIsoDate: "2026-12-24",
+        fetchImpl: async () => jsonResponse(badCountPayload),
+      }
+    );
+    expect(badCount.ok).toBe(false);
+    if (!badCount.ok) {
+      expect(badCount.error.code).toBe("invalid_response");
+    }
+
+    // A44: duplicate slot IDs
+    const dupSlotPayload = {
+      ...FIXTURE_A44_OVERNIGHT,
+      data: {
+        ...FIXTURE_A44_OVERNIGHT.data,
+        available_count: 2,
+        slots: [
+          FIXTURE_A44_OVERNIGHT.data.slots[0],
+          { ...FIXTURE_A44_OVERNIGHT.data.slots[0], start_time: "22:00", end_time: "23:00" },
+        ],
+      },
+    };
+    const dupRes = await getPlayerPitchAvailableSlots(
+      21,
+      { date: "2026-12-24" },
+      {
+        config: TEST_CONFIG,
+        todayIsoDate: "2026-12-24",
+        fetchImpl: async () => jsonResponse(dupSlotPayload),
+      }
+    );
+    expect(dupRes.ok).toBe(false);
+    if (!dupRes.ok) {
+      expect(dupRes.error.code).toBe("invalid_response");
+    }
+
+    // A44: conflicting slot operating date (slot says 2026-12-25, payload says 2026-12-24)
+    const badSlotDatePayload = {
+      ...FIXTURE_A44_OVERNIGHT,
+      data: {
+        ...FIXTURE_A44_OVERNIGHT.data,
+        available_count: 1,
+        slots: [{ ...FIXTURE_A44_OVERNIGHT.data.slots[0], date: "2026-12-25" }],
+      },
+    };
+    const badSlotDate = await getPlayerPitchAvailableSlots(
+      21,
+      { date: "2026-12-24" },
+      {
+        config: TEST_CONFIG,
+        todayIsoDate: "2026-12-24",
+        fetchImpl: async () => jsonResponse(badSlotDatePayload),
+      }
+    );
+    expect(badSlotDate.ok).toBe(false);
+    if (!badSlotDate.ok) {
+      expect(badSlotDate.error.code).toBe("invalid_response");
+    }
+
+    // A44: invalid clock time such as 25:88
+    const badTimePayload = {
+      ...FIXTURE_A44_OVERNIGHT,
+      data: {
+        ...FIXTURE_A44_OVERNIGHT.data,
+        available_count: 1,
+        slots: [{ ...FIXTURE_A44_OVERNIGHT.data.slots[0], start_time: "25:88" }],
+      },
+    };
+    const badTime = await getPlayerPitchAvailableSlots(
+      21,
+      { date: "2026-12-24" },
+      {
+        config: TEST_CONFIG,
+        todayIsoDate: "2026-12-24",
+        fetchImpl: async () => jsonResponse(badTimePayload),
+      }
+    );
+    expect(badTime.ok).toBe(false);
+    if (!badTime.ok) {
+      expect(badTime.error.code).toBe("invalid_response");
+    }
+  });
+
+  it("2. enforces UTC server date boundaries even when todayIsoDate is omitted (A42 no +60 cap, A44 0..+60 inclusive)", async () => {
+    const fetchSpy = vi.fn(async () => jsonResponse(FIXTURE_A42_EMPTY));
+    const fixedNow = () => new Date("2026-12-26T23:30:00Z"); // UTC date: 2026-12-26
+
+    // A44 rejects 2000-01-01 and 2099-01-01 with todayIsoDate omitted
+    const pastA44 = await getPlayerPitchAvailableSlots(
+      21,
+      { date: "2000-01-01" },
+      { config: TEST_CONFIG, fetchImpl: fetchSpy, now: fixedNow }
+    );
+    const farA44 = await getPlayerPitchAvailableSlots(
+      21,
+      { date: "2099-01-01" },
+      { config: TEST_CONFIG, fetchImpl: fetchSpy, now: fixedNow }
+    );
+    expect(pastA44.ok).toBe(false);
+    expect(farA44.ok).toBe(false);
+
+    // A42 rejects past date 2000-01-01 even when todayIsoDate is omitted, but ALLOWS > +60 days
+    const pastA42 = await explorePitches(
+      { date: "2000-01-01" },
+      { config: TEST_CONFIG, fetchImpl: fetchSpy, now: fixedNow }
+    );
+    expect(pastA42.ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const beyond60A42 = await explorePitches(
+      { date: "2027-06-01" },
+      { config: TEST_CONFIG, fetchImpl: fetchSpy, now: fixedNow }
+    );
+    expect(beyond60A42.ok).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("3. enforces timeout and external cancellation through response body consumption", async () => {
+    // Delayed response body exceeding 20ms timeout must return timeout (NOT success!)
+    const delayedBodyFetch = async () =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "Content-Type": "application/json" }),
+        text: () =>
+          new Promise<string>((resolve) => {
+            setTimeout(() => resolve(JSON.stringify(FIXTURE_A42_EMPTY)), 80);
+          }),
+      }) as unknown as Response;
+
+    const timeoutRes = await explorePitches(
+      {},
+      {
+        config: { ...TEST_CONFIG, maxSafeReadRetries: 0, timeoutMs: 20 },
+        timeoutMs: 20,
+        fetchImpl: delayedBodyFetch,
+      }
+    );
+    expect(timeoutRes.ok).toBe(false);
+    if (!timeoutRes.ok) {
+      expect(timeoutRes.error.code).toBe("timeout");
+    }
+
+    // External cancellation during body consumption must return cancelled (NOT success!)
+    const controller = new AbortController();
+    let triggerCancel!: () => void;
+    const cancelReady = new Promise<void>((resolve) => {
+      triggerCancel = resolve;
+    });
+    const cancellableBodyFetch = async () =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "Content-Type": "application/json" }),
+        text: () =>
+          new Promise<string>((resolve) => {
+            triggerCancel();
+            setTimeout(() => resolve(JSON.stringify(FIXTURE_A42_EMPTY)), 80);
+          }),
+      }) as unknown as Response;
+
+    const cancelPromise = explorePitches(
+      {},
+      {
+        config: TEST_CONFIG,
+        signal: controller.signal,
+        fetchImpl: cancellableBodyFetch,
+      }
+    );
+    await cancelReady;
+    controller.abort();
+    const cancelRes = await cancelPromise;
+    expect(cancelRes.ok).toBe(false);
+    if (!cancelRes.ok) {
+      expect(cancelRes.error.code).toBe("cancelled");
+    }
+  });
+
+  it("4. respects Retry-After: 60 without retrying early and aborts retry if invalidated during backoff", async () => {
+    const sleepSpy = vi.fn(async () => {});
+    const fetch429 = vi.fn(async () =>
+      jsonResponse({ message: "Rate limit" }, 429, { "Retry-After": "60" })
+    );
+
+    const rateRes = await explorePitches(
+      {},
+      {
+        config: TEST_CONFIG,
+        fetchImpl: fetch429,
+        sleepImpl: sleepSpy,
+      }
+    );
+    expect(rateRes.ok).toBe(false);
+    expect(fetch429).toHaveBeenCalledTimes(1); // MUST NOT retry after only 2s!
+    expect(sleepSpy).not.toHaveBeenCalled();
+    if (!rateRes.ok) {
+      expect(rateRes.error.code).toBe("rate_limited");
+      expect(rateRes.error.retryAfterMs).toBe(60_000);
+    }
+
+    // Invalidating staleGuard during retry backoff MUST prevent second HTTP request!
+    const guard = createStaleResponseGuard();
+    const token = guard.nextToken();
+    const fetch503 = vi.fn(async () => jsonResponse({ message: "Down" }, 503));
+    const invalidateDuringSleep = vi.fn(async () => {
+      guard.invalidate();
+    });
+
+    const staleRetryRes = await explorePitches(
+      {},
+      {
+        config: TEST_CONFIG,
+        staleGuard: guard,
+        requestToken: token,
+        fetchImpl: fetch503,
+        sleepImpl: invalidateDuringSleep,
+      }
+    );
+    expect(staleRetryRes.ok).toBe(false);
+    if (!staleRetryRes.ok) {
+      expect(staleRetryRes.error.code).toBe("stale_response");
+    }
+    expect(fetch503).toHaveBeenCalledTimes(1);
+  });
+
+  it("5. never logs encoded or unencoded free-text search values (logs route template and safe metadata only)", async () => {
+    const logs: SafeLogEntry[] = [];
+    const res = await explorePitches(
+      { search: "demo@example.test", city: "Cairo" },
+      {
+        config: TEST_CONFIG,
+        fetchImpl: async () => jsonResponse(FIXTURE_A42_EMPTY),
+        logger: (entry) => logs.push(entry),
+      }
+    );
+    expect(res.ok).toBe(true);
+    const serialized = JSON.stringify(logs);
+    expect(serialized).not.toContain("demo@example.test");
+    expect(serialized).not.toContain("demo%40example.test");
+    expect(serialized).not.toContain("Cairo");
+    expect(serialized).toContain("/api/v1/player/explore");
   });
 });
