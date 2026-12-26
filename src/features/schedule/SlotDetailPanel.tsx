@@ -64,6 +64,8 @@ export interface SlotDetailPanelProps {
   pitch: SchedulePitchRef;
   slot: ResolvedScheduleSlot;
   actionVisibility: OperatorActionVisibility;
+  /** False when schedule is stale/loading/error/empty so write actions stay disabled. */
+  scheduleWritable?: boolean;
   onStartBooking: () => void;
   onClose?: () => void;
   onPreviewNotice: (message: string) => void;
@@ -76,6 +78,7 @@ export function SlotDetailPanel({
   pitch,
   slot,
   actionVisibility,
+  scheduleWritable = true,
   onStartBooking,
   onClose,
   onPreviewNotice,
@@ -84,7 +87,9 @@ export function SlotDetailPanel({
   const [cancelOpen, setCancelOpen] = useState(false);
 
   const canBookNow =
-    actionVisibility.canManualBook && isSlotEligibleForManualBooking(slot);
+    scheduleWritable &&
+    actionVisibility.canManualBook &&
+    isSlotEligibleForManualBooking(slot);
   const canSeeBooking = actionVisibility.canViewBookings;
   const canSeeRecurring = actionVisibility.hasRecurringAccess;
 
@@ -203,7 +208,7 @@ export function SlotDetailPanel({
         {slot.raw.is_recurring ? (
           <StatusBadge tone="recurring" label={copy.recurringMarker} compact />
         ) : null}
-        {slot.paymentState !== "none" ? (
+        {slot.paymentState !== "none" && (!slot.raw.booking || canSeeBooking) ? (
           <StatusBadge
             tone={paymentToBadgeTone(slot.paymentState)}
             label={copy.paymentLabels[slot.paymentState]}
@@ -360,6 +365,8 @@ export function SlotDetailPanel({
           <Button
             variant="outline"
             fullWidth
+            disabled={!scheduleWritable}
+            disabledReason={!scheduleWritable ? copy.viewStaleBody : undefined}
             onClick={() => setCancelOpen(true)}
           >
             {copy.actionCancelBooking}
@@ -372,6 +379,8 @@ export function SlotDetailPanel({
           <Button
             variant="outline"
             fullWidth
+            disabled={!scheduleWritable}
+            disabledReason={!scheduleWritable ? copy.viewStaleBody : undefined}
             onClick={() =>
               onPreviewNotice(
                 locale === "ar"

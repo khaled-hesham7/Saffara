@@ -13,7 +13,7 @@ import {
 } from "@/features/schedule";
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(window.location.search),
   usePathname: () => "/",
 }));
 
@@ -432,6 +432,293 @@ describe("S10DayScheduleView interactive prototype", () => {
       expect(screen.getByRole("complementary", { name: "Slot details" })).toBeInTheDocument();
     } finally {
       restoreMedia();
+    }
+  });
+});
+
+describe("M04 targeted functional regression suite (items 1–8)", () => {
+  it("1. closes booking editor, clears sensitive draft, and blocks pending submit on role switch to read-only staff", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      // Open 01:00–02:00 booking editor as owner and fill sensitive info + deposit 100
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      const editorAside = screen.getByRole("complementary", { name: "Manual booking draft" });
+      await user.type(within(editorAside).getByLabelText(/Customer name/i), "Secret Caller");
+      await user.type(within(editorAside).getByLabelText(/Customer phone/i), "01099998888");
+      await user.click(within(editorAside).getByRole("radio", { name: /Partial deposit/i }));
+      await user.type(within(editorAside).getByLabelText(/Deposit amount/i), "100");
+
+      // Expand review toolbar and switch to Read-only staff while submitting
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.click(within(editorAside).getByRole("button", { name: /Preview draft confirmation/i }));
+      await user.click(screen.getByRole("button", { name: "Read-only staff" }));
+
+      // Editor MUST close immediately and zero draft / secret data may remain visible
+      expect(screen.queryByRole("complementary", { name: "Manual booking draft" })).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("Secret Caller")).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("01099998888")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Validated locally/i)).not.toBeInTheDocument();
+
+      // Even switching back to owner must NOT resurrect the discarded sensitive draft
+      await user.click(screen.getByRole("button", { name: "Active owner" }));
+      expect(screen.queryByDisplayValue("Secret Caller")).not.toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("2. disables modification actions and closes open editor when schedule becomes stale", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      // Open booking editor while normal
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      expect(screen.getByRole("complementary", { name: "Manual booking draft" })).toBeInTheDocument();
+
+      // Switch to Stale review scenario
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.click(screen.getByRole("button", { name: "Stale" }));
+
+      // Already-open editor must close and NO enabled Record booking button may exist
+      expect(screen.queryByRole("complementary", { name: "Manual booking draft" })).not.toBeInTheDocument();
+      const recordButtons = within(screen.getByRole("table")).queryAllByRole("button", {
+        name: /Record booking/i,
+      });
+      for (const btn of recordButtons) {
+        expect(btn).toBeDisabled();
+      }
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("3. consumes resolved price_changed conflict and validates cleanly at 450/100/350 on resubmit", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.selectOptions(
+        screen.getByLabelText("Booking conflict simulation"),
+        "price_changed"
+      );
+
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      const editorAside = screen.getByRole("complementary", { name: "Manual booking draft" });
+      await user.type(within(editorAside).getByLabelText(/Customer name/i), "Salim Ali");
+      await user.type(within(editorAside).getByLabelText(/Customer phone/i), "01000000088");
+      await user.click(within(editorAside).getByRole("radio", { name: /Partial deposit/i }));
+      await user.type(within(editorAside).getByLabelText(/Deposit amount/i), "100");
+
+      // First submit triggers 400 -> 450 conflict
+      await user.click(within(editorAside).getByRole("button", { name: /Preview draft confirmation/i }));
+      const acceptBtn = await within(editorAside).findByRole("button", {
+        name: /Confirm new price and continue/i,
+      });
+      await user.click(acceptBtn);
+
+      // Next submit MUST validate cleanly at 450 total, 100 paid, 350 remaining (NO repeat 450->450 error!)
+      await user.click(within(editorAside).getByRole("button", { name: /Preview draft confirmation/i }));
+      await waitFor(() => {
+        expect(
+          within(editorAside).getByText(/Draft validated locally only/i)
+        ).toBeInTheDocument();
+      });
+      expect(within(editorAside).queryByText(/Manual price changed/i)).not.toBeInTheDocument();
+      expect(within(editorAside).getByText(/EGP\s*350/i)).toBeInTheDocument();
+
+      // Accepted 450 stays consistent in the schedule table row for 01:00–02:00
+      const row = document.querySelector('tr[data-slot-id="308"]') as HTMLElement;
+      expect(within(row).getByText(/EGP\s*450/i)).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("4. clears simulated slot_locked conflict on Refresh schedule and re-enables submit", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.selectOptions(
+        screen.getByLabelText("Booking conflict simulation"),
+        "slot_locked"
+      );
+
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /Record booking.*01:00–02:00/i })
+      );
+      const editorAside = screen.getByRole("complementary", { name: "Manual booking draft" });
+      await user.type(within(editorAside).getByLabelText(/Customer name/i), "Lock Caller");
+      await user.type(within(editorAside).getByLabelText(/Customer phone/i), "01000000066");
+      await user.click(within(editorAside).getByRole("radio", { name: /Full payment/i }));
+
+      await user.click(within(editorAside).getByRole("button", { name: /Preview draft confirmation/i }));
+      const refreshBtn = await within(editorAside).findByRole("button", {
+        name: "Refresh schedule",
+      });
+      const submitBtn = within(editorAside).getByRole("button", {
+        name: /Preview draft confirmation/i,
+      });
+      expect(submitBtn).toBeDisabled();
+
+      // Refresh clears simulated lock and re-enables submission deterministically
+      await user.click(refreshBtn);
+      expect(submitBtn).not.toBeDisabled();
+
+      await user.click(submitBtn);
+      await waitFor(() => {
+        expect(
+          within(editorAside).getByText(/Draft validated locally only/i)
+        ).toBeInTheDocument();
+      });
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("5. hides Deposit badge inside SlotDetailPanel for limited staff without bookings.view while keeping weekly indicator", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      await user.click(screen.getByRole("button", { name: "Review controls" }));
+      await user.click(screen.getByRole("button", { name: "Limited staff" }));
+
+      const table = screen.getByRole("table");
+      // Open 00:00–01:00 (Omar Team, deposit 100/300)
+      await user.click(
+        within(table).getByRole("button", { name: /Details.*00:00–01:00/i })
+      );
+      const detailPanel = screen.getByRole("complementary", { name: "Slot details" });
+      expect(within(detailPanel).queryByText("Deposit")).not.toBeInTheDocument();
+      expect(within(detailPanel).queryByText("Omar Team")).not.toBeInTheDocument();
+      expect(within(detailPanel).queryByText("MNL-DEMO-307")).not.toBeInTheDocument();
+      expect(within(detailPanel).getByText("Restricted by permission")).toBeInTheDocument();
+
+      // Weekly indicator & aggregate count remain visible on 23:00–00:00
+      expect(screen.getByText("Weekly")).toBeInTheDocument();
+      await user.click(
+        within(table).getByRole("button", { name: /Details.*23:00–00:00/i })
+      );
+      expect(within(detailPanel).getByText("Weekly reservation")).toBeInTheDocument();
+      expect(within(detailPanel).queryByText("Unavailable")).not.toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("6. immediately closes desktop editor on Escape without clicking inside editor and restores invoking button focus", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+
+      const table = screen.getByRole("table");
+      const bookBtn = within(table).getByRole("button", {
+        name: /Record booking.*01:00–02:00/i,
+      });
+      await user.click(bookBtn);
+
+      // Press Escape IMMEDIATELY without clicking inside editor!
+      expect(screen.getByRole("complementary", { name: "Manual booking draft" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByRole("complementary", { name: "Manual booking draft" })).not.toBeInTheDocument();
+      await waitFor(() => expect(bookBtn).toHaveFocus());
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("7. navigates to M03 destinations from sidebar and preserves view=m03, role=admin, and route across refresh", async () => {
+    window.history.replaceState(null, "", "/");
+    const restoreMedia = mockMatchMedia(1440);
+    try {
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <M04PrototypeWorkbench locale="en" switchLabel="Switch language" />
+      );
+
+      // Clicking a sidebar destination (Pitches) routes cleanly into M03 at partner_pitches
+      const nav = screen.getByRole("navigation", { name: "Venue workspace navigation" });
+      await user.click(within(nav).getByRole("button", { name: "Pitches" }));
+      expect(window.location.search).toContain("view=m03");
+      expect(window.location.search).toContain("route=partner_pitches");
+
+      // Select Platform admin inside M03
+      await user.click(screen.getByRole("button", { name: "Platform admin" }));
+      expect(window.location.search).toContain("view=m03");
+      expect(window.location.search).toContain("role=admin");
+
+      // Simulate full browser refresh by unmounting and remounting from window.location.search
+      unmount();
+      render(<M04PrototypeWorkbench locale="en" switchLabel="Switch language" />);
+      expect(screen.getByRole("navigation", { name: "Platform administration navigation" })).toBeInTheDocument();
+      expect(screen.queryByText(/5-a-side Pitch 1/i)).not.toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
+  });
+
+  it("8. uses overlay Sheet instead of crushing the table at 1280px and auto-collapses sidebar at 1920px", async () => {
+    window.history.replaceState(null, "", "/");
+    const restore1280 = mockMatchMedia(1280);
+    try {
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <M04PrototypeWorkbench locale="ar" switchLabel="تغيير اللغة" />
+      );
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /تسجيل حجز.*01:00–02:00/i })
+      );
+      // At 1280px, inspector MUST open in Sheet so the 7-column table is never crushed below 876px
+      expect(await screen.findByRole("dialog", { name: "مسودة حجز يدوي" })).toBeInTheDocument();
+      expect(screen.queryByRole("complementary", { name: "مسودة حجز يدوي" })).not.toBeInTheDocument();
+      unmount();
+    } finally {
+      restore1280();
+    }
+
+    const restore1920 = mockMatchMedia(1920);
+    try {
+      const user = userEvent.setup();
+      render(<M04PrototypeWorkbench locale="ar" switchLabel="تغيير اللغة" />);
+      const aside = document.querySelector("aside");
+      const table = screen.getByRole("table");
+      await user.click(
+        within(table).getByRole("button", { name: /تسجيل حجز.*01:00–02:00/i })
+      );
+      // Workspace is capped at 1440px, so even at 1920px viewport the rail auto-collapses when panel opens
+      expect(aside).toHaveAttribute("data-collapsed", "true");
+    } finally {
+      restore1920();
     }
   });
 });

@@ -54,6 +54,8 @@ export interface S10DayScheduleViewProps {
   onSelectPitch: (pitchId: number) => void;
   onChangeDate: (nextDate: string) => void;
   onRefresh: () => void;
+  onConflictConsumed?: () => void;
+  onPriceAccepted?: (slotId: number, newPriceMinor: number) => void;
   onPanelOpenChange?: (isOpen: boolean) => void;
 }
 
@@ -77,6 +79,8 @@ export function S10DayScheduleView({
   onSelectPitch,
   onChangeDate,
   onRefresh,
+  onConflictConsumed,
+  onPriceAccepted,
   onPanelOpenChange,
 }: S10DayScheduleViewProps) {
   const copy = getScheduleCopy(locale);
@@ -91,10 +95,13 @@ export function S10DayScheduleView({
 
   const desktopActionRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
   const mobileActionRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
+  const desktopAsideRef = useRef<HTMLElement | null>(null);
   const lastInvokingSlotRef = useRef<number | null>(null);
+  const skipNextDetailFocusRef = useRef(false);
 
+  // Switch panel to overlay Sheet below 1360px so 1280px 7-column Arabic table is never squeezed
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 1279px)");
+    const mq = window.matchMedia("(max-width: 1359px)");
     const sync = () => setIsNarrowDesktop(mq.matches);
     sync();
     mq.addEventListener("change", sync);
@@ -103,7 +110,7 @@ export function S10DayScheduleView({
 
   const isMobileOrTabletViewport = () =>
     typeof window !== "undefined" &&
-    window.matchMedia("(max-width: 1279px)").matches;
+    window.matchMedia("(max-width: 1359px)").matches;
 
   const pitch =
     pitches.find((p) => p.id === selectedPitchId) ?? pitches[0];
@@ -122,10 +129,45 @@ export function S10DayScheduleView({
     (s) => s.unresolvedReason !== null
   );
 
+  const scheduleWritable = viewMode === "normal";
   const selectedSlot =
     resolvedSlots.find((s) => s.id === selectedSlotId) ?? null;
-  const editorSlot =
+  const rawEditorSlot =
     resolvedSlots.find((s) => s.id === editorSlotId) ?? null;
+
+  // Immediately withhold/close booking editor when permissions drop, schedule becomes non-normal,
+  // or the slot becomes ineligible — zero retained sensitive draft!
+  const editorSlot =
+    scheduleWritable &&
+    actionVisibility.canManualBook &&
+    rawEditorSlot &&
+    isSlotEligibleForManualBooking(rawEditorSlot)
+      ? rawEditorSlot
+      : null;
+
+  useEffect(() => {
+    if (editorSlotId !== null && editorSlot === null) {
+      queueMicrotask(() => {
+        setEditorSlotId(null);
+        setNotice(null);
+      });
+    }
+  }, [editorSlotId, editorSlot]);
+
+  // Move keyboard focus into desktop adjacent aside when opening details directly so Escape works immediately
+  useEffect(() => {
+    if (isNarrowDesktop || !selectedSlot || editorSlot) {
+      return;
+    }
+    if (skipNextDetailFocusRef.current) {
+      skipNextDetailFocusRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      desktopAsideRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isNarrowDesktop, selectedSlot, editorSlot]);
 
   const restoreFocusToSlot = (slotId: number | null) => {
     if (slotId === null) {
@@ -149,6 +191,9 @@ export function S10DayScheduleView({
   };
 
   const openBookingEditor = (slot: ResolvedScheduleSlot) => {
+    if (!scheduleWritable || !actionVisibility.canManualBook || !isSlotEligibleForManualBooking(slot)) {
+      return;
+    }
     lastInvokingSlotRef.current = slot.id;
     setIsNarrowDesktop(isMobileOrTabletViewport());
     setSelectedSlotId(slot.id);
@@ -167,12 +212,15 @@ export function S10DayScheduleView({
 
   const closeEditorBackToDetails = () => {
     const target = lastInvokingSlotRef.current;
+    if (!isNarrowDesktop) {
+      skipNextDetailFocusRef.current = true;
+    }
     setEditorSlotId(null);
     if (isNarrowDesktop) {
       setSelectedSlotId(null);
       onPanelOpenChange?.(false);
-      restoreFocusToSlot(target);
     }
+    restoreFocusToSlot(target);
   };
 
   const formatSlotPrice = (raw: string | number | null | undefined) => {
@@ -254,6 +302,12 @@ export function S10DayScheduleView({
       pitch={pitch}
       slot={editorSlot}
       conflictMode={conflictMode}
+      canSubmit={
+        scheduleWritable &&
+        actionVisibility.canManualBook &&
+        isSlotEligibleForManualBooking(editorSlot)
+      }
+      autoFocusFirstField={!isNarrowDesktop}
       hideHeader={isNarrowDesktop}
       onCancel={closeEditorBackToDetails}
       onRefreshSchedule={() => {
@@ -264,6 +318,8 @@ export function S10DayScheduleView({
             : "Demo schedule refreshed."
         );
       }}
+      onConflictConsumed={onConflictConsumed}
+      onPriceAccepted={onPriceAccepted}
       onDraftValidated={(msg) => setNotice(msg)}
     />
   ) : selectedSlot ? (
@@ -273,6 +329,7 @@ export function S10DayScheduleView({
       pitch={pitch}
       slot={selectedSlot}
       actionVisibility={actionVisibility}
+      scheduleWritable={scheduleWritable}
       hideHeader={isNarrowDesktop}
       onStartBooking={() => openBookingEditor(selectedSlot)}
       onClose={closePanels}
@@ -520,7 +577,7 @@ export function S10DayScheduleView({
                   <caption className="sr-only">{copy.tableCaption}</caption>
                   <thead>
                     <tr className="h-11 border-b border-[var(--sf-divider)] bg-[var(--sf-surface-selected)] text-xs font-semibold text-[var(--sf-text)]">
-                      <th scope="col" className="w-[96px] px-1.5 text-start whitespace-nowrap">
+                      <th scope="col" className="w-[96px] ps-3 pe-1.5 text-start whitespace-nowrap">
                         {copy.colTime}
                       </th>
                       <th scope="col" className="w-[98px] px-1.5 text-start whitespace-nowrap">
@@ -538,7 +595,7 @@ export function S10DayScheduleView({
                       <th scope="col" className="w-[96px] px-1.5 text-start whitespace-nowrap">
                         {copy.colPayment}
                       </th>
-                      <th scope="col" className="w-[88px] px-1.5 text-end whitespace-nowrap">
+                      <th scope="col" className="w-[88px] ps-1.5 pe-3 text-end whitespace-nowrap">
                         {copy.colAction}
                       </th>
                     </tr>
@@ -602,7 +659,7 @@ export function S10DayScheduleView({
                           >
                             <th
                               scope="row"
-                              className="px-1.5 py-2.5 text-start font-normal align-middle whitespace-nowrap"
+                              className="ps-3 pe-1.5 py-2.5 text-start font-normal align-middle whitespace-nowrap"
                             >
                               <bdi dir="ltr" className="sf-tabular block text-[13px] font-bold text-[var(--sf-text)]">
                                 {startLabel}–{endLabel}
@@ -693,14 +750,15 @@ export function S10DayScheduleView({
                               )}
                             </td>
 
-                            <td className="px-1.5 py-2.5 text-end align-middle">
+                            <td className="ps-1.5 pe-3 py-2.5 text-end align-middle">
                               <Button
                                 ref={(el) => {
                                   desktopActionRefs.current.set(slot.id, el);
                                 }}
                                 variant={canBook ? "primary" : "outline"}
+                                disabled={canBook && !scheduleWritable}
                                 aria-label={getAccessibleActionName(slot, actionVerb)}
-                                className="min-h-[44px] whitespace-nowrap px-2 text-xs"
+                                className="min-h-[44px] whitespace-nowrap px-2.5 text-xs sm:text-xs"
                                 onClick={() =>
                                   canBook
                                     ? openBookingEditor(slot)
@@ -839,6 +897,7 @@ export function S10DayScheduleView({
                           }}
                           variant={canBook ? "primary" : "outline"}
                           fullWidth
+                          disabled={canBook && !scheduleWritable}
                           aria-label={getAccessibleActionName(slot, actionVerb)}
                           onClick={() =>
                             canBook ? openBookingEditor(slot) : openDetails(slot)
@@ -859,9 +918,11 @@ export function S10DayScheduleView({
           )}
         </div>
 
-        {/* Wide Desktop Adjacent Side Panel (>=1280px) */}
+        {/* Wide Desktop Adjacent Side Panel (>=1360px) */}
         {panelIsOpen && !isNarrowDesktop ? (
           <aside
+            ref={desktopAsideRef}
+            tabIndex={-1}
             aria-label={editorSlot ? copy.editorTitle : copy.detailTitle}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -873,7 +934,7 @@ export function S10DayScheduleView({
                 }
               }
             }}
-            className="sticky top-4 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4"
+            className="sticky top-4 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 outline-none"
             style={{ boxShadow: "var(--sf-shadow-nav)" }}
           >
             {activeSidePanelContent}
@@ -881,7 +942,7 @@ export function S10DayScheduleView({
         ) : null}
       </div>
 
-      {/* Compact Viewport (<1280px) Full-Height Accessible Sheet */}
+      {/* Compact Viewport (<1360px) Full-Height Accessible Sheet */}
       {isNarrowDesktop ? (
         <Sheet
           isOpen={panelIsOpen}

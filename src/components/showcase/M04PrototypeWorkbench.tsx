@@ -95,9 +95,11 @@ export function M04PrototypeWorkbench({
   const syncUrl = useCallback(
     (
       nextView: PrototypeView,
-      nextRole: M04RoleScenarioId,
+      nextRole: string,
       nextPitch: number,
-      nextDate: string
+      nextDate: string,
+      nextRoute?: string,
+      mode: "push" | "replace" = "replace"
     ) => {
       if (typeof window === "undefined") {
         return;
@@ -108,12 +110,49 @@ export function M04PrototypeWorkbench({
         params.set("role", nextRole);
         params.set("pitch", String(nextPitch));
         params.set("date", nextDate);
+      } else if (nextView === "m03") {
+        // Avoid falling back to owner inside M03 if transitioning from M04 read-only staff
+        params.set(
+          "role",
+          nextRole === "staff_readonly" ? "staff_limited" : nextRole
+        );
+        if (nextRoute) {
+          params.set("route", nextRoute);
+        }
       }
       const url = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
-      window.history.replaceState(null, "", url);
+      if (mode === "push") {
+        window.history.pushState(null, "", url);
+      } else {
+        window.history.replaceState(null, "", url);
+      }
     },
     []
   );
+
+  // Sync browser Back / Forward across M04 / S04 / M03 / M02
+  useEffect(() => {
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const nextView = parseView(params.get("view"));
+      setView(nextView);
+      if (nextView === "s10") {
+        const nextRole = parseRole(params.get("role"));
+        setRoleId(nextRole);
+        const pitchParam = Number(params.get("pitch"));
+        const validPitch = pitches.some((p) => p.id === pitchParam)
+          ? pitchParam
+          : pitches[0].id;
+        setSelectedPitchId(validPitch);
+        const dateParam = params.get("date");
+        if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+          setOperatingDate(dateParam);
+        }
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [pitches]);
 
   const loadSchedule = useCallback(
     (pitchId: number, date: string) => {
@@ -132,9 +171,16 @@ export function M04PrototypeWorkbench({
     loadSchedule(selectedPitchId, operatingDate);
   }, [locale, selectedPitchId, operatingDate, loadSchedule]);
 
-  const handleViewSwitch = (nextView: PrototypeView) => {
+  const handleViewSwitch = (nextView: PrototypeView, nextRoute?: string) => {
     setView(nextView);
-    syncUrl(nextView, roleId, selectedPitchId, operatingDate);
+    syncUrl(
+      nextView,
+      roleId,
+      selectedPitchId,
+      operatingDate,
+      nextRoute,
+      "push"
+    );
   };
 
   const handleRoleSwitch = (nextRole: M04RoleScenarioId) => {
@@ -158,7 +204,18 @@ export function M04PrototypeWorkbench({
     if (viewMode === "error" || viewMode === "stale") {
       setViewMode("normal");
     }
+    setConflictMode("none");
     loadSchedule(selectedPitchId, operatingDate);
+  };
+
+  const handlePriceAccepted = (slotId: number, newPriceMinor: number) => {
+    const formatted = Number((newPriceMinor / 100).toFixed(2));
+    setPayload((prev) => ({
+      ...prev,
+      slots: prev.slots.map((s) =>
+        s.id === slotId ? { ...s, manual_price: formatted } : s
+      ),
+    }));
   };
 
   const dir = getDirection(locale);
@@ -208,7 +265,11 @@ export function M04PrototypeWorkbench({
               : "Back to S10 Prototype (M04)"}
           </Button>
         </div>
-        <M03ShellReview locale={locale} switchLabel={switchLabel} />
+        <M03ShellReview
+          locale={locale}
+          switchLabel={switchLabel}
+          preserveViewParam
+        />
       </div>
     );
   }
@@ -462,7 +523,10 @@ export function M04PrototypeWorkbench({
           onNavigate={({ routeId }) => {
             if (routeId === "partner_schedule") {
               handleViewSwitch("s10");
+              return;
             }
+            // Route valid workspace destinations directly into M03 review preserving role & route
+            handleViewSwitch("m03", routeId);
           }}
         >
           {view === "s04" ? (
@@ -504,13 +568,12 @@ export function M04PrototypeWorkbench({
               onSelectPitch={handleSelectPitch}
               onChangeDate={handleChangeDate}
               onRefresh={handleRefresh}
+              onConflictConsumed={() => setConflictMode("none")}
+              onPriceAccepted={handlePriceAccepted}
               onPanelOpenChange={(isOpen) => {
-                if (
-                  typeof window !== "undefined" &&
-                  window.matchMedia("(max-width: 1599px)").matches
-                ) {
-                  setSidebarCollapsed(isOpen);
-                }
+                // Workspace container is capped at 1440px, so auto-collapse rail whenever
+                // an adjacent desktop panel opens (keeps 1440px AND 1920px tables scroll-free).
+                setSidebarCollapsed(isOpen);
               }}
             />
           )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   InlineAlert,
@@ -32,13 +32,23 @@ export interface ManualBookingEditorProps {
   pitch: SchedulePitchRef;
   slot: ResolvedScheduleSlot;
   conflictMode: ConflictSimulationMode;
+  /** Live permission + schedule-freshness gate checked at handler time as well as render time. */
+  canSubmit?: boolean;
+  autoFocusFirstField?: boolean;
   onCancel: () => void;
   onRefreshSchedule: () => void;
+  onConflictConsumed?: () => void;
+  onPriceAccepted?: (slotId: number, newPriceMinor: number) => void;
   onDraftValidated: (summaryMessage: string) => void;
   hideHeader?: boolean;
 }
 
 const SIMULATED_NEW_PRICE_MINOR = 45_000; // EGP 450 when demonstrating price change conflict
+
+function parseMinor(raw: string | number | null | undefined): number {
+  const parsed = parseExactDecimalInput(String(raw ?? ""), { maxDecimals: 2 });
+  return parsed.status === "valid" ? parsed.minorUnits : 0;
+}
 
 export function ManualBookingEditor({
   locale,
@@ -47,18 +57,15 @@ export function ManualBookingEditor({
   pitch,
   slot,
   conflictMode,
+  canSubmit = true,
+  autoFocusFirstField = false,
   onCancel,
   onRefreshSchedule,
+  onConflictConsumed,
+  onPriceAccepted,
   onDraftValidated,
   hideHeader = false,
 }: ManualBookingEditorProps) {
-  const initialPriceMinor = (() => {
-    const parsed = parseExactDecimalInput(String(slot.raw.manual_price ?? ""), {
-      maxDecimals: 2,
-    });
-    return parsed.status === "valid" ? parsed.minorUnits : 0;
-  })();
-
   const [draft, setDraft] = useState<ManualBookingDraft>({
     customerName: "",
     customerPhone: "",
@@ -69,14 +76,50 @@ export function ManualBookingEditor({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submittedOnce, setSubmittedOnce] = useState(false);
   const [isPending, setIsPending] = useState(false);
-  const [activePriceMinor, setActivePriceMinor] = useState(initialPriceMinor);
-  const [activeConflict, setActiveConflict] = useState<ConflictSimulationMode>("none");
+  const [acceptedPriceMinor, setAcceptedPriceMinor] = useState<number | null>(
+    null
+  );
+  const [activeConflict, setActiveConflict] =
+    useState<ConflictSimulationMode>("none");
+  const activePriceMinor =
+    acceptedPriceMinor ?? parseMinor(slot.raw.manual_price);
   const [previewSuccess, setPreviewSuccess] = useState<string | null>(null);
 
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
   const depositRef = useRef<HTMLInputElement>(null);
   const paymentGroupRef = useRef<HTMLDivElement>(null);
+  const pendingTimerRef = useRef<number | null>(null);
+  const canSubmitRef = useRef(canSubmit);
+
+  useEffect(() => {
+    canSubmitRef.current = canSubmit;
+    if (!canSubmit && pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+  }, [canSubmit]);
+
+  // Cancel any pending local validation callback on unmount
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current !== null) {
+        window.clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Move focus cleanly into desktop editor when opened (so Escape works immediately)
+  useEffect(() => {
+    if (!autoFocusFirstField) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      nameRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoFocusFirstField]);
 
   const effectiveManualPriceStr = (activePriceMinor / 100).toFixed(2);
   const evaluation = evaluateManualBookingDraft(
@@ -108,7 +151,7 @@ export function ManualBookingEditor({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (isPending) {
+    if (isPending || !canSubmitRef.current) {
       return;
     }
     setSubmittedOnce(true);
@@ -128,16 +171,37 @@ export function ManualBookingEditor({
     }
 
     setIsPending(true);
-    // Short local validation delay to demonstrate duplicate-submit prevention
-    window.setTimeout(() => {
+    const snapshotPaidMinor = evaluation.paidMinor;
+    const snapshotRemainingMinor = evaluation.remainingMinor;
+    const snapshotConflict = conflictMode;
+    const snapshotPriceMinor = activePriceMinor;
+
+    pendingTimerRef.current = window.setTimeout(() => {
+      pendingTimerRef.current = null;
+      if (!canSubmitRef.current) {
+        setIsPending(false);
+        return;
+      }
       setIsPending(false);
-      if (conflictMode !== "none") {
-        setActiveConflict(conflictMode);
+
+      // Consume conflict only once resolved; avoid repeating 450 -> 450
+      if (
+        snapshotConflict === "price_changed" &&
+        snapshotPriceMinor !== SIMULATED_NEW_PRICE_MINOR
+      ) {
+        setActiveConflict("price_changed");
+        return;
+      }
+      if (
+        snapshotConflict !== "none" &&
+        snapshotConflict !== "price_changed"
+      ) {
+        setActiveConflict(snapshotConflict);
         return;
       }
 
-      const paidText = formatMinorCurrency(evaluation.paidMinor, locale);
-      const dueText = formatMinorCurrency(evaluation.remainingMinor, locale);
+      const paidText = formatMinorCurrency(snapshotPaidMinor, locale);
+      const dueText = formatMinorCurrency(snapshotRemainingMinor, locale);
       const msg =
         locale === "ar"
           ? `تم التحقق محلياً (${paidText} مدفوع / ${dueText} متبقي) — لم يُنشأ حجز فعلي.`
@@ -148,9 +212,25 @@ export function ManualBookingEditor({
   };
 
   const acceptPriceChange = () => {
-    setActivePriceMinor(SIMULATED_NEW_PRICE_MINOR);
+    setAcceptedPriceMinor(SIMULATED_NEW_PRICE_MINOR);
     setActiveConflict("none");
     setPreviewSuccess(null);
+    onPriceAccepted?.(slot.id, SIMULATED_NEW_PRICE_MINOR);
+    onConflictConsumed?.();
+  };
+
+  const handleRefreshAndRecover = () => {
+    onRefreshSchedule();
+    setActiveConflict("none");
+    setPreviewSuccess(null);
+    setAcceptedPriceMinor(null);
+    onConflictConsumed?.();
+  };
+
+  const handleRetryFailed = () => {
+    setActiveConflict("none");
+    setPreviewSuccess(null);
+    onConflictConsumed?.();
   };
 
   return (
@@ -210,7 +290,7 @@ export function ManualBookingEditor({
             title={copy.conflictUnavailableTitle}
             description={copy.conflictUnavailableBody}
           />
-          <Button variant="outline" fullWidth onClick={onRefreshSchedule}>
+          <Button variant="outline" fullWidth onClick={handleRefreshAndRecover}>
             {copy.conflictReloadLabel}
           </Button>
         </div>
@@ -244,7 +324,7 @@ export function ManualBookingEditor({
             title={copy.conflictLockedTitle}
             description={copy.conflictLockedBody}
           />
-          <Button variant="outline" fullWidth onClick={onRefreshSchedule}>
+          <Button variant="outline" fullWidth onClick={handleRefreshAndRecover}>
             {copy.conflictReloadLabel}
           </Button>
         </div>
@@ -258,13 +338,10 @@ export function ManualBookingEditor({
             description={copy.conflictFailedBody}
           />
           <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setActiveConflict("none")}
-            >
+            <Button variant="outline" onClick={handleRetryFailed}>
               {copy.conflictRetryLabel}
             </Button>
-            <Button variant="quiet" onClick={onRefreshSchedule}>
+            <Button variant="quiet" onClick={handleRefreshAndRecover}>
               {copy.conflictReloadLabel}
             </Button>
           </div>
@@ -353,7 +430,13 @@ export function ManualBookingEditor({
           label={copy.editorDepositLabel}
           currencyUnit={locale === "ar" ? "ج.م" : "EGP"}
           required
-          hint={copy.editorDepositHint}
+          hint={
+            activePriceMinor === 40000
+              ? copy.editorDepositHint
+              : locale === "ar"
+              ? `مثال لـ ${Math.floor(activePriceMinor / 100)}: أدخل 100 ليبقى ${Math.floor(Math.max(0, activePriceMinor - 10000) / 100)} متبقياً.`
+              : `Example for ${Math.floor(activePriceMinor / 100)}: enter 100 to leave ${Math.floor(Math.max(0, activePriceMinor - 10000) / 100)} remaining.`
+          }
           value={draft.depositInput}
           error={showError("depositInput")}
           onChange={(e) => {
@@ -420,7 +503,11 @@ export function ManualBookingEditor({
           fullWidth
           isPending={isPending}
           pendingLabel={copy.editorSubmittingLabel}
-          disabled={activeConflict === "slot_unavailable" || activeConflict === "slot_locked"}
+          disabled={
+            !canSubmit ||
+            activeConflict === "slot_unavailable" ||
+            activeConflict === "slot_locked"
+          }
         >
           {copy.editorSubmitLabel}
         </Button>

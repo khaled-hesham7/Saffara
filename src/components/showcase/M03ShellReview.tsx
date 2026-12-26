@@ -42,30 +42,37 @@ function resolveSafeRoute(
 function buildReviewSearch(
   role: ReviewScenarioId,
   route: AppRouteKey,
-  view: "m03" | "m02"
+  view: "m03" | "m02",
+  includeViewParam: boolean
 ): string {
   const params = new URLSearchParams();
+  if (view === "m02" || includeViewParam) {
+    params.set("view", view);
+  }
   params.set("role", role);
   params.set("route", route);
-  if (view === "m02") {
-    params.set("view", "m02");
-  }
   return params.toString();
 }
 
 export function M03ShellReview({
   locale,
   switchLabel,
+  preserveViewParam = false,
 }: {
   locale: Locale;
   switchLabel: string;
+  preserveViewParam?: boolean;
 }) {
   const searchParams = useSearchParams();
-  const initialScenario = getReviewScenario(searchParams.get("role"));
+  const readInitialParam = (key: string): string | null =>
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get(key)
+      : searchParams.get(key);
+  const initialScenario = getReviewScenario(readInitialParam("role"));
   const initialView: "m03" | "m02" =
-    searchParams.get("view") === "m02" ? "m02" : "m03";
+    readInitialParam("view") === "m02" ? "m02" : "m03";
   const initialRoute = resolveSafeRoute(
-    searchParams.get("route"),
+    readInitialParam("route"),
     initialScenario.context(locale)
   );
 
@@ -84,7 +91,12 @@ export function M03ShellReview({
       if (typeof window === "undefined") {
         return;
       }
-      const nextSearch = buildReviewSearch(nextRole, nextRoute, nextView);
+      const nextSearch = buildReviewSearch(
+        nextRole,
+        nextRoute,
+        nextView,
+        preserveViewParam
+      );
       const nextUrl = `${window.location.pathname}?${nextSearch}${window.location.hash}`;
       if (mode === "push") {
         window.history.pushState(null, "", nextUrl);
@@ -92,7 +104,7 @@ export function M03ShellReview({
         window.history.replaceState(null, "", nextUrl);
       }
     },
-    []
+    [preserveViewParam]
   );
 
   // Sync browser Back / Forward with validated state
