@@ -141,6 +141,26 @@ export function formatAmenityLabel(key: string, locale: Locale): string {
   return AMENITY_LABELS[key.toLowerCase()]?.[locale] ?? key;
 }
 
+const ISO_CALENDAR_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Pure strict YYYY-MM-DD calendar check (safe for both client and server modules).
+ * Rejects impossible dates like 2026-12-32, 2027-01-00, and non-leap 2027-02-29.
+ */
+export function isValidIsoCalendarDate(dateStr: string): boolean {
+  const m = dateStr.match(ISO_CALENDAR_DATE_RE);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
 export function addDaysIso(isoDate: string, days: number): string {
   const dt = new Date(`${isoDate}T00:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + days);

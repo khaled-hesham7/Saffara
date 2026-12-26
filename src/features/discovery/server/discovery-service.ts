@@ -193,6 +193,7 @@ export async function readPitchPlayingDateAvailability(
     readonly signal?: AbortSignal;
     readonly simulateRefreshChange?: boolean;
     readonly simulatePriorDayFail?: boolean;
+    readonly simulateCurrentDayFail?: boolean;
     readonly now?: () => Date;
     readonly apiTodayUtcIso?: string;
     readonly sourceHint?: DiscoveryDataSource;
@@ -206,8 +207,39 @@ export async function readPitchPlayingDateAvailability(
 
   const apiTodayUtcIso =
     options?.apiTodayUtcIso ?? getServerTodayIsoDate(options?.now);
+  const trimmedPlayingDate = playingDate.trim();
+  const validation = validateAvailableSlotsQuery(
+    { date: trimmedPlayingDate },
+    apiTodayUtcIso
+  );
+  if (!trimmedPlayingDate || !validation.ok) {
+    const error = !validation.ok
+      ? validation.error
+      : createApiError({
+          code: "invalid_request",
+          status: 400,
+          message: "playing_date must be a valid YYYY-MM-DD calendar date within today..today+60.",
+          fieldErrors: { playing_date: ["Provide a valid YYYY-MM-DD date within 60 days from today."] },
+          operationId: "A44",
+        });
+    return {
+      payload: {
+        playingDate: trimmedPlayingDate,
+        pitch: { id: pitch.id, name: pitch.name },
+        coverageStatus: "unavailable",
+        partialReasons: ["selected_day_out_of_range"],
+        requestedOperatingDates: [],
+        failedOperatingDates: [],
+        skippedOperatingDates: trimmedPlayingDate ? [trimmedPlayingDate] : [],
+        slots: [],
+      },
+      source: options?.sourceHint ?? "unconfigured",
+      error,
+    };
+  }
+
   const plan = computeRequiredOperatingDates(
-    playingDate,
+    trimmedPlayingDate,
     pitch.openingTime,
     pitch.closingTime,
     apiTodayUtcIso
@@ -220,7 +252,7 @@ export async function readPitchPlayingDateAvailability(
   for (const opDate of plan.permittedDates) {
     if (
       options?.simulatePriorDayFail &&
-      opDate < playingDate &&
+      opDate < trimmedPlayingDate &&
       canUseReviewFixtures()
     ) {
       entries.push({ operatingDate: opDate, result: null, failed: true });
@@ -229,6 +261,22 @@ export async function readPitchPlayingDateAvailability(
         code: "upstream_error",
         status: 502,
         message: "Simulated prior-day read failure.",
+        operationId: "A44",
+      });
+      continue;
+    }
+
+    if (
+      options?.simulateCurrentDayFail &&
+      opDate === trimmedPlayingDate &&
+      canUseReviewFixtures()
+    ) {
+      entries.push({ operatingDate: opDate, result: null, failed: true });
+      effectiveSource = "review_fixture";
+      lastError = createApiError({
+        code: "upstream_error",
+        status: 502,
+        message: "Simulated selected-day read failure.",
         operationId: "A44",
       });
       continue;
@@ -256,7 +304,7 @@ export async function readPitchPlayingDateAvailability(
   }
 
   const payload = assemblePlayingDateAvailability(entries, {
-    selectedPlayingDate: playingDate,
+    selectedPlayingDate: trimmedPlayingDate,
     pitch: { id: pitch.id, name: pitch.name },
     openingTime: pitch.openingTime,
     closingTime: pitch.closingTime,

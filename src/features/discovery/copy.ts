@@ -141,6 +141,7 @@ export interface DiscoveryCopy {
   readonly s04SelectionChangedTitle: string;
   readonly s04SelectionChangedPrice: string;
   readonly s04SelectionChangedGone: string;
+  readonly s04SelectionDetailsChanged: string;
   readonly s04SelectSlotPrompt: string;
   readonly s04SelectedBadge: string;
   readonly s04ClearSelection: string;
@@ -152,6 +153,8 @@ export interface DiscoveryCopy {
   readonly s04PartialCoverageTitle: string;
   readonly s04PartialPriorOutOfRange: string;
   readonly s04PartialPriorFailed: string;
+  readonly s04PartialCurrentFailed: string;
+  readonly s04PartialUnresolvedDates: string;
   readonly s04PartialAmbiguousHours: string;
   readonly s04PartialUnverifiedTz: string;
   readonly s04SlotDisabledElapsed: string;
@@ -161,7 +164,11 @@ export interface DiscoveryCopy {
   readonly s04UnverifiedTitle: string;
   readonly s04UnverifiedPendingBody: string;
   readonly s04UnverifiedFailedBody: string;
+  readonly s04UnverifiedSnapshotLabel: string;
+  readonly s04InvalidDateTitle: string;
+  readonly s04InvalidDateBody: string;
   readonly s04SimulatePriorFailLabel: string;
+  readonly s04SimulateCurrentFailLabel: string;
   readonly s04CallCta: string;
   readonly s04CallGeneralCta: string;
   readonly s04CallDisclaimer: string;
@@ -372,6 +379,8 @@ const AR: DiscoveryCopy = {
     "تغيّر السعر الأونلاين للميعاد المختار من {oldPrice} إلى {newPrice}. يُرجى مراجعة السعر قبل الاتصال.",
   s04SelectionChangedGone:
     "الميعاد الذي اخترته لم يعد ظاهراً في قائمة الأونلاين. اختر ميعاداً آخر أو اتصل للاستفسار عن البدائل.",
+  s04SelectionDetailsChanged:
+    "تغيّر توقيت أو تاريخ الميعاد المختار منذ آخر تحديث. يُرجى اختيار الميعاد من جديد قبل الاتصال.",
   s04SelectSlotPrompt: "اختار ميعاداً من القائمة لتظهر تفاصيله، أو اتصل بالملعب مباشرة.",
   s04SelectedBadge: "مختار",
   s04ClearSelection: "إلغاء الاختيار",
@@ -385,6 +394,10 @@ const AR: DiscoveryCopy = {
     "قد توجد مواعيد فجر اليوم ضمن وردية الأمس غير المتاحة عبر البحث العام حالياً — تواصل مع الملعب للاستفسار عنها.",
   s04PartialPriorFailed:
     "تعذّر قراءة مواعيد ما بعد منتصف الليل من وردية اليوم السابق. المواعيد الظاهرة مؤكدة، ويمكنك إعادة المحاولة أو الاتصال مباشرة.",
+  s04PartialCurrentFailed:
+    "تعذّر قراءة مواعيد وردية اليوم المختار. المواعيد المؤكدة من الوردية السابقة ما زالت معروضة؛ يمكنك إعادة المحاولة أو الاتصال مباشرة.",
+  s04PartialUnresolvedDates:
+    "تم استبعاد مواعيد غير محسومة التاريخ لتجنب عرض تاريخ غير دقيق — تواصل مع الملعب للتأكد.",
   s04PartialAmbiguousHours:
     "ساعات العمل غير كافية لتأكيد مواعيد ما بعد منتصف الليل بدقة — تواصل مع الملعب للتأكد.",
   s04PartialUnverifiedTz:
@@ -397,8 +410,13 @@ const AR: DiscoveryCopy = {
   s04UnverifiedPendingBody:
     "جاري إعادة التحقق من الميعاد والسعر. يمكنك الاتصال بالملعب للاستفسار العام حتى يكتمل التحديث.",
   s04UnverifiedFailedBody:
-    "فشل تحديث المواعيد، لذلك لا يمكن تأكيد الميعاد المختار حالياً. أعد المحاولة أو استخدم الاتصال العام بالملعب.",
+    "فشل تحديث الوردية المصدر لهذا الميعاد، لذلك لا يمكن تأكيده حالياً. أعد المحاولة أو استخدم الاتصال العام بالملعب.",
+  s04UnverifiedSnapshotLabel: "آخر ميعاد مختار (غير مؤكد حالياً)",
+  s04InvalidDateTitle: "التاريخ المطلوب غير صالح أو خارج النطاق المتاح",
+  s04InvalidDateBody:
+    "اختر تاريخاً صالحاً بين اليوم وحتى 60 يوماً قادماً، أو اتصل بالملعب مباشرة للاستفسار.",
   s04SimulatePriorFailLabel: "محاكاة فشل وردية اليوم السابق",
+  s04SimulateCurrentFailLabel: "محاكاة فشل وردية اليوم المختار",
   s04CallCta: "اتصل لتأكيد الميعاد والسعر",
   s04CallGeneralCta: "اتصل للاستفسار العام عن التوفر",
   s04CallDisclaimer:
@@ -615,6 +633,8 @@ const EN: DiscoveryCopy = {
     "The online rate for your selected slot changed from {oldPrice} to {newPrice}. Review before calling.",
   s04SelectionChangedGone:
     "Your selected time is no longer in the online list. Choose another slot or call to ask about alternatives.",
+  s04SelectionDetailsChanged:
+    "The time or date changed since your last check. Please select the slot again before calling.",
   s04SelectSlotPrompt: "Pick a time slot to review its details, or call the venue directly.",
   s04SelectedBadge: "Selected",
   s04ClearSelection: "Clear selection",
@@ -628,6 +648,10 @@ const EN: DiscoveryCopy = {
     "Early-morning starts from yesterday's shift are outside the public lookup window — call the venue to ask about them.",
   s04PartialPriorFailed:
     "Could not load after-midnight starts from the previous operating day. Confirmed times remain shown; retry or call directly.",
+  s04PartialCurrentFailed:
+    "Could not load starts from the selected day shift. Confirmed starts from the prior shift remain shown; retry or call directly.",
+  s04PartialUnresolvedDates:
+    "Starts with unresolved dates were withheld to avoid displaying inaccurate dates — confirm directly with the venue.",
   s04PartialAmbiguousHours:
     "Operating hours are insufficient to confirm after-midnight dates reliably — confirm directly with the venue.",
   s04PartialUnverifiedTz:
@@ -640,8 +664,13 @@ const EN: DiscoveryCopy = {
   s04UnverifiedPendingBody:
     "Re-checking availability and pricing. General venue contact remains available while updating.",
   s04UnverifiedFailedBody:
-    "Could not refresh availability, so the selected time cannot be verified right now. Retry or call for general availability.",
+    "Could not refresh this slot's source shift, so the selected time cannot be verified right now. Retry or call for general availability.",
+  s04UnverifiedSnapshotLabel: "Retained selection (currently unverified)",
+  s04InvalidDateTitle: "Requested date is invalid or out of range",
+  s04InvalidDateBody:
+    "Choose a valid date between today and 60 days ahead, or call the venue directly for availability.",
   s04SimulatePriorFailLabel: "Simulate prior-day read failure",
+  s04SimulateCurrentFailLabel: "Simulate selected-day read failure",
   s04CallCta: "Call to confirm time and price",
   s04CallGeneralCta: "Call for general availability",
   s04CallDisclaimer:

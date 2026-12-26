@@ -36,6 +36,7 @@ import {
   formatSportLabel,
   formatSurfaceLabel,
   isDialablePhone,
+  isValidIsoCalendarDate,
   localizePath,
   toTelHref,
   validateSafeExploreReturn,
@@ -98,17 +99,26 @@ function getPartialReasonText(
   copy: ReturnType<typeof getDiscoveryCopy>
 ): string {
   const messages: string[] = [];
+  if (reasons.includes("selected_day_out_of_range")) {
+    messages.push(copy.s04InvalidDateBody);
+  }
   if (reasons.includes("prior_day_out_of_range")) {
     messages.push(copy.s04PartialPriorOutOfRange);
   }
   if (reasons.includes("prior_day_failed")) {
     messages.push(copy.s04PartialPriorFailed);
   }
+  if (reasons.includes("current_day_failed")) {
+    messages.push(copy.s04PartialCurrentFailed);
+  }
   if (reasons.includes("ambiguous_operating_hours")) {
     messages.push(copy.s04PartialAmbiguousHours);
   }
   if (reasons.includes("unverified_timezone")) {
     messages.push(copy.s04PartialUnverifiedTz);
+  }
+  if (reasons.includes("unresolved_slot_dates")) {
+    messages.push(copy.s04PartialUnresolvedDates);
   }
   return messages.join(" ");
 }
@@ -193,8 +203,10 @@ export function PitchDetailClient({
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const [selectedSnapshot, setSelectedSnapshot] = useState<{
     id: number;
+    operatingDate: string;
     actualDate: string;
     startTime: string;
+    endTime: string;
     onlinePrice: number | null | undefined;
   } | null>(null);
   const [verificationState, setVerificationState] =
@@ -203,6 +215,7 @@ export function PitchDetailClient({
   const [dialNotice, setDialNotice] = useState<string | null>(null);
   const [simulateRefreshChange, setSimulateRefreshChange] = useState(false);
   const [simulatePriorDayFail, setSimulatePriorDayFail] = useState(false);
+  const [simulateCurrentDayFail, setSimulateCurrentDayFail] = useState(false);
 
   const guardRef = useRef(createStaleResponseGuard());
   const abortRef = useRef<AbortController | null>(null);
@@ -234,7 +247,8 @@ export function PitchDetailClient({
     async (
       targetDate: string,
       useSimulatedChange = false,
-      useSimulatedPriorFail = false
+      useSimulatedPriorFail = false,
+      useSimulatedCurrentFail = false
     ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -255,6 +269,9 @@ export function PitchDetailClient({
         }
         if (useSimulatedPriorFail && source === "review_fixture") {
           params.set("review_fail_prior_day", "1");
+        }
+        if (useSimulatedCurrentFail && source === "review_fixture") {
+          params.set("review_fail_current_day", "1");
         }
         const res = await fetch(
           `/api/discovery/pitches/${pitch.id}/available-slots?${params.toString()}`,
@@ -278,17 +295,45 @@ export function PitchDetailClient({
         setAvailability(nextData);
 
         if (selectedSnapshot && targetDate === selectedDate) {
+          const sourceDayUnavailable =
+            nextData.failedOperatingDates.includes(selectedSnapshot.operatingDate) ||
+            nextData.skippedOperatingDates.includes(selectedSnapshot.operatingDate);
           const match = nextData.slots.find((s) => s.id === selectedSnapshot.id);
-          if (!match || !isSlotSelectable(match)) {
-            setChangeNotice(c.s04SelectionChangedGone);
+
+          if (!match) {
+            if (sourceDayUnavailable) {
+              // Source operating day failed/skipped: retain snapshot as unverified, NEVER report gone!
+              setChangeNotice(null);
+              setVerificationState("failed");
+            } else {
+              // Source operating day succeeded and genuinely excluded the slot -> confirmed gone
+              setChangeNotice(c.s04SelectionChangedGone);
+              setSelectedSlotId(null);
+              setSelectedSnapshot(null);
+              setVerificationState("idle");
+            }
+          } else if (!isSlotSelectable(match)) {
+            if (sourceDayUnavailable) {
+              setVerificationState("failed");
+            } else {
+              setChangeNotice(c.s04SelectionChangedGone);
+              setSelectedSlotId(null);
+              setSelectedSnapshot(null);
+              setVerificationState("idle");
+            }
+          } else if (
+            match.operatingDate !== selectedSnapshot.operatingDate ||
+            match.actualDate !== selectedSnapshot.actualDate ||
+            match.startTime !== selectedSnapshot.startTime ||
+            match.endTime !== selectedSnapshot.endTime
+          ) {
+            // Identity/date/time changed under the same slot ID -> clear selection & ask for a fresh pick!
+            setChangeNotice(c.s04SelectionDetailsChanged);
             setSelectedSlotId(null);
             setSelectedSnapshot(null);
             setVerificationState("idle");
-          } else if (
-            match.actualDate !== selectedSnapshot.actualDate ||
-            match.startTime !== selectedSnapshot.startTime ||
-            match.onlinePrice !== selectedSnapshot.onlinePrice
-          ) {
+          } else if (match.onlinePrice !== selectedSnapshot.onlinePrice) {
+            // True price change on identical slot identity/time/date
             setChangeNotice(
               c.s04SelectionChangedPrice
                 .replace(
@@ -310,14 +355,19 @@ export function PitchDetailClient({
                   )
                 )
             );
+            setSelectedSlotId(match.id);
             setSelectedSnapshot({
               id: match.id,
+              operatingDate: match.operatingDate,
               actualDate: match.actualDate as string,
               startTime: match.startTime,
+              endTime: match.endTime,
               onlinePrice: match.onlinePrice,
             });
             setVerificationState("verified");
           } else {
+            // Fully revalidated (including recovery after prior source-day failure!)
+            setSelectedSlotId(match.id);
             setChangeNotice(null);
             setVerificationState("verified");
           }
@@ -351,7 +401,8 @@ export function PitchDetailClient({
         void fetchSlotsForDate(
           selectedDate,
           simulateRefreshChange,
-          simulatePriorDayFail
+          simulatePriorDayFail,
+          simulateCurrentDayFail
         );
       } else if (document.visibilityState === "hidden") {
         hasReturnedOnceRef.current = true;
@@ -359,10 +410,21 @@ export function PitchDetailClient({
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [fetchSlotsForDate, selectedDate, simulateRefreshChange, simulatePriorDayFail]);
+  }, [
+    fetchSlotsForDate,
+    selectedDate,
+    simulateRefreshChange,
+    simulatePriorDayFail,
+    simulateCurrentDayFail,
+  ]);
 
   const handleDateChange = (nextDate: string) => {
-    if (!nextDate || nextDate < todayIsoDate || nextDate > maxDate) {
+    if (
+      !nextDate ||
+      !isValidIsoCalendarDate(nextDate) ||
+      nextDate < todayIsoDate ||
+      nextDate > maxDate
+    ) {
       return;
     }
     setSelectedDate(nextDate);
@@ -371,7 +433,12 @@ export function PitchDetailClient({
     setVerificationState("idle");
     setChangeNotice(null);
     setDialNotice(null);
-    void fetchSlotsForDate(nextDate, simulateRefreshChange, simulatePriorDayFail);
+    void fetchSlotsForDate(
+      nextDate,
+      simulateRefreshChange,
+      simulatePriorDayFail,
+      simulateCurrentDayFail
+    );
   };
 
   const handleSelectSlot = (slot: ResolvedPlayingSlot) => {
@@ -379,7 +446,7 @@ export function PitchDetailClient({
     if (!isSlotSelectable(slot) || slot.actualDate === null) {
       return;
     }
-    if (selectedSlotId === slot.id) {
+    if (selectedSlotId === slot.id && verificationState === "verified") {
       setSelectedSlotId(null);
       setSelectedSnapshot(null);
       setVerificationState("idle");
@@ -389,8 +456,10 @@ export function PitchDetailClient({
     setSelectedSlotId(slot.id);
     setSelectedSnapshot({
       id: slot.id,
+      operatingDate: slot.operatingDate ?? selectedDate,
       actualDate: slot.actualDate,
       startTime: slot.startTime,
+      endTime: slot.endTime,
       onlinePrice: slot.onlinePrice,
     });
     setVerificationState("verified");
@@ -702,7 +771,8 @@ export function PitchDetailClient({
                   void fetchSlotsForDate(
                     selectedDate,
                     simulateRefreshChange,
-                    simulatePriorDayFail
+                    simulatePriorDayFail,
+                    simulateCurrentDayFail
                   )
                 }
               >
@@ -730,6 +800,15 @@ export function PitchDetailClient({
                   />
                   <span>{copy.s04SimulatePriorFailLabel}</span>
                 </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[var(--sf-text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={simulateCurrentDayFail}
+                    onChange={(e) => setSimulateCurrentDayFail(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--sf-action)]"
+                  />
+                  <span>{copy.s04SimulateCurrentFailLabel}</span>
+                </label>
               </div>
             ) : null}
           </div>
@@ -742,7 +821,7 @@ export function PitchDetailClient({
             />
           ) : null}
 
-          {verificationState === "verifying" && selectedSlot ? (
+          {verificationState === "verifying" && selectedSnapshot ? (
             <InlineAlert
               tone="info"
               title={copy.s04UnverifiedTitle}
@@ -750,7 +829,7 @@ export function PitchDetailClient({
             />
           ) : null}
 
-          {verificationState === "failed" && selectedSlot ? (
+          {verificationState === "failed" && selectedSnapshot ? (
             <InlineAlert
               tone="danger"
               title={copy.s04UnverifiedTitle}
@@ -779,7 +858,8 @@ export function PitchDetailClient({
                   void fetchSlotsForDate(
                     selectedDate,
                     simulateRefreshChange,
-                    simulatePriorDayFail
+                    simulatePriorDayFail,
+                    simulateCurrentDayFail
                   )
                 }
               />
@@ -948,6 +1028,42 @@ export function PitchDetailClient({
                       copy.unavailableValue
                     )}
                   </span>
+                </p>
+              </div>
+            ) : selectedSnapshot &&
+              (verificationState === "failed" || verificationState === "verifying") ? (
+              <div className="rounded-[var(--sf-radius-control)] border border-dashed border-[var(--sf-warning)] bg-[var(--sf-canvas)] p-3 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--sf-warning)]">
+                    {copy.s04UnverifiedSnapshotLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSlotId(null);
+                      setSelectedSnapshot(null);
+                      setVerificationState("idle");
+                    }}
+                    className="font-semibold text-[var(--sf-action)] underline"
+                  >
+                    {copy.s04ClearSelection}
+                  </button>
+                </div>
+                <p className="text-[var(--sf-text)]">
+                  <bdi dir="ltr" className="sf-tabular font-bold">
+                    {formatTime(selectedSnapshot.startTime, locale, "player")} –{" "}
+                    {formatTime(selectedSnapshot.endTime, locale, "player")}
+                  </bdi>{" "}
+                  ·{" "}
+                  {formatDate(selectedSnapshot.actualDate, locale, {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                    numberingSystem: "latn",
+                  })}
+                </p>
+                <p className="text-[var(--sf-text-secondary)]">
+                  {copy.s04OperatingDateLabel}: {selectedSnapshot.operatingDate}
                 </p>
               </div>
             ) : (

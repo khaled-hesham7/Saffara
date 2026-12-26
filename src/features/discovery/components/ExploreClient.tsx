@@ -563,7 +563,7 @@ export function ExploreClient({
             <p role="status" aria-live="polite" className="text-sm font-semibold text-[var(--sf-text)]">
               {isLoading ? (
                 copy.s02UpdatingLabel
-              ) : result ? (
+              ) : errorMsg || source === "unconfigured" ? null : result ? (
                 <>
                   {copy.s02ResultCountPrefix}{" "}
                   <span className="sf-tabular text-[var(--sf-action)]">

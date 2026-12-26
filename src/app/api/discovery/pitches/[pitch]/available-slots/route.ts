@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  getServerTodayIsoDate,
+  validateAvailableSlotsQuery,
+} from "@/features/discovery/adapters/validators";
+import {
   readPitchAvailableSlots,
   readPitchDetail,
   readPitchPlayingDateAvailability,
@@ -37,13 +41,15 @@ export async function GET(
   const operatingDate = sp.get("date");
   const simulateRefreshChange = sp.get("review_refresh_change") === "1";
   const simulatePriorDayFail = sp.get("review_fail_prior_day") === "1";
+  const simulateCurrentDayFail = sp.get("review_fail_current_day") === "1";
   const headers = { "Cache-Control": "private, no-store" };
+  const todayIso = getServerTodayIsoDate();
 
   // Fetch verified pitch opening/closing hours & optional timezone for D29 resolution
   const detail = await readPitchDetail(pitch);
 
   // Actual playing-date mode (combines permitted operating days inside A44 UTC window)
-  if (playingDate) {
+  if (playingDate !== null) {
     if (!detail.ok) {
       return NextResponse.json(
         {
@@ -55,7 +61,15 @@ export async function GET(
       );
     }
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(playingDate.trim())) {
+    const trimmedPlayingDate = playingDate.trim();
+    const validation = validateAvailableSlotsQuery(
+      { date: trimmedPlayingDate },
+      todayIso
+    );
+    if (!trimmedPlayingDate || !validation.ok) {
+      const msg = !validation.ok
+        ? validation.error.message
+        : "playing_date must be a valid YYYY-MM-DD calendar date within today..today+60.";
       return NextResponse.json(
         {
           ok: false,
@@ -63,8 +77,14 @@ export async function GET(
           error: {
             code: "invalid_request",
             status: 400,
-            message: "playing_date must be YYYY-MM-DD.",
-            fieldErrors: { playing_date: ["Use YYYY-MM-DD format."] },
+            message: msg,
+            fieldErrors: {
+              playing_date: [
+                !validation.ok
+                  ? (validation.error.fieldErrors?.date?.[0] ?? msg)
+                  : "Use YYYY-MM-DD format within 60 days from today.",
+              ],
+            },
             retryable: false,
             retryAfterMs: null,
             operationId: "A44",
@@ -76,11 +96,13 @@ export async function GET(
 
     const { payload, source, error } = await readPitchPlayingDateAvailability(
       detail.data,
-      playingDate.trim(),
+      trimmedPlayingDate,
       {
         signal: request.signal,
         simulateRefreshChange,
         simulatePriorDayFail,
+        simulateCurrentDayFail,
+        apiTodayUtcIso: todayIso,
         sourceHint: detail.source,
       }
     );
@@ -99,6 +121,22 @@ export async function GET(
   }
 
   // Legacy single operating-date mode
+  if (operatingDate !== null && operatingDate.trim() !== "") {
+    const validation = validateAvailableSlotsQuery(
+      { date: operatingDate.trim() },
+      todayIso
+    );
+    if (!validation.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          source: detail.ok ? detail.source : "unconfigured",
+          error: { ...validation.error, status: 400 },
+        },
+        { status: 400, headers }
+      );
+    }
+  }
   const openingTime = detail.ok ? detail.data.openingTime : null;
   const closingTime = detail.ok ? detail.data.closingTime : null;
 

@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/suffara";
-import { getServerTodayIsoDate } from "@/features/discovery/adapters/validators";
+import {
+  getServerTodayIsoDate,
+  validateAvailableSlotsQuery,
+} from "@/features/discovery/adapters/validators";
 import { PitchDetailClient } from "@/features/discovery/components/PitchDetailClient";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
@@ -11,7 +14,6 @@ import {
   readPitchPlayingDateAvailability,
 } from "@/features/discovery/server/discovery-service";
 import {
-  addDaysIso,
   localizePath,
   validateSafeExploreReturn,
 } from "@/features/discovery/utils";
@@ -63,16 +65,14 @@ export default async function PitchDetailPage({
   const copy = getDiscoveryCopy(lang);
   const dict = getDictionary(lang);
   const todayIsoDate = getServerTodayIsoDate();
-  const maxDate = addDaysIso(todayIsoDate, 60);
 
-  const requestedDate = typeof sp.date === "string" ? sp.date.trim() : "";
-  const selectedDate =
-    requestedDate &&
-    /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
-    requestedDate >= todayIsoDate &&
-    requestedDate <= maxDate
-      ? requestedDate
-      : todayIsoDate;
+  const hasDateParam = typeof sp.date === "string" && sp.date.trim() !== "";
+  const requestedDate = hasDateParam ? (sp.date as string).trim() : "";
+  const dateValidation = hasDateParam
+    ? validateAvailableSlotsQuery({ date: requestedDate }, todayIsoDate)
+    : null;
+  const hasInvalidDateParam = Boolean(hasDateParam && dateValidation && !dateValidation.ok);
+  const selectedDate = hasDateParam && !hasInvalidDateParam ? requestedDate : todayIsoDate;
 
   const rawReturn = typeof sp.return_to === "string" ? sp.return_to : null;
   const returnToHref = validateSafeExploreReturn(rawReturn, lang);
@@ -111,6 +111,31 @@ export default async function PitchDetailPage({
             </div>
           </div>
         </div>
+      </PublicSiteShell>
+    );
+  }
+
+  // A supplied invalid or out-of-range date performs ZERO A44 reads and keeps
+  // the public page usable with localized guidance and general venue contact.
+  if (hasInvalidDateParam) {
+    return (
+      <PublicSiteShell
+        locale={lang}
+        activeRoute="pitch"
+        switchLabel={dict.common.switchLanguageLabel}
+        showReviewBanner={detailOutcome.source === "review_fixture"}
+      >
+        <PitchDetailClient
+          locale={lang}
+          pitch={detailOutcome.data}
+          initialDate={todayIsoDate}
+          todayIsoDate={todayIsoDate}
+          initialAvailability={null}
+          initialSlotsResult={null}
+          initialSlotsError={`${copy.s04InvalidDateTitle}: ${copy.s04InvalidDateBody}`}
+          returnToHref={returnToHref}
+          source={detailOutcome.source}
+        />
       </PublicSiteShell>
     );
   }

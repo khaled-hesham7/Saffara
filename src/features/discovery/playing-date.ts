@@ -1,6 +1,6 @@
 import { resolveActualCalendarDate, type OvernightDateUnresolvedReason } from "@/lib/format";
 import type { PlayerAvailableSlot, PlayerAvailableSlotsResult } from "./adapters/types";
-import { addDaysIso } from "./utils";
+import { addDaysIso, isValidIsoCalendarDate } from "./utils";
 
 export type OperatingWindowKind = "overnight" | "same_day" | "ambiguous" | "missing";
 
@@ -87,11 +87,20 @@ export function computeRequiredOperatingDates(
   readonly partialReasons: readonly PartialCoverageReason[];
   readonly windowKind: OperatingWindowKind;
 } {
-  const maxAllowed = addDaysIso(apiTodayUtcIso, 60);
   const windowKind = classifyOperatingWindow(openingTime, closingTime);
   const permittedDates: string[] = [];
   const skippedDates: string[] = [];
   const partialReasons: PartialCoverageReason[] = [];
+
+  if (
+    !isValidIsoCalendarDate(selectedPlayingDate) ||
+    !isValidIsoCalendarDate(apiTodayUtcIso)
+  ) {
+    partialReasons.push("selected_day_out_of_range");
+    return { permittedDates, skippedDates: [selectedPlayingDate], partialReasons, windowKind };
+  }
+
+  const maxAllowed = addDaysIso(apiTodayUtcIso, 60);
 
   if (selectedPlayingDate < apiTodayUtcIso || selectedPlayingDate > maxAllowed) {
     partialReasons.push("selected_day_out_of_range");
