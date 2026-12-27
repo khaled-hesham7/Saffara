@@ -18,9 +18,9 @@ use App\QueryFilters\Venue\VenueAvailabilityFilter;
 use App\QueryFilters\Venue\VenueDistanceSort;
 use App\QueryFilters\Venue\VenueMaxDistanceFilter;
 use App\QueryFilters\Venue\VenueSearchFilter;
-use App\Services\PitchSlotService;
-use App\Support\VenueTime;
+use App\Services\OnlinePaymentPolicy;
 use App\Support\VenueMarkets;
+use App\Support\VenueTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
@@ -31,13 +31,6 @@ use Spatie\QueryBuilder\QueryBuilder;
 
 class PlayerPitchExploreController extends Controller
 {
-    protected PitchSlotService $slotService;
-
-    public function __construct(PitchSlotService $slotService)
-    {
-        $this->slotService = $slotService;
-    }
-
     /**
      * استكشاف وتصفح النوادي والملاعب باستخدام Spatie QueryBuilder
      * GET /api/v1/player/explore
@@ -223,7 +216,7 @@ class PlayerPitchExploreController extends Controller
      * عرض كل الساعات المتاحة للحجز أونلاين لملعب محدد في تاريخ معين
      * GET /api/v1/player/pitches/{pitch}/available-slots?date=YYYY-MM-DD
      */
-    public function availableSlots(Request $request, Pitch $pitch): JsonResponse
+    public function availableSlots(Request $request, Pitch $pitch, OnlinePaymentPolicy $policy): JsonResponse
     {
         $tenant = $pitch->tenant;
 
@@ -246,36 +239,31 @@ class PlayerPitchExploreController extends Controller
             ], 422);
         }
 
-        if ($carbonDate->gt($today->copy()->addDays(60))) {
+        if ($carbonDate->gt(VenueTime::lastBookableDate($tenant))) {
             return response()->json([
                 'success' => false,
-                'message' => 'أقصى فترة مسموح باستعراضها هي 60 يوماً مقدماً.',
+                'message' => 'يمكن استعراض المواعيد لمدة '.VenueTime::BOOKABLE_DAYS.' يومًا شاملة اليوم بتوقيت المنشأة.',
             ], 422);
-        }
-
-        // توليد الساعات تلقائياً إن لم تكن متولدة لهذا اليوم
-        $existingCount = PitchSlot::where('pitch_id', $pitch->id)
-            ->where('date', $dateString)
-            ->count();
-
-        if ($existingCount === 0) {
-            $this->slotService->generateSlotForDateRange($pitch, $dateString, $dateString);
         }
 
         // جلب الساعات المتاحة للأونلاين فقط (المفتوحة وغير المقفولة وغير المحجوزة)
         $availableSlots = PitchSlot::where('pitch_id', $pitch->id)
             ->where('date', $dateString)
             ->bookableOnline($tenant)
-            ->orderBy('start_time')
+            ->inOperatingOrder($pitch)
             ->get()
-            ->map(function ($slot) use ($tenant) {
+            ->map(function ($slot) use ($tenant, $policy) {
+                $quote = $policy->quote($tenant, $slot->online_price);
                 return [
                     'id'           => $slot->id,
                     'date'         => $slot->date?->toDateString(),
                     'start_time'   => substr($slot->start_time, 0, 5),
                     'end_time'     => substr($slot->end_time, 0, 5),
+                    'duration_minutes' => VenueTime::minutesBetween($slot->start_time, $slot->end_time),
                     'time_label'   => substr($slot->start_time, 0, 5) . ' - ' . substr($slot->end_time, 0, 5),
                     'online_price' => (float) $slot->online_price,
+                    'deposit_amount' => $quote['deposit_amount'],
+                    'remaining_amount' => $quote['remaining_amount'],
                     'currency'     => $tenant->currency,
                 ];
             });
@@ -286,6 +274,7 @@ class PlayerPitchExploreController extends Controller
                 'pitch' => [
                     'id'   => $pitch->id,
                     'name' => $pitch->name,
+                    'slot_duration_minutes' => $pitch->slot_duration_minutes ?? 60,
                 ],
                 'date'            => $dateString,
                 'timezone'        => VenueTime::timezone($tenant),

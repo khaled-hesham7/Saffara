@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 
@@ -47,6 +48,30 @@ class Pitch extends Model implements HasMedia
         'online_night_price'    => 'decimal:3',
         'amenities'             => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        // Keep pitch-wide closures separate from blocks and reservations so reopening
+        // does not turn historical maintenance into empty, bookable hours.
+        static::saved(function (Pitch $pitch) {
+            if (!$pitch->isDirty('status')) {
+                return;
+            }
+
+            $wasOpen = ($pitch->getOriginal('status') ?? 'active') === 'active';
+            $open = $pitch->status === 'active';
+            if ($wasOpen === $open) {
+                return;
+            }
+
+            $closures = DB::table('pitch_closures');
+            if ($open) {
+                $closures->where('pitch_id', $pitch->id)->whereNull('reopened_at')->update(['reopened_at' => now()]);
+            } else {
+                $closures->insert(['pitch_id' => $pitch->id, 'closed_at' => now()]);
+            }
+        });
+    }
 
     // =====================
     // Relationships
@@ -103,24 +128,19 @@ class Pitch extends Model implements HasMedia
 
     public function slotStartsAt(CarbonInterface $date, string $time): Carbon
     {
-        $day = $date->toDateString();
-        // Compare wall-clock times before assigning the local timezone.
-        $start = Carbon::parse("$day $time", 'UTC');
-        $opening = Carbon::parse($day.' '.($this->opening_time ?? '08:00:00'), 'UTC');
-        $closing = Carbon::parse($day.' '.($this->closing_time ?? '02:00:00'), 'UTC');
+        $opening = VenueTime::minute($this->opening_time ?? '08:00');
+        $closing = VenueTime::minute($this->closing_time ?? '02:00');
+        $day = $closing <= $opening && VenueTime::minute($time) < $closing
+            ? $date->copy()->addDay() : $date;
 
-        if ($closing->lte($opening) && $start->lt($opening)) {
-            $start->addDay();
-        }
-
-        return Carbon::parse($start->toDateTimeString(), VenueTime::timezone($this->tenant));
+        return Carbon::parse($day->toDateString().' '.$time, VenueTime::timezone($this->tenant));
     }
 
     public function slotEndsAt(CarbonInterface $date, string $startTime, string $endTime): Carbon
     {
         $start = $this->slotStartsAt($date, $startTime);
         $endDate = $start->copy();
-        if (Carbon::parse($endTime, 'UTC')->lte(Carbon::parse($startTime, 'UTC'))) {
+        if (VenueTime::minute($endTime) <= VenueTime::minute($startTime)) {
             $endDate->addDay();
         }
 
@@ -140,21 +160,55 @@ class Pitch extends Model implements HasMedia
         return false;
     }
 
+    /** Theoretical daily capacity, independent of existing reservations and blocks. */
+    public function scheduleSummary(): array
+    {
+        $minutes = VenueTime::minutesBetween($this->opening_time ?? '08:00', $this->closing_time ?? '02:00');
+        $duration = max(1, $this->slot_duration_minutes ?? 60);
+        $count = intdiv($minutes, $duration);
+        $unused = $minutes % $duration;
+
+        return [
+            'operating_minutes' => $minutes,
+            'slots_per_day' => $count,
+            'window_days' => VenueTime::BOOKABLE_DAYS,
+            'slots_per_window' => $count * VenueTime::BOOKABLE_DAYS,
+            'unused_minutes' => $unused,
+            'warning' => $unused ? "يتبقى {$unused} دقيقة قبل الإغلاق لا تكفي لفترة حجز كاملة." : null,
+        ];
+    }
+
     /** @return array<string, string> Operating-day start and end times for complete slots. */
     public function slotGrid(CarbonInterface $date, ?string $openingTime = null, ?string $closingTime = null): array
     {
-        $day = $date->toDateString();
-        $start = Carbon::parse($day.' '.($openingTime ?? $this->opening_time ?? '08:00:00'), 'UTC');
-        $close = Carbon::parse($day.' '.($closingTime ?? $this->closing_time ?? '02:00:00'), 'UTC');
-        if ($close->lte($start)) {
-            $close->addDay();
-        }
+        // Calendar arithmetic must not skip local midnight or repeat a time label.
+        $midnight = $date->copy()->shiftTimezone('UTC')->startOfDay()->getTimestamp();
+        $gaps = VenueTime::clockGaps(VenueTime::timezone($this->tenant), $midnight - 86400, $midnight + 3 * 86400);
 
-        $duration = max(1, (int) ($this->slot_duration_minutes ?? 60));
+        return $this->buildSlotGrid($openingTime, $closingTime, $midnight, $gaps);
+    }
+
+    /** Weekly templates are independent of a one-off clock change on today's date. */
+    public function nominalSlotGrid(): array
+    {
+        return $this->buildSlotGrid(null, null, 0, []);
+    }
+
+    private function buildSlotGrid(?string $openingTime, ?string $closingTime, int $midnight, array $gaps): array
+    {
+        $opening = $openingTime ?? $this->opening_time ?? '08:00';
+        $start = VenueTime::minute($opening);
+        $close = $start + VenueTime::minutesBetween($opening, $closingTime ?? $this->closing_time ?? '02:00');
+        $duration = max(1, $this->slot_duration_minutes ?? 60);
         $grid = [];
-        for ($end = $start->copy()->addMinutes($duration); $end->lte($close); $end->addMinutes($duration)) {
-            $grid[$start->format('H:i:s')] = $end->format('H:i:s');
-            $start->addMinutes($duration);
+        // Format minute offsets as clock labels; the slot's operating date never changes at midnight.
+        for (; $start + $duration <= $close; $start += $duration) {
+            foreach ($gaps as [$from, $until]) {
+                if ($midnight + $start * 60 < $until && $midnight + ($start + $duration) * 60 > $from) {
+                    continue 2;
+                }
+            }
+            $grid[gmdate('H:i:s', $start * 60)] = gmdate('H:i:s', ($start + $duration) * 60);
         }
 
         return $grid;

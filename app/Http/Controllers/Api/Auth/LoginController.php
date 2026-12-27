@@ -9,11 +9,14 @@ use App\Http\Resources\Auth\UserProfileResource;
 use App\Http\Resources\TenantResource;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\SubscriptionPaymentService;
 use App\Support\VenueMarkets;
 use App\Support\VenueTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\NewAccessToken;
 
 class LoginController extends Controller
 {
@@ -43,6 +46,14 @@ class LoginController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Your account has been banned. Please contact platform support.',
+            ], 403);
+        }
+
+        // A disabled administrator must not receive even a temporary tenant checkout token.
+        if ($user->status !== 'active' && $user->hasRole('super_admin')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Your account is inactive.',
             ], 403);
         }
 
@@ -76,25 +87,35 @@ class LoginController extends Controller
             }
 
             if ($tenant->status === 'awaiting_payment' || $tenant->status === 'suspended') {
-                // السماح للمالك بالدخول فقط لصفحة سداد الاشتراك / التجديد
-                $user->tokens()->delete();
-                $token = $user->createToken('web_session_token')->plainTextToken;
+                $token = $this->checkoutToken($user);
+                if (!$token) {
+                    return response()->json([
+                        'success' => false,
+                        'status' => $tenant->status,
+                        'message' => 'The venue subscription is not active. Please contact the venue owner.',
+                    ], 403);
+                }
 
-                $isSuspended = $tenant->status === 'suspended';
+                $canPay = SubscriptionPaymentService::canAccess($user, $tenant, pay: true);
 
                 return response()->json([
                     'success' => true,
                     'status'  => $tenant->status,
-                    'message' => $isSuspended 
-                        ? 'Your venue subscription has expired. Please renew your subscription to reactivate your dashboard.'
-                        : 'Application approved! Please complete your subscription payment to activate your dashboard.',
+                    'message' => match (true) {
+                        !$canPay => 'Billing is read-only. Ask the venue owner or an authorized colleague to complete payment.',
+                        $tenant->status === 'suspended' => 'Your venue subscription has expired. Please renew your subscription to reactivate your dashboard.',
+                        default => 'Application approved! Please complete your subscription payment to activate your dashboard.',
+                    },
                     'data'    => [
                         'user'         => new UserResource($user),
-                        'token'        => $token,
+                        'token'        => $token->plainTextToken,
+                        'token_expires_at' => $token->accessToken->expires_at->toIso8601String(),
                         'redirect_url' => '/partner/subscription/checkout',
                         'subscription' => [
+                            'can_pay'        => $canPay,
                             'price'          => VenueMarkets::format($tenant->subscription_price, $tenant->currency),
                             'billing_period' => $tenant->subscription_billing_period,
+                            'subscription_period_days' => $tenant->subscription_period_days,
                             'currency'       => $tenant->currency ?? 'EGP',
                             'country_code'   => $tenant->countryCode(),
                             'timezone'       => VenueTime::timezone($tenant),
@@ -145,6 +166,26 @@ class LoginController extends Controller
                 'tenant' => $user->tenant,
             ]),
         ]);
+    }
+
+    private function checkoutToken(User $user): ?NewAccessToken
+    {
+        // Serialize with approval so a concurrent login cannot leave a checkout
+        // token behind after the tenant's temporary sessions have been revoked.
+        return DB::transaction(function () use ($user) {
+            $tenant = $user->tenant()->lockForUpdate()->first();
+            if (!$tenant || !in_array($tenant->status, ['awaiting_payment', 'suspended'], true)) {
+                return null;
+            }
+            $actor = $tenant->users()->lockForUpdate()->find($user->id);
+            if (!$actor || !SubscriptionPaymentService::canAccess($actor, $tenant)) {
+                return null;
+            }
+
+            $actor->tokens()->delete();
+
+            return $actor->createToken('subscription_checkout', ['subscription:checkout'], now()->addMinutes(30));
+        }, 3);
     }
 
     /**

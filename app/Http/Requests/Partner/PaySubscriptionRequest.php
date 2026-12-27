@@ -15,7 +15,7 @@ class PaySubscriptionRequest extends FormRequest
     {
         return [
             'payment_method' => ['required', 'string', 'in:visa,mastercard,vodafone_cash,fawry,bank_transfer'],
-            'transaction_id' => ['nullable', 'string', 'max:100'],
+            'transaction_id' => ['required', 'string', 'max:100'],
         ];
     }
 

@@ -14,6 +14,7 @@ use App\Support\VenueTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class PartnerPitchController extends Controller
@@ -69,7 +70,7 @@ class PartnerPitchController extends Controller
             $validated = $request->validated();
 
             // 1. إنشاء الملعب وربطه بالنادي
-            $pitch = $tenant->pitches()->create([
+            $pitch = $tenant->pitches()->make([
                 'name'               => $validated['name'],
                 'description'        => $validated['description'] ?? null,
                 'sport_type'         => $validated['sport_type'],
@@ -87,6 +88,8 @@ class PartnerPitchController extends Controller
                 'amenities'             => $validated['amenities'] ?? [],
                 'status'                => $validated['status'] ?? 'active',
             ]);
+            $this->validateSchedule($pitch);
+            $pitch->save();
 
             // 2. رفع الصور المتعددة
             if ($request->hasFile('images')) {
@@ -102,18 +105,13 @@ class PartnerPitchController extends Controller
                 }
             }
 
-            // 4. توليد الساعات تلقائياً لمدة 30 يوماً فور إنشاء الملعب إذا كان نشطاً
             if ($pitch->status === 'active') {
-                app(\App\Services\PitchSlotService::class)->generateSlotForDateRange(
-                    $pitch,
-                    VenueTime::now($tenant)->toDateString(),
-                    VenueTime::now($tenant)->addDays(30)->toDateString()
-                );
+                app(PitchSlotService::class)->syncBookingWindow($pitch);
             }
 
             return response()->json([
                 'success' => true,
-                'message' => 'تم إنشاء الملعب وتوليد فترات الحجز بنجاح.',
+                'message' => 'تم إنشاء الملعب بنجاح.',
                 'data'    => new PitchResource($pitch->fresh(['media'])),
             ], 201);
         });
@@ -151,12 +149,24 @@ class PartnerPitchController extends Controller
                 'images', 'videos', 'replace_images', 'replace_videos', 'delete_media_ids',
             ])->toArray());
             $gridChanged = $pitch->isDirty(['opening_time', 'closing_time', 'slot_duration_minutes']);
+            if ($gridChanged) {
+                // Validate the merged settings under the row lock, including partial edits.
+                $this->validateSchedule($pitch);
+            }
             $pricesChanged = $pitch->isDirty([
                 'manual_day_price', 'manual_night_price', 'online_day_price', 'online_night_price', 'night_start_at',
             ]);
+            $actor = $request->user();
+            if (!$actor->hasRole('tenant_owner') && !$actor->can('pitches.manage')) {
+                abort_if($pitch->isDirty('status') && !$actor->can('pitches.toggle_status'), 403);
+                abort_if($pricesChanged && !$actor->can('slots.update_price'), 403);
+            }
             $pitch->save();
             if ($gridChanged || $pricesChanged) {
                 app(PitchSlotService::class)->reconcilePitchUpdate($before, $pitch, $gridChanged);
+            }
+            if ($pitch->status === 'active' && ($before->status !== 'active' || $gridChanged)) {
+                app(PitchSlotService::class)->syncBookingWindow($pitch);
             }
 
             // 1. التعامل مع الصور: استبدال أو إضافة
@@ -239,20 +249,32 @@ class PartnerPitchController extends Controller
     {
         $this->authorizeTenantPitch($request, $pitch);
 
-        // إذا تم تحديد حالة معينة نطبقها، وإلا نقلب الحالة بين active و inactive
-        if ($request->filled('status')) {
-            $newStatus = $request->status;
-        } else {
-            $newStatus = $pitch->status === 'active' ? 'inactive' : 'active';
-        }
+        $newStatus = DB::transaction(function () use ($pitch, $request) {
+            $pitch = Pitch::whereKey($pitch->id)->lockForUpdate()->firstOrFail();
+            $newStatus = $request->validated('status') ?? ($pitch->status === 'active' ? 'inactive' : 'active');
+            $pitch->update(['status' => $newStatus]);
+            if ($newStatus === 'active') {
+                app(PitchSlotService::class)->syncBookingWindow($pitch);
+            }
 
-        $pitch->update(['status' => $newStatus]);
+            return $newStatus;
+        }, 3);
 
         return response()->json([
             'success' => true,
             'message' => "تم تغيير حالة الملعب إلى ({$newStatus}) بنجاح.",
             'data'    => new PitchResource($pitch->fresh(['media'])),
         ]);
+    }
+
+    private function validateSchedule(Pitch $pitch): void
+    {
+        $schedule = $pitch->scheduleSummary();
+        if ($schedule['slots_per_day'] === 0) {
+            throw ValidationException::withMessages([
+                'slot_duration_minutes' => "مدة الحجز أكبر من وقت التشغيل اليومي ({$schedule['operating_minutes']} دقيقة).",
+            ]);
+        }
     }
 
     /**

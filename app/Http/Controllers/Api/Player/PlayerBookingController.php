@@ -35,6 +35,7 @@ class PlayerBookingController extends Controller
     {
         abort_unless($request->user()->status === 'active', 403);
 
-        return Booking::where('user_id', $request->user()->id)->withHistoryDetails();
+        return Booking::where('user_id', $request->user()->id)->withHistoryDetails()
+            ->with(['payments' => fn ($query) => $query->orderBy('id')]);
     }
 }

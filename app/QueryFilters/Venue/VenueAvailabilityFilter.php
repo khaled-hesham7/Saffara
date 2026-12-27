@@ -37,8 +37,13 @@ class VenueAvailabilityFilter implements Filter
             if ($formattedTime) {
                 $slotQ->where('start_time', $formattedTime);
             } elseif ($formattedFrom && $formattedTo) {
-                $slotQ->where('start_time', '>=', $formattedFrom)
-                      ->where('start_time', '<=', $formattedTo);
+                if ($formattedFrom < $formattedTo) {
+                    $slotQ->whereBetween('start_time', [$formattedFrom, $formattedTo]);
+                } else {
+                    // Keep both sides of midnight inside the same operating date and pitch.
+                    $slotQ->where(fn ($q) => $q->where('start_time', '>=', $formattedFrom)
+                        ->orWhere('start_time', '<=', $formattedTo));
+                }
             }
         });
     }

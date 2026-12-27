@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Models\PitchSlot;
+use App\Support\VenueMarkets;
 use App\Support\VenueTime;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -69,6 +71,25 @@ class RecurringScheduleResource extends JsonResource
             'upcoming_slots_count' => $this->when($this->relationLoaded('slots'), function () {
                 return $this->slots->count();
             }),
+            'occurrences' => $this->whenLoaded('slots', fn () => $this->slots->map(function (PitchSlot $slot) use ($tenant) {
+                $booking = $slot->booking;
+                $currency = $booking?->currency ?? $tenant?->currency ?? 'EGP';
+                $total = $booking?->total_price ?? $slot->manual_price;
+                $paid = $booking?->paid_amount ?? 0;
+                $remaining = $booking?->remaining_amount ?? $total;
+
+                return [
+                    'slot_id' => $slot->id,
+                    'date' => $slot->date->toDateString(),
+                    'booking_id' => $booking?->id,
+                    'booking_status' => $booking?->status,
+                    'payment_status' => $remaining == 0 ? 'paid' : ($paid > 0 ? 'partial' : 'unpaid'),
+                    'currency' => $currency,
+                    'total_price' => VenueMarkets::format($total, $currency),
+                    'paid_amount' => VenueMarkets::format($paid, $currency),
+                    'remaining_amount' => VenueMarkets::format($remaining, $currency),
+                ];
+            })),
         ];
     }
 }

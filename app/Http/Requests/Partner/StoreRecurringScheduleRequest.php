@@ -14,6 +14,9 @@ class StoreRecurringScheduleRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'booking_type'   => ['sometimes', 'in:manual'],
+            'user_id'        => ['prohibited'],
+            'deposit_amount' => ['nullable', 'numeric', 'size:0'],
             'pitch_id'       => ['required', 'integer', 'exists:pitches,id'],
             'customer_name'  => ['required', 'string', 'max:100'],
             'customer_phone' => ['required', 'string', 'max:20'],
@@ -29,6 +32,8 @@ class StoreRecurringScheduleRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'booking_type.in'          => 'التثبيت الأسبوعي متاح للحجز اليدوي فقط.',
+            'deposit_amount.size'      => 'بعد التثبيت، سجّل العربون لكل أسبوع من خلال تحصيل الحجوزات الثابتة.',
             'pitch_id.required'          => 'الملعب مطلوب.',
             'pitch_id.exists'            => 'الملعب المحدد غير موجود.',
             'customer_name.required'     => 'اسم العميل مطلوب.',

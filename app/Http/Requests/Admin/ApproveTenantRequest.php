@@ -22,8 +22,9 @@ class ApproveTenantRequest extends FormRequest
         return [
             'subscription_price'          => ['required', 'numeric', 'min:0', 'max:99999999.999', VenueMarkets::amountRule($currency)],
             'subscription_billing_period' => ['nullable', 'string', 'in:monthly,yearly,custom'],
+            'subscription_period_days' => ['exclude_unless:subscription_billing_period,custom', 'required', 'integer', 'between:1,3650'],
             'commission_type'             => ['required', 'string', 'in:none,percentage,fixed'],
-            'commission_rate'             => ['nullable', 'numeric', 'min:0', 'max:999999.999', $commissionRule],
+            'commission_rate'             => ['exclude_if:commission_type,none', 'required', 'numeric', 'min:0', $this->input('commission_type') === 'percentage' ? 'max:100' : 'max:999999.999', $commissionRule],
         ];
     }
 

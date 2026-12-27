@@ -11,7 +11,7 @@ class ApplyRecurringSchedulesCommand extends Command
     /**
      * The name and signature of the console command.
      */
-    protected $signature = 'schedules:apply {--weeks=8 : Number of weeks ahead to apply}';
+    protected $signature = 'schedules:apply {--weeks= : Optionally restrict the fixed booking window}';
 
     /**
      * The console command description.
@@ -23,8 +23,8 @@ class ApplyRecurringSchedulesCommand extends Command
      */
     public function handle(RecurringScheduleService $scheduleService): int
     {
-        $weeks = (int) $this->option('weeks');
-        $this->info("Applying active recurring schedules for {$weeks} weeks ahead...");
+        $weeks = $this->option('weeks');
+        $this->info('Applying active recurring schedules within the booking window...');
 
         $activeSchedules = RecurringSchedule::where('status', 'active')->whereHas('pitch')->get();
         if ($activeSchedules->isEmpty()) {

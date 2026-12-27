@@ -34,6 +34,7 @@ class PitchResource extends JsonResource
             'opening_time'          => $this->opening_time,
             'closing_time'          => $this->closing_time,
             'slot_duration_minutes' => (int) ($this->slot_duration_minutes ?? 60),
+            'schedule'              => $this->resource->scheduleSummary(),
             'amenities'             => $this->amenities ?? [],
             'status'             => $this->status,
             'images'             => $this->getMedia('images')->map(fn ($media) => [

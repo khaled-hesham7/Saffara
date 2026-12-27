@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -33,6 +34,7 @@ class Booking extends Model
         'paid_amount',
         'remaining_amount',
         'commission_amount',
+        'settles_at',
         'status',
         'cancellation_reason',
         'cancelled_at',
@@ -45,8 +47,25 @@ class Booking extends Model
         'paid_amount'       => 'decimal:3',
         'remaining_amount'  => 'decimal:3',
         'commission_amount' => 'decimal:3',
+        'settles_at'        => 'datetime',
         'cancelled_at'      => 'datetime',
     ];
+
+    /** Older imports may lack a snapshot. Never move an existing settlement when a pitch changes its hours. */
+    public function settlementTime(Tenant $tenant): ?CarbonInterface
+    {
+        if ($this->settles_at !== null) {
+            return $this->settles_at;
+        }
+
+        $slot = $this->slot;
+        $pitch = $this->pitch;
+        if (!$pitch || !$slot || $pitch->tenant_id !== $tenant->id || $slot->pitch_id !== $pitch->id) {
+            return null;
+        }
+
+        return $pitch->setRelation('tenant', $tenant)->slotEndsAt($slot->date, $slot->start_time, $slot->end_time)->utc();
+    }
 
     public function scopeWithHistoryDetails(Builder $query): Builder
     {

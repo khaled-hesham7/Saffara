@@ -27,6 +27,10 @@ class DatabaseSeeder extends Seeder
         $tenantStaffRole = Role::firstOrCreate(['name' => 'tenant_staff']);
         $playerRole      = Role::firstOrCreate(['name' => 'player']);
 
+        if (!app()->environment('local', 'testing')) {
+            return;
+        }
+
         // 2. إنشاء السوبر أدمن (Super Admin)
         $admin = User::create([
             'name'      => 'Super Admin',

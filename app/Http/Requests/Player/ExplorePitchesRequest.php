@@ -70,7 +70,7 @@ class ExplorePitchesRequest extends FormRequest
             'date'         => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.now('UTC')->subDays(2)->toDateString()],
             'time'         => ['nullable', 'date_format:H:i'],
             'time_from'    => ['nullable', 'required_with:time_to', 'date_format:H:i'],
-            'time_to'      => ['nullable', 'required_with:time_from', 'date_format:H:i', 'after:time_from'],
+            'time_to'      => ['nullable', 'required_with:time_from', 'date_format:H:i', 'different:time_from'],
 
             // فلاتر الملعب والرياضة
             'sport_type'   => ['nullable', 'string', 'max:50'],
@@ -99,7 +99,7 @@ class ExplorePitchesRequest extends FormRequest
             'time.date_format'           => 'صيغة الوقت يجب أن تكون HH:mm (مثال: 20:00).',
             'time_from.date_format'      => 'صيغة وقت البداية يجب أن تكون HH:mm.',
             'time_to.date_format'        => 'صيغة وقت النهاية يجب أن تكون HH:mm.',
-            'time_to.after'              => 'وقت نهاية النطاق الزمني يجب أن يكون بعد وقت البداية.',
+            'time_to.different'          => 'وقت نهاية النطاق الزمني يجب أن يختلف عن وقت البداية.',
             'max_distance.numeric'       => 'أقصى مسافة يجب أن تكون رقماً بالكيلومتر.',
             'max_price.numeric'          => 'أقصى سعر يجب أن يكون رقماً.',
         ];

@@ -14,6 +14,12 @@ class PitchSlot extends Model
 {
     use HasFactory, SoftDeletes;
 
+    // Keep DATE columns date-only even on SQLite, which does not truncate timestamps.
+    public function setDateAttribute($value): void
+    {
+        $this->attributes['date'] = $this->asDateTime($value)->toDateString();
+    }
+
     protected $fillable = [
         'pitch_id',
         'date',
@@ -32,14 +38,29 @@ class PitchSlot extends Model
     protected $casts = [
         'date'         => 'date',
         'manual_price' => 'decimal:3',
+        'manual_price_before_recurring' => 'decimal:3',
+        'is_price_override' => 'boolean',
         'online_price' => 'decimal:3',
         'is_recurring' => 'boolean',
         'locked_until' => 'datetime',
     ];
 
-    // =====================
-    // Relationships
-    // =====================
+    /** Only called after the booking service has locked and checked this period. */
+    public function markBooked(?RecurringSchedule $schedule = null): void
+    {
+        $this->status_before_booking = $this->status;
+        if ($schedule) {
+            $this->manual_price_before_recurring = $this->manual_price;
+            $this->manual_price = $schedule->agreed_price;
+            $this->is_recurring = true;
+            $this->recurring_customer_name = $schedule->customer_name;
+            $this->recurring_schedule_id = $schedule->id;
+        }
+        $this->status = 'booked';
+        $this->locked_by_user_id = null;
+        $this->locked_until = null;
+        $this->save();
+    }
 
     /** الملعب الذي تنتمي إليه هذه الفترة */
     public function pitch(): BelongsTo
@@ -97,8 +118,24 @@ class PitchSlot extends Model
         return $query->whereIn('status', ['available', 'blocked_manual'])
             ->where(function ($q) {
                 $q->whereNull('locked_until')
-                    ->orWhere('locked_until', '<', now());
+                    ->orWhere('locked_until', '<=', now());
             });
+    }
+
+    /** A partner can take a walk-in or a weekly booking even when online sales are disabled. */
+    public function scopeBookableManually(Builder $query): Builder
+    {
+        return $query->whereIn('status', ['available', 'blocked_online'])
+            ->where('is_recurring', false)->whereNull('recurring_schedule_id')
+            ->where(fn ($lock) => $lock->whereNull('locked_until')->orWhere('locked_until', '<=', now()))
+            ->whereDoesntHave('bookings', fn ($bookings) => $bookings->where('status', '!=', 'cancelled'))
+            ->withoutOverlappingReservation();
+    }
+
+    public function scopeInOperatingOrder(Builder $query, Pitch $pitch): Builder
+    {
+        return $query->orderByRaw('CASE WHEN pitch_slots.start_time < ? THEN 1 ELSE 0 END', [$pitch->opening_time ?? '08:00:00'])
+            ->orderBy('pitch_slots.start_time');
     }
 
     public function scopeBookableOnline(Builder $query, ?Tenant $tenant = null, bool $todayOnly = false): Builder
@@ -116,7 +153,13 @@ class PitchSlot extends Model
         $closing = "COALESCE(slot_pitch.closing_time, '02:00:00')";
         $window = $sqlite ? $this->elapsedSeconds($opening, $closing, true) : "(TIME_TO_SEC($closing) - TIME_TO_SEC($opening))";
 
-        return $this->afterVenueTime($query->availableOnline(), 'start_time', $tenant, $todayOnly)
+        return $this->afterVenueTime($query->availableOnline(), 'start_time', $tenant, $todayOnly, true)
+            ->where('pitch_slots.online_price', '>', 0)
+            ->where('pitch_slots.is_recurring', false)
+            ->whereNull('pitch_slots.recurring_schedule_id')
+            // An expired checkout is not reusable until the previous pending booking
+            // has been cancelled by the lock cleanup transaction.
+            ->whereDoesntHave('bookings', fn ($bookings) => $bookings->where('status', '!=', 'cancelled'))
             ->whereExists(function ($pitch) use ($fromOpen, $length, $duration, $window) {
                 $pitch->selectRaw('1')->from('pitches as slot_pitch')
                     ->whereColumn('slot_pitch.id', 'pitch_slots.pitch_id')
@@ -136,25 +179,47 @@ class PitchSlot extends Model
         return $this->afterVenueTime($query, 'end_time', $tenant);
     }
 
-    private function afterVenueTime(Builder $query, string $column, ?Tenant $tenant = null, bool $todayOnly = false): Builder
+    private function afterVenueTime(Builder $query, string $column, ?Tenant $tenant = null, bool $todayOnly = false, bool $limitWindow = false): Builder
     {
         $sqlite = $this->getConnection()->getDriverName() === 'sqlite';
         $timestamp = $this->slotTimestamp('pitch_slots', $column, $sqlite);
         $oldest = $tenant ? VenueTime::now($tenant)->subDay() : now('UTC')->subDays(2);
-        [$clock, $bindings] = $tenant
-            ? ['?', [VenueTime::now($tenant)->toDateTimeString()]]
+        [$clock, $bindings, $zones] = $tenant
+            ? ['?', [VenueTime::comparisonClock(now('UTC'), VenueTime::timezone($tenant))], [VenueTime::timezone($tenant)]]
             : VenueTime::localClockExpression();
 
         return $query->where('pitch_slots.date', '>=', $oldest->toDateString())
-            ->whereExists(function ($pitch) use ($timestamp, $tenant, $clock, $bindings, $todayOnly) {
+            ->whereExists(function ($pitch) use ($timestamp, $tenant, $clock, $bindings, $zones, $todayOnly, $limitWindow, $sqlite) {
                 $pitch->selectRaw('1')->from('pitches as slot_pitch')
                     ->whereColumn('slot_pitch.id', 'pitch_slots.pitch_id');
                 if (!$tenant) {
                     $pitch->join('tenants as venue_clock', 'venue_clock.id', '=', 'slot_pitch.tenant_id');
                 }
                 $pitch->whereRaw("$timestamp > ($clock)", $bindings);
+                if ($limitWindow) {
+                    // Reject legacy slots generated before we skipped local clock changes,
+                    // including on shared marketplace searches across multiple time zones.
+                    $end = $this->slotTimestamp('pitch_slots', 'end_time', $sqlite);
+                    $from = now('UTC')->subDays(3)->getTimestamp();
+                    $until = now('UTC')->addDays(VenueTime::BOOKABLE_DAYS + 3)->getTimestamp();
+                    foreach ($zones as $zone) {
+                        foreach (VenueTime::clockGaps($zone, $from, $until) as [$left, $right]) {
+                            $pitch->where(function ($valid) use ($tenant, $zone, $timestamp, $end, $left, $right) {
+                                $valid->whereRaw("$end <= ?", [gmdate('Y-m-d H:i:s', $left)])
+                                    ->orWhereRaw("$timestamp >= ?", [gmdate('Y-m-d H:i:s', $right)]);
+                                if (!$tenant) {
+                                    $valid->orWhereRaw('COALESCE(venue_clock.timezone, ?) <> ?', [VenueTime::timezone(), $zone]);
+                                }
+                            });
+                        }
+                    }
+                }
                 if ($todayOnly) {
                     $pitch->whereRaw("DATE(pitch_slots.date) = DATE($clock)", $bindings);
+                } elseif ($limitWindow) {
+                    $days = VenueTime::BOOKABLE_DAYS;
+                    $until = $sqlite ? "date($clock, '+$days days')" : "DATE_ADD(DATE($clock), INTERVAL $days DAY)";
+                    $pitch->whereRaw("pitch_slots.date < $until", $bindings);
                 }
             });
     }
@@ -196,7 +261,7 @@ class PitchSlot extends Model
     {
         $opening = "COALESCE(slot_pitch.opening_time, '08:00:00')";
         $closing = "COALESCE(slot_pitch.closing_time, '02:00:00')";
-        $offset = "(CASE WHEN $closing <= $opening AND $slot.start_time < $opening THEN 1 ELSE 0 END)";
+        $offset = "(CASE WHEN $closing <= $opening AND $slot.start_time < $closing THEN 1 ELSE 0 END)";
         if ($column === 'end_time') {
             $offset .= " + (CASE WHEN $slot.end_time <= $slot.start_time THEN 1 ELSE 0 END)";
         }
@@ -218,7 +283,7 @@ class PitchSlot extends Model
     public function scopeExpiredLocks(Builder $query): Builder
     {
         return $query->whereNotNull('locked_until')
-            ->where('locked_until', '<', now());
+            ->where('locked_until', '<=', now());
     }
 
     /**

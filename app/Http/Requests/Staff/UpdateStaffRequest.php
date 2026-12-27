@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Staff;
 
+use App\Support\PartnerPermissions;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -22,9 +23,9 @@ class UpdateStaffRequest extends FormRequest
             'phone'         => ['sometimes', 'required', 'string', 'max:20', Rule::unique('users', 'phone')->ignore($staffId)],
             'email'         => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($staffId)],
             'password'      => ['nullable', 'string', 'min:6'],
-            'status'        => ['nullable', 'in:active,inactive'],
-            'permissions'   => ['nullable', 'array'],
-            'permissions.*' => ['string', 'exists:permissions,name'],
+            'status'        => ['sometimes', 'required', 'in:active,inactive'],
+            'permissions'   => ['nullable', 'array', 'list'],
+            'permissions.*' => ['string', Rule::in(PartnerPermissions::grantable($this->user())), Rule::exists('permissions', 'name')->where('guard_name', 'web')],
             'avatar'        => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:5120'],
         ];
     }
@@ -40,6 +41,7 @@ class UpdateStaffRequest extends FormRequest
             'email.unique'           => 'البريد الإلكتروني مستخدم بالفعل.',
             'password.min'           => 'كلمة المرور يجب ألا تقل عن 6 أحرف.',
             'status.in'              => 'الحالة يجب أن تكون إما active أو inactive.',
+            'permissions.*.in'       => 'لا يمكنك منح هذه الصلاحية.',
             'permissions.*.exists'   => 'إحدى الصلاحيات المحددة غير صالحة.',
             'avatar.image'           => 'الملف المرفوع يجب أن يكون صورة صالحة.',
             'avatar.max'             => 'حجم الصورة لا يجب أن يتجاوز 5 ميجابايت.',

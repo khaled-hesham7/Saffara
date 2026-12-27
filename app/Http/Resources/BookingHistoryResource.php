@@ -34,6 +34,14 @@ class BookingHistoryResource extends JsonResource
             'deposit_amount' => (float) $this->deposit_amount,
             'paid_amount' => (float) $this->paid_amount,
             'remaining_amount' => (float) $this->remaining_amount,
+            'locked_until' => $this->when($this->status === 'pending_payment',
+                fn () => $slot?->locked_until?->toIso8601String()),
+            'payments' => $this->whenLoaded('payments', fn () => $this->payments->map(fn ($payment) => [
+                'payment_code' => $payment->payment_code, 'payment_type' => $payment->payment_type,
+                'payment_method' => $payment->payment_method, 'amount' => $payment->amount,
+                'currency' => $payment->currency, 'status' => $payment->status,
+                'paid_at' => $payment->paid_at?->toIso8601String(),
+            ])),
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

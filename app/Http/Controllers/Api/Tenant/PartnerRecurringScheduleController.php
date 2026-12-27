@@ -12,6 +12,7 @@ use App\Models\Pitch;
 use App\Models\PitchSlot;
 use App\Models\RecurringSchedule;
 use App\Services\RecurringScheduleService;
+use App\Support\VenueTime;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -94,7 +95,9 @@ class PartnerRecurringScheduleController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'تم إنشاء وتثبيت الحجز الدوري الأسبوعي بنجاح، وتسكينه على جدول الساعات القادمة.',
+                'message' => $schedule->slots()->exists()
+                    ? 'تم تثبيت الحجز الأسبوعي على الفترات المتاحة في جدول الملعب.'
+                    : 'تم تسجيل التثبيت الأسبوعي وسيُطبّق عند دخول موعده في نطاق الستين يومًا.',
                 'data'    => new RecurringScheduleResource($schedule->load('pitch')),
             ], 201);
         } catch (Exception $e) {
@@ -115,7 +118,12 @@ class PartnerRecurringScheduleController extends Controller
 
         $recurringSchedule->loadMissing('pitch.tenant');
         $recurringSchedule->load(['slots' => function ($q) use ($recurringSchedule) {
-            $q->upcoming($recurringSchedule->pitch?->tenant)->orderBy('date')->limit(12);
+            $tenant = $recurringSchedule->pitch?->tenant;
+            $q->upcoming($tenant)->where('date', '<=', VenueTime::lastBookableDate($tenant)->toDateString())
+                ->with(['booking' => fn ($bookings) => $bookings
+                    ->where('bookings.tenant_id', $recurringSchedule->tenant_id)
+                    ->where('bookings.recurring_schedule_id', $recurringSchedule->id)])
+                ->orderBy('date')->limit(12);
         }]);
 
         return response()->json([
@@ -132,8 +140,19 @@ class PartnerRecurringScheduleController extends Controller
     {
         $this->authorizeTenantSchedule($request, $recurringSchedule);
 
+        // The edit form can also change status. It must not bypass the pause/cancel routes.
+        $changes = $request->validated();
+        $status = $changes['status'] ?? null;
+        if ($status === $recurringSchedule->status) {
+            // Don't replay a stale status if another request changes it before we acquire the lock.
+            unset($changes['status']);
+        } elseif ($status !== null && !$request->user()->hasRole('tenant_owner')) {
+            $permission = $status === 'cancelled' ? 'recurring.cancel' : 'recurring.pause';
+            abort_unless($request->user()->can($permission), 403);
+        }
+
         try {
-            $updated = $this->scheduleService->updateRecurringSchedule($recurringSchedule, $request->validated());
+            $updated = $this->scheduleService->updateRecurringSchedule($recurringSchedule, $changes);
 
             return response()->json([
                 'success' => true,
@@ -163,8 +182,8 @@ class PartnerRecurringScheduleController extends Controller
         }
 
         $message = $newStatus === 'paused'
-            ? 'تم إيقاف الحجز الثابت مؤقتاً وتحرير الفترات المستقبلية لتصبح متاحة للحجز.'
-            : 'تم استئناف الحجز الثابت وتسكينه على الفترات القادمة مجدداً.';
+            ? 'تم إيقاف التثبيت مؤقتًا واستعادة أسعار الفترات القادمة وقيود الحجز عليها.'
+            : 'تم استئناف التثبيت الأسبوعي وفق المواعيد المتاحة.';
 
         return response()->json([
             'success' => true,
@@ -183,10 +202,9 @@ class PartnerRecurringScheduleController extends Controller
 
         $this->scheduleService->cancelRecurringSchedule($recurringSchedule);
 
-
         return response()->json([
             'success' => true,
-            'message' => 'تم إلغاء الحجز الثابت بنجاح وإتاحة جميع الفترات المستقبلية للحجز.',
+            'message' => 'تم إلغاء التثبيت واستعادة أسعار الفترات القادمة وقيود الحجز عليها.',
         ]);
     }
 

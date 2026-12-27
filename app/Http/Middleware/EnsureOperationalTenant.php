@@ -13,6 +13,9 @@ class EnsureOperationalTenant
         $user = $request->user();
         $tenant = $user?->tenant;
 
+        abort_if($user?->currentAccessToken()?->name === 'subscription_checkout', 403);
+        abort_if($tenant?->owner_id && $user->hasRole('tenant_owner') && $tenant->owner_id !== $user->id, 403);
+
         if ($user?->status !== 'active' || !$tenant?->isOperational()) {
             return response()->json([
                 'success' => false,

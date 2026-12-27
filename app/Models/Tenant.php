@@ -40,10 +40,13 @@ class Tenant extends Model implements HasMedia
         'rejection_reason',
         'subscription_price',
         'subscription_billing_period',
+        'subscription_period_days',
         'subscription_starts_at',
         'subscription_expires_at',
         'commission_type',
         'commission_rate',
+        'online_payment_mode',
+        'online_payment_value',
         'cancellation_deadline_hours',
         'currency',
         'country_code',
@@ -52,7 +55,9 @@ class Tenant extends Model implements HasMedia
 
     protected $casts = [
         'subscription_price'          => 'decimal:3',
+        'subscription_period_days'    => 'integer',
         'commission_rate'             => 'decimal:3',
+        'online_payment_value'        => 'decimal:3',
         'subscription_starts_at'      => 'datetime',
         'subscription_expires_at'     => 'datetime',
         'latitude'                    => 'float',
@@ -131,6 +136,11 @@ class Tenant extends Model implements HasMedia
     public function subscriptionPayments(): HasMany
     {
         return $this->hasMany(SubscriptionPayment::class);
+    }
+
+    public function payouts(): HasMany
+    {
+        return $this->hasMany(Payout::class);
     }
 
     // =====================

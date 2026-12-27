@@ -12,6 +12,16 @@ class RecurringSchedule extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public function setStartDateAttribute($value): void
+    {
+        $this->attributes['start_date'] = $this->asDateTime($value)->toDateString();
+    }
+
+    public function setEndDateAttribute($value): void
+    {
+        $this->attributes['end_date'] = $value === null ? null : $this->asDateTime($value)->toDateString();
+    }
+
     protected $fillable = [
         'tenant_id',
         'pitch_id',

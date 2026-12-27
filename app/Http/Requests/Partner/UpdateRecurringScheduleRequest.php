@@ -14,6 +14,8 @@ class UpdateRecurringScheduleRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'booking_type'   => ['sometimes', 'in:manual'],
+            'user_id'        => ['prohibited'],
             'customer_name'  => ['sometimes', 'required', 'string', 'max:100'],
             'customer_phone' => ['sometimes', 'required', 'string', 'max:20'],
             'end_date'       => ['nullable', 'date_format:Y-m-d'],

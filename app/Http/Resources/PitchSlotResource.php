@@ -13,6 +13,9 @@ class PitchSlotResource extends JsonResource
     {
         $tenant = $this->pitch?->tenant;
         $currency = $tenant?->currency ?? 'EGP';
+        $viewer = $request->user();
+        $owner = $viewer?->hasRole('tenant_owner');
+        $hasBooking = $this->relationLoaded('booking') && $this->booking && $this->status === 'booked';
 
         return [
             'id'           => $this->id,
@@ -21,6 +24,7 @@ class PitchSlotResource extends JsonResource
             'start_time'   => substr($this->start_time, 0, 5), // عرض HH:mm مثلاً 18:00
             'end_time'     => substr($this->end_time, 0, 5),   // عرض HH:mm مثلاً 19:00
             'time_label'   => substr($this->start_time, 0, 5) . ' - ' . substr($this->end_time, 0, 5),
+            'duration_minutes' => VenueTime::minutesBetween($this->start_time, $this->end_time),
             'currency'     => $currency,
             'timezone'     => VenueTime::timezone($tenant),
             'manual_price' => VenueMarkets::format($this->manual_price, $currency),
@@ -28,7 +32,7 @@ class PitchSlotResource extends JsonResource
             'status'       => $this->status, // available, booked, locked, blocked
             'is_locked'    => (bool) $this->isLocked(),
             'is_recurring' => (bool) $this->is_recurring,
-            'recurring'    => $this->when($this->is_recurring, function () {
+            'recurring'    => $this->when($this->is_recurring && ($owner || $viewer?->can('recurring.view')), function () {
                 return [
                     'schedule_id'   => $this->recurring_schedule_id,
                     'customer_name' => $this->recurring_customer_name ?? $this->recurringSchedule?->customer_name,
@@ -36,7 +40,7 @@ class PitchSlotResource extends JsonResource
                     'agreed_price'  => $this->recurringSchedule?->agreed_price ? (float) $this->recurringSchedule->agreed_price : null,
                 ];
             }),
-            'booking'      => $this->when($this->relationLoaded('booking') && $this->booking && $this->status === 'booked', function () use ($currency) {
+            'booking'      => $this->when($hasBooking && ($owner || $viewer?->can('bookings.view')), function () use ($currency) {
                 $bookingCurrency = $this->booking->currency ?? $currency;
 
                 return [

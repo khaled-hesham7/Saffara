@@ -30,7 +30,7 @@ class LoginResource extends JsonResource
             'permissions'  => $user->getAllPermissions()->pluck('name'),
             'token'        => $this->resource['token'],
             'redirect_url' => $redirectUrl,
-            'tenant'       => $tenant ? new TenantResource($tenant) : null,
+            'tenant'       => $tenant ? (new TenantResource($tenant))->forViewer($user) : null,
         ];
     }
 }

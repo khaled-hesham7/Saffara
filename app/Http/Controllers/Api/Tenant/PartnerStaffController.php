@@ -7,26 +7,22 @@ use App\Http\Requests\Staff\StoreStaffRequest;
 use App\Http\Requests\Staff\UpdateStaffRequest;
 use App\Http\Resources\Staff\StaffResource;
 use App\Models\User;
+use App\Support\PartnerPermissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
 
 class PartnerStaffController extends Controller
 {
-    /**
-     * قائمة الموظفين التابعين لمنشأة المالك الحالي
-     * GET /api/v1/partner/staff
-     */
     public function index(Request $request): JsonResponse
     {
-        $tenantId = $request->user()->tenant_id;
-
-        $staff = User::where('tenant_id', $tenantId)
-            ->role('tenant_staff')
-            ->with(['roles', 'permissions', 'media'])
+        $tenant = $request->user()->tenant;
+        $staff = $tenant->users()->role('tenant_staff', 'web')
+            ->has('roles', '=', 1)
+            ->when($tenant->owner_id, fn ($query, $ownerId) => $query->whereKeyNot($ownerId))
+            ->with($this->staffRelations())
             ->latest()
             ->get();
 
@@ -36,78 +32,33 @@ class PartnerStaffController extends Controller
         ]);
     }
 
-    /**
-     * جلب قائمة الصلاحيات المتاحة في السيستم للموظفين (لعرضها كـ Checkboxes في الفرونت)
-     * GET /api/v1/partner/staff/permissions-list
-     */
-    public function permissionsList(): JsonResponse
+    public function permissionsList(Request $request): JsonResponse
     {
-        $permissionLabels = [
-            'slots.view'               => ['label' => 'عرض جدول الساعات والمواعيد', 'category' => 'جدول المواعيد'],
-            'slots.toggle_status'      => ['label' => 'قفل أو فتح ساعة معينة', 'category' => 'جدول المواعيد'],
-            'slots.toggle_day'         => ['label' => 'قفل أو فتح يوم كامل للملعب', 'category' => 'جدول المواعيد'],
-            'slots.update_price'       => ['label' => 'تعديل أسعار الساعات وتثبيتها', 'category' => 'جدول المواعيد'],
+        $catalog = PartnerPermissions::catalog();
+        $available = Permission::where('guard_name', 'web')
+            ->whereIn('name', PartnerPermissions::grantable($request->user()))
+            ->pluck('name')
+            ->map(fn (string $name) => ['name' => $name] + $catalog[$name]);
 
-            'bookings.view'            => ['label' => 'عرض سجل الحجوزات', 'category' => 'الحجوزات'],
-            'bookings.manual_create'   => ['label' => 'تسجيل حجز كاش/يدوي من أرض الملعب', 'category' => 'الحجوزات'],
-            'bookings.cancel'          => ['label' => 'إلغاء حجز قائم وإعادة فتح الساعة', 'category' => 'الحجوزات'],
-
-            'recurring.view'           => ['label' => 'عرض الحجوزات الأسبوعية الثابتة', 'category' => 'الحجوزات الثابتة'],
-            'recurring.create'         => ['label' => 'تثبيت حجز أسبوعي جديد', 'category' => 'الحجوزات الثابتة'],
-            'recurring.update'         => ['label' => 'تعديل بيانات الحجز الثابت', 'category' => 'الحجوزات الثابتة'],
-            'recurring.pause'          => ['label' => 'إيقاف مؤقت أو استئناف الحجز الثابت', 'category' => 'الحجوزات الثابتة'],
-            'recurring.release_single' => ['label' => 'اعتذار عن أسبوع واحد لحجز ثابت', 'category' => 'الحجوزات الثابتة'],
-            'recurring.cancel'         => ['label' => 'إلغاء الحجز الثابت نهائياً', 'category' => 'الحجوزات الثابتة'],
-
-            'pitches.view'             => ['label' => 'عرض الملاعب', 'category' => 'الملاعب'],
-            'pitches.manage'           => ['label' => 'إضافة وتعديل وحذف الملاعب', 'category' => 'الملاعب'],
-
-            'reports.financial_view'   => ['label' => 'الاطلاع على التقارير المالية والإيرادات', 'category' => 'التقارير المالية'],
-        ];
-
-        $availablePermissions = Permission::whereIn('name', array_keys($permissionLabels))
-            ->get()
-            ->map(function ($perm) use ($permissionLabels) {
-                return [
-                    'name'        => $perm->name,
-                    'label'       => $permissionLabels[$perm->name]['label'] ?? $perm->name,
-                    'category'    => $permissionLabels[$perm->name]['category'] ?? 'عام',
-                ];
-            });
-
-        return response()->json([
-            'success' => true,
-            'data'    => $availablePermissions,
-        ]);
+        return response()->json(['success' => true, 'data' => $available]);
     }
 
-    /**
-     * إنشاء حساب موظف جديد وربطه بالمنشأة وتحديد صلاحياته
-     * POST /api/v1/partner/staff
-     */
     public function store(StoreStaffRequest $request): JsonResponse
     {
-        $tenantId = $request->user()->tenant_id;
-
-        return DB::transaction(function () use ($request, $tenantId) {
+        return DB::transaction(function () use ($request) {
+            $permissions = $request->validated('permissions') ?? [];
+            $actor = $this->lockManager($request, $permissions);
             $user = User::create([
-                'tenant_id' => $tenantId,
-                'name'      => $request->name,
-                'phone'     => $request->phone,
-                'email'     => $request->email,
-                'password'  => Hash::make($request->password),
+                'tenant_id' => $actor->tenant_id,
+                'name'      => $request->validated('name'),
+                'phone'     => $request->validated('phone'),
+                'email'     => $request->validated('email'),
+                'password'  => Hash::make($request->validated('password')),
                 'status'    => 'active',
             ]);
-
-            // إعطاء دور موظف المنشأة
-            $staffRole = Role::firstOrCreate(['name' => 'tenant_staff', 'guard_name' => 'web']);
-            $user->assignRole($staffRole);
-
-            // إسناد الصلاحيات المحددة فقط من قبل المالك (Zero Trust: لا صلاحيات إلا ما يحدده المالك صراحة)
-            $permissions = $request->input('permissions', []);
+            $user->assignRole('tenant_staff');
             $user->syncPermissions($permissions);
 
-            // رفع الصورة الشخصية إن وُجدت
             if ($request->hasFile('avatar')) {
                 $user->addMedia($request->file('avatar'))->toMediaCollection('avatar');
             }
@@ -115,50 +66,40 @@ class PartnerStaffController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'تم إنشاء حساب الموظف وتعيين صلاحياته بنجاح.',
-                'data'    => new StaffResource($user->fresh(['roles', 'permissions', 'media'])),
+                'data'    => new StaffResource($user->fresh($this->staffRelations())),
             ], 201);
-        });
+        }, 3);
     }
 
-    /**
-     * عرض تفاصيل موظف محدد
-     * GET /api/v1/partner/staff/{staff}
-     */
     public function show(Request $request, User $staff): JsonResponse
     {
-        $this->authorizeStaffAccess($request, $staff);
-
-        $staff->load(['roles', 'permissions', 'media']);
+        $this->authorizeStaffAccess($request->user(), $staff);
 
         return response()->json([
             'success' => true,
-            'data'    => new StaffResource($staff),
+            'data'    => new StaffResource($staff->load($this->staffRelations())),
         ]);
     }
 
-    /**
-     * تعديل بيانات وصلاحيات الموظف
-     * PUT/PATCH /api/v1/partner/staff/{staff}
-     */
     public function update(UpdateStaffRequest $request, User $staff): JsonResponse
     {
-        $this->authorizeStaffAccess($request, $staff);
-
         return DB::transaction(function () use ($request, $staff) {
-            $data = $request->only(['name', 'phone', 'email', 'status']);
+            $permissions = $request->validated('permissions');
+            $staff = $this->lockStaff($request, $staff, $permissions ?? []);
+            $data = $request->safe()->only(['name', 'phone', 'email', 'status']);
 
             if ($request->filled('password')) {
-                $data['password'] = Hash::make($request->password);
+                $data['password'] = Hash::make($request->validated('password'));
             }
 
             $staff->update($data);
-
-            // تحديث الصلاحيات إن أُرسلت
-            if ($request->has('permissions') && is_array($request->permissions)) {
-                $staff->syncPermissions($request->permissions);
+            if (isset($data['password']) || $staff->status === 'inactive') {
+                $staff->tokens()->delete();
+            }
+            if ($permissions !== null) {
+                $staff->syncPermissions($permissions);
             }
 
-            // رفع أو استبدال الصورة الشخصية إن وُجدت
             if ($request->hasFile('avatar')) {
                 $staff->clearMediaCollection('avatar');
                 $staff->addMedia($request->file('avatar'))->toMediaCollection('avatar');
@@ -167,64 +108,96 @@ class PartnerStaffController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'تم تحديث بيانات وصلاحيات الموظف بنجاح.',
-                'data'    => new StaffResource($staff->fresh(['roles', 'permissions', 'media'])),
+                'data'    => new StaffResource($staff->fresh($this->staffRelations())),
             ]);
-        });
+        }, 3);
     }
 
-    /**
-     * تجميد أو إعادة تفعيل حساب الموظف بضغطة زر
-     * PATCH /api/v1/partner/staff/{staff}/toggle-status
-     */
     public function toggleStatus(Request $request, User $staff): JsonResponse
     {
-        $this->authorizeStaffAccess($request, $staff);
+        return DB::transaction(function () use ($request, $staff) {
+            $staff = $this->lockStaff($request, $staff);
+            $newStatus = $staff->status === 'active' ? 'inactive' : 'active';
+            $staff->update(['status' => $newStatus]);
+            if ($newStatus === 'inactive') {
+                $staff->tokens()->delete();
+            }
 
-        $newStatus = $staff->status === 'active' ? 'inactive' : 'active';
-        $staff->update(['status' => $newStatus]);
+            $statusMsg = $newStatus === 'active' ? 'تفعيل' : 'تجميد وتعطيل';
 
-        // إذا تم تجميده، نحذف توكنز جلساته فوراً لمنعه من الاستمرار
-        if ($newStatus === 'inactive') {
-            $staff->tokens()->delete();
-        }
-
-        $statusMsg = $newStatus === 'active' ? 'تفعيل' : 'تجميد وتعطيل';
-
-        return response()->json([
-            'success' => true,
-            'message' => "تم {$statusMsg} حساب الموظف بنجاح.",
-            'data'    => new StaffResource($staff->fresh(['roles', 'permissions', 'media'])),
-        ]);
+            return response()->json([
+                'success' => true,
+                'message' => "تم {$statusMsg} حساب الموظف بنجاح.",
+                'data'    => new StaffResource($staff->fresh($this->staffRelations())),
+            ]);
+        }, 3);
     }
 
-    /**
-     * حذف حساب الموظف
-     * DELETE /api/v1/partner/staff/{staff}
-     */
     public function destroy(Request $request, User $staff): JsonResponse
     {
-        $this->authorizeStaffAccess($request, $staff);
+        return DB::transaction(function () use ($request, $staff) {
+            $staff = $this->lockStaff($request, $staff);
+            $staff->tokens()->delete();
+            $staff->delete();
 
-        // حذف توكنز جلسات الموظف وحذف الحساب
-        $staff->tokens()->delete();
-        $staff->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم حذف حساب الموظف بنجاح.',
-        ]);
+            return response()->json([
+                'success' => true,
+                'message' => 'تم حذف حساب الموظف بنجاح.',
+            ]);
+        }, 3);
     }
 
-    /**
-     * التحقق الأمني: التأكد من أن الموظف يتبع نفس منشأة المالك الحالي وأنه موظف وليس المالك نفسه
-     */
-    protected function authorizeStaffAccess(Request $request, User $staff): void
+    // Only filter for display: authorization must see even non-partner privileges on a target.
+    private function staffRelations(): array
     {
-        $ownerTenantId = $request->user()->tenant_id;
+        $names = array_keys(PartnerPermissions::catalog());
+        $visible = fn ($query) => $query->where('guard_name', 'web')->whereIn('name', $names);
 
-        if (!$ownerTenantId || (int) $staff->tenant_id !== (int) $ownerTenantId || !$staff->hasRole('tenant_staff')) {
-            abort(403, 'غير مصرح لك بالوصول لبيانات هذا الموظف.');
+        return ['roles.permissions' => $visible, 'permissions' => $visible, 'media'];
+    }
+
+    private function authorizeStaffAccess(User $actor, User $staff): void
+    {
+        abort_unless($actor->tenant_id && (int) $staff->tenant_id === (int) $actor->tenant_id
+            && (int) $staff->id !== (int) $actor->tenant->owner_id
+            && $staff->hasExactRoles('tenant_staff', 'web'), 403, 'غير مصرح لك بالوصول لبيانات هذا الموظف.');
+    }
+
+    // Re-read the actor under lock: the owner may have revoked access since request validation.
+    private function lockManager(Request $request, array $permissions): User
+    {
+        $actor = User::where('tenant_id', $request->user()->tenant_id)
+            ->lockForUpdate()->findOrFail($request->user()->id);
+        $tenant = $actor->tenant;
+        abort_unless($actor->status === 'active' && $tenant?->isOperational(), 403);
+
+        $owner = $actor->hasExactRoles('tenant_owner', 'web')
+            && (!$tenant->owner_id || (int) $tenant->owner_id === (int) $actor->id);
+        abort_unless($owner || ($actor->hasExactRoles('tenant_staff', 'web') && $actor->hasPermissionTo('staff.manage', 'web')), 403);
+        abort_if(array_diff($permissions, PartnerPermissions::grantable($actor)), 403);
+
+        return $actor;
+    }
+
+    private function lockStaff(Request $request, User $staff, array $permissions = []): User
+    {
+        $user = $request->user();
+        abort_if($user->is($staff) || (int) $user->tenant_id !== (int) $staff->tenant_id, 403);
+        // Lock both accounts before the first permissions read, including on repeatable-read databases.
+        $staff = User::where('tenant_id', $user->tenant_id)->lockForUpdate()->findOrFail($staff->id);
+        $actor = $this->lockManager($request, $permissions);
+        $this->authorizeStaffAccess($actor, $staff);
+        abort_if($staff->status === 'banned', 403);
+
+        // Editing credentials or status is as sensitive as granting the account's permissions.
+        if (!$actor->hasRole('tenant_owner')) {
+            $grantable = PartnerPermissions::grantable($actor);
+            abort_if($staff->getAllPermissions()->contains(
+                fn ($permission) => $permission->guard_name !== 'web' || !in_array($permission->name, $grantable, true)
+            ), 403);
         }
+
+        return $staff;
     }
 }
 

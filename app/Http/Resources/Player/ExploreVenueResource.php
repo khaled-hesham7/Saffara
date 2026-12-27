@@ -47,6 +47,7 @@ class ExploreVenueResource extends JsonResource
                 'id'                 => $pitch->id,
                 'name'               => $pitch->name,
                 'sport_type'         => $pitch->sport_type,
+                'slot_duration_minutes' => $pitch->slot_duration_minutes ?? 60,
                 'court_size'         => $pitch->court_size,
                 'surface_type'       => $pitch->surface_type,
                 'is_indoor'          => (bool) $pitch->is_indoor,

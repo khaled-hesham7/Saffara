@@ -30,7 +30,7 @@ class StorePitchRequest extends FormRequest
             'night_start_at'        => ['required', 'date_format:H:i'],
             'opening_time'          => ['nullable', 'date_format:H:i'],
             'closing_time'          => ['nullable', 'date_format:H:i'],
-            'slot_duration_minutes' => ['nullable', 'integer', 'in:30,45,60,90,120'],
+            'slot_duration_minutes' => ['sometimes', 'bail', 'required', 'numeric', 'integer', 'between:1,1440'],
             'amenities'             => ['nullable', 'array'],
             'amenities.*'          => ['string', 'max:100'],
             'status'               => ['nullable', 'in:active,maintenance,inactive'],

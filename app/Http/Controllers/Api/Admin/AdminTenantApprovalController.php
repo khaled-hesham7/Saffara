@@ -8,8 +8,8 @@ use App\Http\Requests\Admin\ApproveTenantRequest;
 use App\Http\Requests\Admin\RejectTenantRequest;
 use App\Http\Resources\TenantResource;
 use App\Models\Tenant;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class AdminTenantApprovalController extends Controller
@@ -64,8 +64,9 @@ class AdminTenantApprovalController extends Controller
      */
     public function approve(ApproveTenantRequest $request, Tenant $tenant): JsonResponse
     {
-
         return DB::transaction(function () use ($request, $tenant) {
+            $tenant = $this->lockApplication($tenant, $request->user());
+            abort_if($tenant->isOperational(), 409, 'An active subscription cannot be reset by reviewing the application again.');
             $hasSubscriptionFee = (float) $request->subscription_price > 0;
             $newStatus = $hasSubscriptionFee ? 'awaiting_payment' : 'active';
 
@@ -74,17 +75,21 @@ class AdminTenantApprovalController extends Controller
             $tenant->update([
                 'subscription_price'          => $request->subscription_price,
                 'subscription_billing_period' => $request->subscription_billing_period ?? 'monthly',
+                'subscription_period_days'    => $request->validated('subscription_period_days'),
                 'subscription_starts_at'      => null,
                 'subscription_expires_at'     => null,
                 'commission_type'             => $commissionType,
-                'commission_rate'             => $request->commission_rate ?? 0,
+                'commission_rate'             => $request->validated('commission_rate', 0),
                 'status'                      => $newStatus,
                 'rejection_reason'            => null,
             ]);
 
             // تفعيل حساب المالك مباشرة فقط إذا كانت الخطة مجانية (عمولة فقط)، وإلا ينتظر سداد الاشتراك
-            if ($tenant->owner) {
-                $tenant->owner->update([
+            $owner = $tenant->owner()->lockForUpdate()->first();
+            if ($owner) {
+                abort_if($owner->status === 'banned', 409, 'The venue owner is banned.');
+                $owner->tokens()->delete();
+                $owner->update([
                     'status' => $hasSubscriptionFee ? 'inactive' : 'active',
                 ]);
             }
@@ -96,9 +101,9 @@ class AdminTenantApprovalController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => $message,
-                'data'    => new TenantResource($tenant->load('owner')),
+                'data'    => new TenantResource($tenant->setRelation('owner', $owner)),
             ]);
-        });
+        }, 3);
     }
 
     /**
@@ -106,16 +111,32 @@ class AdminTenantApprovalController extends Controller
      */
     public function reject(RejectTenantRequest $request, Tenant $tenant): JsonResponse
     {
+        return DB::transaction(function () use ($request, $tenant) {
+            $tenant = $this->lockApplication($tenant, $request->user());
+            abort_unless($tenant->status === 'pending', 409, 'Only a pending venue application can be rejected.');
 
-        $tenant->update([
-            'status'           => 'rejected',
-            'rejection_reason' => $request->rejection_reason,
-        ]);
+            $tenant->update([
+                'status'           => 'rejected',
+                'rejection_reason' => $request->validated('rejection_reason'),
+            ]);
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Venue application rejected successfully with specified reason.',
-            'data'    => new TenantResource($tenant),
-        ]);
+            return response()->json([
+                'success' => true,
+                'message' => 'Venue application rejected successfully with specified reason.',
+                'data'    => new TenantResource($tenant),
+            ]);
+        }, 3);
+    }
+
+    /** Share the tenant lock with subscription submissions and payment reviews. */
+    private function lockApplication(Tenant $application, User $actor): Tenant
+    {
+        $tenant = Tenant::lockForUpdate()->findOrFail($application->id);
+        $admin = User::lockForUpdate()->find($actor->id);
+        abort_unless($admin?->status === 'active' && $admin->hasRole('super_admin'), 403);
+        abort_if($tenant->status !== $application->status, 409, 'The venue status changed. Reload the application.');
+        abort_if($tenant->subscriptionPayments()->where('status', 'pending')->exists(), 409, 'Review the pending subscription payment first.');
+
+        return $tenant;
     }
 }

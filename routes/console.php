@@ -9,11 +9,11 @@ use App\Support\VenueTime;
 |--------------------------------------------------------------------------
 */
 
-// 1. توليد الساعات المجمّعة لجميع الملاعب النشطة يومياً في منتصف الليل لـ 60 يوماً مقدماً
-Schedule::command('slots:generate --days=60')->dailyAt('00:00')->timezone(VenueTime::timezone());
+// كل منشأة تضيف يومًا عند تغيّر تاريخها المحلي، حتى لو تخطى التوقيت الصيفي منتصف الليل.
+Schedule::command('slots:generate --rollover')->everyFiveMinutes()->timezone('UTC')->withoutOverlapping(15);
 
 // 2. فك القفل المؤقت عن الفترات المنتهية المهلة أوتوماتيكياً كل دقيقة
 Schedule::command('slots:release-locks')->everyMinute();
 
-// 3. تطبيق وتسكين الحجوزات الأسبوعية الثابتة أسبوعياً لـ 8 أسابيع مقدماً
-Schedule::command('schedules:apply --weeks=8')->weekly()->timezone(VenueTime::timezone());
+// مراجعة التثبيت الأسبوعي على الفترات الموجودة فقط داخل الستين يومًا.
+Schedule::command('schedules:apply')->weekly()->timezone(VenueTime::timezone());

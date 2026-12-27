@@ -12,6 +12,8 @@ class Payment extends Model
     use HasFactory, SoftDeletes;
 
     protected $fillable = [
+        'shift_id',
+        'collection_key',
         'tenant_id',
         'booking_id',
         'created_by_user_id',
