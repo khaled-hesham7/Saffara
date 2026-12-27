@@ -127,9 +127,10 @@ test("actual next.config.ts defines canonical /ar redirects, afterFiles rewrites
   };
   const prodWebpack = prodConfig.webpack({ plugins: [], module: { rules: [] } }, fakeContext);
   const devWebpack = devConfig.webpack({ plugins: [], module: { rules: [] } }, fakeContext);
-  assert.equal(prodWebpack.plugins.length, 2);
+  assert.equal(prodWebpack.plugins.length, 3);
   assert.match(prodWebpack.plugins[0].resource, /ReviewShowcaseEntry\.disabled\.tsx$/);
   assert.match(prodWebpack.plugins[1].resource, /DiscoveryFixtureProvider\.disabled\.ts$/);
+  assert.match(prodWebpack.plugins[2].resource, /ApplicationFixtureProvider\.disabled\.ts$/);
   assert.equal(devWebpack.plugins.length, 0);
 
   const redirects = await prodConfig.redirects();

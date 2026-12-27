@@ -76,17 +76,20 @@ export default async function ForVenuesPage({
               {copy.s05HeroSubtitle}
             </p>
 
-            {/* Clear honest status without linking to unfinished application route */}
+            {/* Connected primary owner application action (S06) */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
-                href={localizePath(lang, "/explore")}
+                href={localizePath(lang, "/for-venues/apply")}
                 className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-5 text-sm font-bold text-[var(--sf-campaign-on-accent)] transition-opacity hover:opacity-90"
+              >
+                {lang === "ar" ? "قدّم طلب تسجيل ملعبك" : "Apply to list your venue"}
+              </Link>
+              <Link
+                href={localizePath(lang, "/explore")}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[#25483F] bg-[var(--sf-pitch-950)] px-5 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-[#092C29]"
               >
                 {copy.s05HeroSecondaryCta}
               </Link>
-              <span className="text-xs font-medium text-[#BED2C9]">
-                {copy.s05HeroPrimaryNote}
-              </span>
             </div>
           </div>
 
@@ -116,12 +119,12 @@ export default async function ForVenuesPage({
         </div>
       </section>
 
-      {/* Honest Application Status Notice (no unfinished application link) */}
+      {/* Clear honest trial & review status */}
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 pt-6 sm:px-6 lg:px-8">
         <InlineAlert
           tone="info"
-          title={copy.s05AvailabilityNoticeTitle}
-          description={copy.s05AvailabilityNoticeBody}
+          title={copy.s05TrialBadge}
+          description={copy.s05TrialBody}
         />
       </div>
 

@@ -1,0 +1,215 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { processVenueApplication } from "@/features/applications/server/application-service";
+import {
+  MULTIPART_TRANSPORT_MAX_BYTES,
+  type ApplicationSimulationMode,
+  type PreferredPlan,
+  type VenueApplicationFields,
+} from "@/features/applications/types";
+import { isAllowedPreferredPlan } from "@/features/applications/validators";
+
+export const dynamic = "force-dynamic";
+
+const ALLOWED_SIM_MODES = new Set<ApplicationSimulationMode>([
+  "pending",
+  "duplicate_email",
+  "duplicate_phone",
+  "ambiguous_timeout",
+]);
+
+function isSameOrigin(request: NextRequest): boolean {
+  const originHeader = request.headers.get("origin");
+  if (!originHeader) {
+    // Allow direct non-browser server tests only when no Origin header is sent;
+    // reject any mismatched cross-origin browser request immediately.
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+      return false;
+    }
+    return true;
+  }
+  try {
+    const reqOrigin = new URL(originHeader).origin;
+    const hostHeader = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    const protoHeader =
+      request.headers.get("x-forwarded-proto") ??
+      request.nextUrl.protocol.replace(":", "");
+    if (hostHeader) {
+      return reqOrigin === `${protoHeader}://${hostHeader}` || reqOrigin === request.nextUrl.origin;
+    }
+    return reqOrigin === request.nextUrl.origin;
+  } catch {
+    return false;
+  }
+}
+
+function getStringField(fd: FormData, key: string): string {
+  const raw = fd.get(key);
+  return typeof raw === "string" ? raw : "";
+}
+
+function statusForError(code: string, httpStatus: number | null): number {
+  if (httpStatus && httpStatus >= 400 && httpStatus < 600) {
+    return httpStatus;
+  }
+  switch (code) {
+    case "invalid_request":
+      return 400;
+    case "validation_error":
+      return 422;
+    case "payload_too_large":
+      return 413;
+    case "rate_limited":
+      return 429;
+    case "timeout":
+      return 504;
+    case "config_error":
+      return 503;
+    default:
+      return 502;
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const headers = { "Cache-Control": "private, no-store" };
+
+  // 1. CSRF / same-origin protection for pre-session public write
+  if (!isSameOrigin(request)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        source: "unconfigured",
+        error: {
+          code: "forbidden",
+          status: 403,
+          message: "Cross-origin application submissions are not permitted.",
+          fieldErrors: null,
+          retryable: false,
+          retryAfterMs: null,
+          operationId: "A03",
+        },
+      },
+      { status: 403, headers }
+    );
+  }
+
+  // 2. Enforce approved multipart request transport budget BEFORE parsing body
+  const contentLengthRaw = request.headers.get("content-length");
+  if (contentLengthRaw) {
+    const contentLength = Number(contentLengthRaw);
+    if (Number.isFinite(contentLength) && contentLength > MULTIPART_TRANSPORT_MAX_BYTES) {
+      return NextResponse.json(
+        {
+          ok: false,
+          source: "unconfigured",
+          error: {
+            code: "payload_too_large",
+            status: 413,
+            message: "Application payload exceeds the supported upload budget.",
+            fieldErrors: { logo: ["logo_exceeds_transport_budget"] },
+            retryable: false,
+            retryAfterMs: null,
+            operationId: "A03",
+          },
+        },
+        { status: 413, headers }
+      );
+    }
+  }
+
+  // 3. Parse multipart FormData safely
+  let fd: FormData;
+  try {
+    fd = await request.formData();
+  } catch {
+    return NextResponse.json(
+      {
+        ok: false,
+        source: "unconfigured",
+        error: {
+          code: "invalid_request",
+          status: 400,
+          message: "Expected valid multipart/form-data application payload.",
+          fieldErrors: null,
+          retryable: false,
+          retryAfterMs: null,
+          operationId: "A03",
+        },
+      },
+      { status: 400, headers }
+    );
+  }
+
+  const rawPlan = getStringField(fd, "preferred_plan").trim();
+  const preferredPlan: PreferredPlan | "" =
+    rawPlan && isAllowedPreferredPlan(rawPlan) ? rawPlan : rawPlan ? (rawPlan as PreferredPlan) : "";
+
+  const fields: VenueApplicationFields = {
+    ownerName: getStringField(fd, "owner_name"),
+    ownerPhone: getStringField(fd, "owner_phone"),
+    ownerEmail: getStringField(fd, "owner_email"),
+    ownerPassword: getStringField(fd, "owner_password"),
+    name: getStringField(fd, "name"),
+    companyName: getStringField(fd, "company_name"),
+    city: getStringField(fd, "city"),
+    address: getStringField(fd, "address"),
+    phone: getStringField(fd, "phone"),
+    description: getStringField(fd, "description"),
+    latitude: getStringField(fd, "latitude"),
+    longitude: getStringField(fd, "longitude"),
+    preferredPlan,
+  };
+
+  const rawLogo = fd.get("logo");
+  const logo = rawLogo instanceof File && rawLogo.size > 0 ? rawLogo : null;
+
+  // Reject oversized total payload if Content-Length was absent (chunked upload)
+  if (logo && logo.size > MULTIPART_TRANSPORT_MAX_BYTES) {
+    return NextResponse.json(
+      {
+        ok: false,
+        source: "unconfigured",
+        error: {
+          code: "payload_too_large",
+          status: 413,
+          message: "Logo exceeds the supported upload budget.",
+          fieldErrors: { logo: ["logo_exceeds_transport_budget"] },
+          retryable: false,
+          retryAfterMs: null,
+          operationId: "A03",
+        },
+      },
+      { status: 413, headers }
+    );
+  }
+
+  const simRaw = getStringField(fd, "review_sim_mode").trim() as ApplicationSimulationMode;
+  const simulationMode: ApplicationSimulationMode = ALLOWED_SIM_MODES.has(simRaw)
+    ? simRaw
+    : "pending";
+
+  const outcome = await processVenueApplication(fields, logo, {
+    signal: request.signal,
+    simulationMode,
+  });
+
+  if (!outcome.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        source: outcome.source,
+        error: outcome.error,
+      },
+      { status: statusForError(outcome.error.code, outcome.error.status), headers }
+    );
+  }
+
+  return NextResponse.json(
+    {
+      ok: true,
+      source: outcome.source,
+      data: outcome.data,
+    },
+    { status: 201, headers }
+  );
+}

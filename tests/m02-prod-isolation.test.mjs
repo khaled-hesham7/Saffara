@@ -58,6 +58,10 @@ const FORBIDDEN_MARKERS = [
   "ساحة الجزيرة الرياضية",
   "نادي بالم بادل",
   "مركز الميناء الرياضي",
+  // M07 visual-review application fixtures
+  "m07-review-pending-venue",
+  "simulateReviewApplicationSubmission",
+  "ApplicationFixtureProvider",
 ];
 
 function walkFiles(dir) {

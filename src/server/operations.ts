@@ -1,15 +1,16 @@
 import { createApiError, err, ok, type Result } from "@/lib/results";
 import { assertServerOnly } from "./assert-server";
 
-export type AllowedHttpMethod = "GET";
+export type AllowedHttpMethod = "GET" | "POST";
 
 /**
- * Explicit allowlist of reviewed Laravel operations enabled in M05.
- * Future operations (A01–A41) remain intentionally excluded until their milestone.
+ * Explicit allowlist of reviewed Laravel operations enabled through M07.
+ * All unapproved operations remain intentionally excluded until their milestone.
  */
-export type OperationId = "A42" | "A43" | "A44";
+export type OperationId = "A03" | "A42" | "A43" | "A44";
 
 export type PathParamsMap = {
+  A03: undefined;
   A42: undefined;
   A43: { readonly pitch: number };
   A44: { readonly pitch: number };
@@ -95,6 +96,16 @@ export function validatePositiveIntegerId(
 export const OPERATION_ALLOWLIST: {
   readonly [K in OperationId]: OperationSpec<K>;
 } = {
+  A03: {
+    id: "A03",
+    method: "POST",
+    access: "public",
+    routeTemplate: "/api/v1/auth/tenant/register",
+    retryable: false, // IMPORTANT: NEVER auto-retry venue registration mutations!
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/auth/tenant/register"),
+  },
   A42: {
     id: "A42",
     method: "GET",

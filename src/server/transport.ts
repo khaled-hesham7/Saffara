@@ -57,6 +57,8 @@ export interface ExecuteOperationInput<ID extends OperationId> {
   readonly operationId: ID;
   readonly pathParams: PathParamsMap[ID];
   readonly query?: ValidatedQueryParams;
+  /** Optional multipart body for approved POST operations (e.g. A03). */
+  readonly body?: FormData;
 }
 
 export interface TransportSuccess {
@@ -316,7 +318,8 @@ async function fetchAndReadBodyOnce(
   url: string,
   method: AllowedHttpMethod,
   timeoutMs: number,
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  body?: FormData
 ): Promise<FetchBodyOutcome> {
   if (externalSignal?.aborted) {
     return { kind: "cancelled" };
@@ -340,18 +343,21 @@ async function fetchAndReadBodyOnce(
   externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
 
   try {
-    const response = await raceWithAbort(
-      fetchImpl(url, {
-        method,
-        headers: {
-          Accept: "application/json",
-        },
-        redirect: "manual",
-        cache: "no-store",
-        signal: controller.signal,
-      }),
-      controller.signal
-    );
+    const init: RequestInit = {
+      method,
+      headers: {
+        // Never set Content-Type manually for FormData so fetch assigns multipart boundary
+        Accept: "application/json",
+      },
+      redirect: "manual",
+      cache: "no-store",
+      signal: controller.signal,
+    };
+    if (body !== undefined && method === "POST") {
+      init.body = body;
+    }
+
+    const response = await raceWithAbort(fetchImpl(url, init), controller.signal);
 
     const status = response.status;
     if (status >= 300 && status < 400) {
@@ -527,7 +533,8 @@ export async function executeApiOperation<ID extends OperationId>(
       url,
       spec.method,
       effectiveTimeoutMs,
-      signal
+      signal,
+      input.body
     );
     const durationMs = Date.now() - startMs;
 
