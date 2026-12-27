@@ -20,6 +20,7 @@ import type {
   PlayerPitchDetail,
 } from "../adapters/types";
 import { getDiscoveryCopy } from "../copy";
+import { MixedTitle } from "./MixedTitle";
 import {
   assemblePlayingDateAvailability,
   isSlotSelectable,
@@ -482,9 +483,9 @@ export function PitchDetailClient({
   };
 
   return (
-    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
       {/* Back navigation restoring validated Explore filters & pagination */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <Link
           href={safeBackHref}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-3.5 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
@@ -501,26 +502,59 @@ export function PitchDetailClient({
         </span>
       </div>
 
-      {/* Main layout: Gallery & specs + sticky Call & Availability Summary */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24.5rem] lg:items-start">
-        <div className="min-w-0 space-y-6">
+      {/*
+       * Logical reading & tab order:
+       * 1. Title + 1-tap Jump Links (View times / Contact) + Short Gallery
+       * 2. Date Picker, Times & Contact Panel (DOM #2 = right after gallery on phone!)
+       * 3. Full Specifications, Amenities & Address (DOM #3 = below times on phone, below gallery on desktop)
+       * ONE single accessible instance of the date picker and slots!
+       */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_24.5rem] lg:items-start lg:gap-6">
+        {/* 1. Title, 1-tap mobile jumps & compact gallery */}
+        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
           <div className="space-y-1.5">
-            <h1 className="text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
-              {pitch.name}
+            <h1
+              dir="auto"
+              className="text-xl font-bold leading-snug text-[var(--sf-text)] sm:text-3xl"
+            >
+              <MixedTitle text={pitch.name} />
             </h1>
-            <p className="text-sm text-[var(--sf-text-secondary)]">
-              {pitch.venue.name ?? copy.unavailableValue} ·{" "}
-              {formatCityLabel(pitch.venue.city, locale)}
-              {pitch.venue.address ? ` — ${pitch.venue.address}` : ""}
+            <p className="text-xs text-[var(--sf-text-secondary)] sm:text-sm">
+              <bdi dir="auto">{pitch.venue.name ?? copy.unavailableValue}</bdi> ·{" "}
+              <span>{formatCityLabel(pitch.venue.city, locale)}</span>
+              {pitch.venue.address ? (
+                <>
+                  {" — "}
+                  <bdi dir="auto">{pitch.venue.address}</bdi>
+                </>
+              ) : null}
             </p>
+
+            {/* One-tap jump links for phones so times and general contact are ALWAYS 1 tap from initial load */}
+            <div className="flex flex-wrap gap-2 pt-1 lg:hidden">
+              <a
+                href="#s04-times-heading"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-4 text-sm font-bold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+              >
+                {copy.s04JumpToTimes}
+              </a>
+              {dialable && pitch.venue.phone ? (
+                <a
+                  href="#s04-contact-section"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+                >
+                  {copy.s04JumpToContact}
+                </a>
+              ) : null}
+            </div>
           </div>
 
           {/* Gallery */}
           <section
             aria-label={copy.s04GalleryLabel}
-            className="overflow-hidden rounded-[var(--sf-radius-hero)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]"
+            className="overflow-hidden rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]"
           >
-            <div className="relative aspect-[16/10] w-full bg-[var(--sf-surface-selected)]">
+            <div className="relative aspect-[16/9] w-full bg-[var(--sf-surface-selected)] sm:aspect-[16/10]">
               {activeImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -529,26 +563,28 @@ export function PitchDetailClient({
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-[var(--sf-action)]">
-                  <WhistleMark className="h-12 w-12 opacity-80" />
+                <div className="flex h-full flex-col items-center justify-center gap-2 p-5 text-center text-[var(--sf-action)]">
+                  <WhistleMark className="h-10 w-10 opacity-80" />
                   <p className="text-sm font-semibold">{copy.s04NoMediaLabel}</p>
-                  <p className="text-xs text-[var(--sf-text-secondary)]">{pitch.name}</p>
+                  <p dir="auto" className="text-xs text-[var(--sf-text-secondary)]">
+                    <bdi>{pitch.name}</bdi>
+                  </p>
                 </div>
               )}
 
               {images.length > 1 ? (
-                <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2">
+                <div className="absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2 sm:inset-x-3 sm:bottom-3">
                   <button
                     type="button"
                     aria-label={copy.s04PrevImage}
                     onClick={() =>
                       setActiveImageIdx((i) => (i - 1 + images.length) % images.length)
                     }
-                    className="sf-touch-target inline-flex items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-3 text-xs font-semibold text-[var(--sf-on-call)] hover:bg-[var(--sf-call)]"
+                    className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-2.5 text-[11px] font-semibold text-[var(--sf-on-call)] hover:bg-[var(--sf-call)] sm:px-3 sm:text-xs"
                   >
                     {copy.s04PrevImage}
                   </button>
-                  <span className="sf-tabular rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-2.5 py-1 text-xs font-semibold text-[var(--sf-on-call)]">
+                  <span className="sf-tabular shrink-0 whitespace-nowrap rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-2.5 py-1 text-xs font-semibold text-[var(--sf-on-call)]">
                     <bdi dir="ltr">
                       {activeImageIdx + 1} / {images.length}
                     </bdi>
@@ -557,7 +593,7 @@ export function PitchDetailClient({
                     type="button"
                     aria-label={copy.s04NextImage}
                     onClick={() => setActiveImageIdx((i) => (i + 1) % images.length)}
-                    className="sf-touch-target inline-flex items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-3 text-xs font-semibold text-[var(--sf-on-call)] hover:bg-[var(--sf-call)]"
+                    className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-2.5 text-[11px] font-semibold text-[var(--sf-on-call)] hover:bg-[var(--sf-call)] sm:px-3 sm:text-xs"
                   >
                     {copy.s04NextImage}
                   </button>
@@ -566,7 +602,7 @@ export function PitchDetailClient({
             </div>
 
             {images.length > 1 ? (
-              <div className="flex gap-2 overflow-x-auto border-t border-[var(--sf-divider)] p-3">
+              <div className="flex gap-2 overflow-x-auto border-t border-[var(--sf-divider)] p-2.5">
                 {images.map((img, idx) => (
                   <button
                     key={img.id}
@@ -575,7 +611,7 @@ export function PitchDetailClient({
                     aria-pressed={idx === activeImageIdx}
                     onClick={() => setActiveImageIdx(idx)}
                     className={twMerge(
-                      "h-16 w-24 shrink-0 overflow-hidden rounded-[var(--sf-radius-control)] border-2 transition-colors",
+                      "h-14 w-20 shrink-0 overflow-hidden rounded-[var(--sf-radius-control)] border-2 transition-colors sm:h-16 sm:w-24",
                       idx === activeImageIdx
                         ? "border-[var(--sf-action)]"
                         : "border-transparent opacity-75 hover:opacity-100"
@@ -588,131 +624,20 @@ export function PitchDetailClient({
               </div>
             ) : null}
           </section>
-
-          {/* Description & specs */}
-          <section className="rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6 space-y-5">
-            <div className="space-y-2">
-              <h2 className="text-lg font-bold text-[var(--sf-text)]">
-                {copy.s04DetailsHeading}
-              </h2>
-              {pitch.description ? (
-                <p
-                  dir="auto"
-                  className="max-w-[68ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]"
-                >
-                  {pitch.description}
-                </p>
-              ) : null}
-            </div>
-
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <SpecCell
-                label={copy.s04OperatingHours}
-                value={
-                  pitch.openingTime && pitch.closingTime ? (
-                    <bdi dir="ltr" className="sf-tabular">
-                      {formatTime(pitch.openingTime, locale, "player")} –{" "}
-                      {formatTime(pitch.closingTime, locale, "player")}
-                    </bdi>
-                  ) : (
-                    copy.unavailableValue
-                  )
-                }
-              />
-              <SpecCell
-                label={copy.s04SlotDuration}
-                value={
-                  pitch.slotDurationMinutes
-                    ? `${pitch.slotDurationMinutes} ${copy.s04MinutesUnit}`
-                    : copy.unavailableValue
-                }
-              />
-              <SpecCell
-                label={copy.s02SurfaceLabel}
-                value={formatSurfaceLabel(pitch.surfaceType, locale)}
-              />
-              <SpecCell
-                label={copy.s04DayRateLabel}
-                value={
-                  <span className="sf-bidi-isolate sf-tabular">
-                    {formatOnlineRate(
-                      pitch.onlineDayPrice,
-                      locale,
-                      copy.freePriceLabel,
-                      copy.unavailableValue
-                    )}
-                  </span>
-                }
-              />
-              <SpecCell
-                label={copy.s04NightRateLabel}
-                value={
-                  <span className="sf-bidi-isolate sf-tabular">
-                    {formatOnlineRate(
-                      pitch.onlineNightPrice,
-                      locale,
-                      copy.freePriceLabel,
-                      copy.unavailableValue
-                    )}
-                  </span>
-                }
-              />
-              <SpecCell
-                label={copy.s02IndoorLabel}
-                value={pitch.isIndoor ? copy.s04IndoorLabel : copy.s04OutdoorLabel}
-              />
-            </dl>
-
-            {pitch.amenities.length > 0 ? (
-              <div className="space-y-2 border-t border-[var(--sf-divider)] pt-4">
-                <h3 className="text-sm font-bold text-[var(--sf-text)]">
-                  {copy.s04AmenitiesHeading}
-                </h3>
-                <ul className="flex flex-wrap gap-2">
-                  {pitch.amenities.map((a) => (
-                    <li
-                      key={a}
-                      className="rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 py-1.5 text-xs font-semibold text-[var(--sf-text)]"
-                    >
-                      {formatAmenityLabel(a, locale)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </section>
-
-          {/* Venue address */}
-          <section className="rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6 space-y-2">
-            <h2 className="text-lg font-bold text-[var(--sf-text)]">
-              {copy.s04VenueHeading}
-            </h2>
-            <p className="text-sm font-semibold text-[var(--sf-text)]">
-              {pitch.venue.name ?? copy.unavailableValue}
-            </p>
-            <p className="text-sm text-[var(--sf-text-secondary)]">
-              {formatCityLabel(pitch.venue.city, locale)}
-              {pitch.venue.address ? ` · ${pitch.venue.address}` : ""}
-            </p>
-            {pitch.venue.description ? (
-              <p
-                dir="auto"
-                className="max-w-[68ch] pt-1 text-sm leading-relaxed text-[var(--sf-text-secondary)]"
-              >
-                {pitch.venue.description}
-              </p>
-            ) : null}
-          </section>
         </div>
 
-        {/* Sticky Call & Availability Panel */}
+        {/* 2. Call & Availability Panel (DOM #2 on phone = right after gallery; sticky end rail on desktop) */}
         <aside
-          aria-label={copy.s04AvailabilityHeading}
-          className="space-y-4 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 lg:sticky lg:top-24"
+          aria-labelledby="s04-times-heading"
+          className="space-y-4 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 sm:p-5 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-20 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
           style={{ boxShadow: "var(--sf-shadow-nav)" }}
         >
           <div className="space-y-1 border-b border-[var(--sf-divider)] pb-3">
-            <h2 className="text-lg font-bold text-[var(--sf-text)]">
+            <h2
+              id="s04-times-heading"
+              tabIndex={-1}
+              className="scroll-mt-36 text-lg font-bold text-[var(--sf-text)] outline-none lg:scroll-mt-24"
+            >
               {copy.s04AvailabilityHeading}
             </h2>
             <p className="text-xs leading-relaxed text-[var(--sf-text-secondary)]">
@@ -967,7 +892,10 @@ export function PitchDetailClient({
           </div>
 
           {/* Selected Slot Summary + Call CTA */}
-          <div className="space-y-3 border-t border-[var(--sf-divider)] pt-4">
+          <div
+            id="s04-contact-section"
+            className="scroll-mt-36 space-y-3 border-t border-[var(--sf-divider)] pt-4 lg:scroll-mt-24"
+          >
             {isSelectionVerifiedAndCallReady && selectedSlot ? (
               <div className="rounded-[var(--sf-radius-control)] border border-[var(--sf-action)] bg-[var(--sf-surface-selected)] p-3 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -985,6 +913,14 @@ export function PitchDetailClient({
                     {copy.s04ClearSelection}
                   </button>
                 </div>
+                {pitch.slotDurationMinutes ? (
+                  <p className="text-[var(--sf-text)]">
+                    <strong>{copy.s04DurationLabel}:</strong>{" "}
+                    <span className="sf-tabular">
+                      {pitch.slotDurationMinutes} {copy.s04MinutesUnit}
+                    </span>
+                  </p>
+                ) : null}
                 {selectedSlot.actualDate ? (
                   <p className="text-[var(--sf-text)]">
                     <strong>{copy.s04ActualDateLabel}:</strong>{" "}
@@ -1121,6 +1057,127 @@ export function PitchDetailClient({
             )}
           </div>
         </aside>
+
+        {/* 3. Full Specifications, Amenities & Address (DOM #3 on phone = after times & contact; below gallery on desktop) */}
+        <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
+          <section className="rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6 space-y-5">
+            <div className="space-y-2">
+              <h2 className="text-lg font-bold text-[var(--sf-text)]">
+                {copy.s04DetailsHeading}
+              </h2>
+              {pitch.description ? (
+                <p
+                  dir="auto"
+                  className="max-w-[68ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]"
+                >
+                  {pitch.description}
+                </p>
+              ) : null}
+            </div>
+
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <SpecCell
+                label={copy.s04OperatingHours}
+                value={
+                  pitch.openingTime && pitch.closingTime ? (
+                    <bdi dir="ltr" className="sf-tabular">
+                      {formatTime(pitch.openingTime, locale, "player")} –{" "}
+                      {formatTime(pitch.closingTime, locale, "player")}
+                    </bdi>
+                  ) : (
+                    copy.unavailableValue
+                  )
+                }
+              />
+              <SpecCell
+                label={copy.s04SlotDuration}
+                value={
+                  pitch.slotDurationMinutes
+                    ? `${pitch.slotDurationMinutes} ${copy.s04MinutesUnit}`
+                    : copy.unavailableValue
+                }
+              />
+              <SpecCell
+                label={copy.s02SurfaceLabel}
+                value={formatSurfaceLabel(pitch.surfaceType, locale)}
+              />
+              <SpecCell
+                label={copy.s04DayRateLabel}
+                value={
+                  <span className="sf-bidi-isolate sf-tabular">
+                    {formatOnlineRate(
+                      pitch.onlineDayPrice,
+                      locale,
+                      copy.freePriceLabel,
+                      copy.unavailableValue
+                    )}
+                  </span>
+                }
+              />
+              <SpecCell
+                label={copy.s04NightRateLabel}
+                value={
+                  <span className="sf-bidi-isolate sf-tabular">
+                    {formatOnlineRate(
+                      pitch.onlineNightPrice,
+                      locale,
+                      copy.freePriceLabel,
+                      copy.unavailableValue
+                    )}
+                  </span>
+                }
+              />
+              <SpecCell
+                label={copy.s02IndoorLabel}
+                value={pitch.isIndoor ? copy.s04IndoorLabel : copy.s04OutdoorLabel}
+              />
+            </dl>
+
+            {pitch.amenities.length > 0 ? (
+              <div className="space-y-2 border-t border-[var(--sf-divider)] pt-4">
+                <h3 className="text-sm font-bold text-[var(--sf-text)]">
+                  {copy.s04AmenitiesHeading}
+                </h3>
+                <ul className="flex flex-wrap gap-2">
+                  {pitch.amenities.map((a) => (
+                    <li
+                      key={a}
+                      className="rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 py-1.5 text-xs font-semibold text-[var(--sf-text)]"
+                    >
+                      {formatAmenityLabel(a, locale)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6 space-y-2">
+            <h2 className="text-lg font-bold text-[var(--sf-text)]">
+              {copy.s04VenueHeading}
+            </h2>
+            <p dir="auto" className="text-sm font-semibold text-[var(--sf-text)]">
+              <bdi>{pitch.venue.name ?? copy.unavailableValue}</bdi>
+            </p>
+            <p className="text-sm text-[var(--sf-text-secondary)]">
+              <span>{formatCityLabel(pitch.venue.city, locale)}</span>
+              {pitch.venue.address ? (
+                <>
+                  {" · "}
+                  <bdi dir="auto">{pitch.venue.address}</bdi>
+                </>
+              ) : null}
+            </p>
+            {pitch.venue.description ? (
+              <p
+                dir="auto"
+                className="max-w-[68ch] pt-1 text-sm leading-relaxed text-[var(--sf-text-secondary)]"
+              >
+                {pitch.venue.description}
+              </p>
+            ) : null}
+          </section>
+        </div>
       </div>
     </div>
   );

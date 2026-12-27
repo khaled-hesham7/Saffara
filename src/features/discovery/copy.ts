@@ -180,6 +180,9 @@ export interface DiscoveryCopy {
   readonly s04MissingPitchTitle: string;
   readonly s04MissingPitchBody: string;
   readonly s04ReturnHint: string;
+  readonly s04JumpToTimes: string;
+  readonly s04JumpToContact: string;
+  readonly s04DurationLabel: string;
   readonly s04TestDialNotice: string;
   // S05 For venues
   readonly s05MetaTitle: string;
@@ -248,9 +251,9 @@ const AR: DiscoveryCopy = {
   s01MetaDesc:
     "دوّر على ملعب كرة قدم أو بادل قريب منك، اعرف المواعيد المتاحة والأسعار، واتصل مباشرة لتأكيد الحجز — أو سجّل ملعبك على صفّارة.",
   s01HeroEyebrow: "كرة قدم · بادل · ملاعب مصر",
-  s01HeroTitle: "ماتشك الجاي يبدأ من هنا — تحت الكشّافات.",
+  s01HeroTitle: "نازل تلعب إمتى؟",
   s01HeroSubtitle:
-    "اعرف الملاعب المتاحة ومواعيدها بدقة حتى بعد منتصف الليل، واتصل بالملعب مباشرة لتأكيد السعر والميعاد. ولو عندك ملعب، نظّم جدولك وفريقك بسهولة.",
+    "شوف المواعيد واتصل بالملعب، أو سجّل ملعبك على صفّارة.",
   s01CtaFindPitch: "دوّر على ملعب",
   s01CtaListVenue: "سجّل ملعبك",
   s01QuickSearchLabel: "ابحث سريعاً",
@@ -260,13 +263,13 @@ const AR: DiscoveryCopy = {
   s01QuickAllCities: "كل المدن",
   s01QuickSubmit: "عرض الملاعب",
   s01SportsHeading: "اختر رياضتك",
-  s01SportsSubheading: "تصفّح ملاعب كرة القدم والبادل المجهّزة بإضاءة ليلية واضحة.",
+  s01SportsSubheading: "أمثلة لرياضات شائعة على صفّارة بإضاءة ليلية ومواعيد واضحة.",
   s01FootballTitle: "كرة القدم (خماسي وسباعي)",
-  s01FootballDesc: "ملاعب نجيل صناعي وهجين بمقاسات مختلفة ومواعيد متأخرة حتى الفجر.",
+  s01FootballDesc: "ملاعب نجيل صناعي وهجين بمواعيد مسائية وبعد منتصف الليل.",
   s01PadelTitle: "البادل",
-  s01PadelDesc: "ملاعب زجاجية خارجية وداخلية مع تفاصيل الإضاءة والأرضية والخدمات.",
-  s01CitiesHeading: "مدن نبدأ بها البحث",
-  s01CitiesSubheading: "روابط سريعة لفتح الاستكشاف جاهزاً حسب المدينة.",
+  s01PadelDesc: "ملاعب زجاجية خارجية وداخلية مع تفاصيل الإضاءة والأرضية.",
+  s01CitiesHeading: "تصفّح حسب المدينة",
+  s01CitiesSubheading: "روابط سريعة لفتح صفحة الاستكشاف مفلترة بالمدينة.",
   s01HowHeading: "إزاي صفّارة بتشتغل للاعب؟",
   s01HowSubheading: "ثلاث خطوات سريعة وواضحة بدون تسجيل حساب أو دفع إلكتروني.",
   s01Step1Title: "اختار المدينة والرياضة",
@@ -429,6 +432,9 @@ const AR: DiscoveryCopy = {
   s04MissingPitchTitle: "هذا الملعب غير متاح حالياً",
   s04MissingPitchBody: "ربما تم إيقافه أو أن الرابط غير صحيح. عد لنتائج البحث لاستعراض الملاعب المتاحة.",
   s04ReturnHint: "عند عودتك من المكالمة يُحدّث جدول المواعيد تلقائياً للتأكد من أي تغيّر.",
+  s04JumpToTimes: "المواعيد",
+  s04JumpToContact: "الاتصال",
+  s04DurationLabel: "المدة",
   s04TestDialNotice: "معاينة آمنة: تم اعتراض رابط الاتصال {tel} بدون إجراء مكالمة فعلية.",
   // S05
   s05MetaTitle: "لأصحاب الملاعب | صفّارة",
@@ -438,7 +444,7 @@ const AR: DiscoveryCopy = {
   s05HeroTitle: "ملعبك واضح لكل لاعب، وجدولك منظم بدون لخبطة.",
   s05HeroSubtitle:
     "استقبل حجوزات التليفون، فرّق بين المدفوع والعربون والحجز الأسبوعي، وامنح كل موظف صلاحياته الدقيقة في واجهة عربية سريعة ومصممة للعمل اليومي.",
-  s05HeroPrimaryNote: "التقديم الإلكتروني للملاعب الجديدة سيُتاح قريباً في المرحلة التالية.",
+  s05HeroPrimaryNote: "بوابة التقديم الإلكتروني للملاعب الجديدة ستُتاح قريباً.",
   s05HeroSecondaryCta: "شاهد كيف يظهر للاعب",
   s05TrialBadge: "30 يوماً مجاناً من تاريخ التفعيل",
   s05TrialTitle: "مدة المراجعة لا تُحسب من فترتك المجانية",
@@ -502,9 +508,9 @@ const EN: DiscoveryCopy = {
   s01MetaDesc:
     "Find football and padel pitches across Egypt, check actual overnight dates and online rates, and call directly — or list your venue on Suffara.",
   s01HeroEyebrow: "Football · Padel · Egypt",
-  s01HeroTitle: "Your next match starts here — under the floodlights.",
+  s01HeroTitle: "When’s your next match?",
   s01HeroSubtitle:
-    "Check available pitches with verified calendar dates even past midnight, then call the venue to confirm time and price. Own a venue? Run your schedule cleanly.",
+    "Check times and call a venue, or list your own pitch on Suffara.",
   s01CtaFindPitch: "Find a pitch",
   s01CtaListVenue: "List your venue",
   s01QuickSearchLabel: "Quick search",
@@ -513,14 +519,14 @@ const EN: DiscoveryCopy = {
   s01QuickAllSports: "All sports",
   s01QuickAllCities: "All cities",
   s01QuickSubmit: "Show pitches",
-  s01SportsHeading: "Pick your sport",
-  s01SportsSubheading: "Browse floodlit football and glass-walled padel courts with clear night rates.",
+  s01SportsHeading: "Popular sports",
+  s01SportsSubheading: "Browse floodlit football and glass padel courts with clear evening times.",
   s01FootballTitle: "Football (5-a-side & 7-a-side)",
-  s01FootballDesc: "Artificial and hybrid turf courts with late evening and after-midnight schedules.",
+  s01FootballDesc: "Artificial and hybrid turf courts with evening and after-midnight times.",
   s01PadelTitle: "Padel",
-  s01PadelDesc: "Outdoor panoramic glass and indoor courts with clear lighting and surface specs.",
-  s01CitiesHeading: "Start by city",
-  s01CitiesSubheading: "Quick links that open Explore filtered by city.",
+  s01PadelDesc: "Outdoor glass and indoor courts with clear lighting and surface details.",
+  s01CitiesHeading: "Browse by city",
+  s01CitiesSubheading: "Quick shortcuts that open Explore filtered by city.",
   s01HowHeading: "How Suffara works for players",
   s01HowSubheading: "Three direct steps — no account or online payment required.",
   s01Step1Title: "Pick city and sport",
@@ -683,6 +689,9 @@ const EN: DiscoveryCopy = {
   s04MissingPitchTitle: "This pitch is unavailable",
   s04MissingPitchBody: "It may be paused or the link may be invalid. Return to Explore to browse active pitches.",
   s04ReturnHint: "Times refresh when you return from a call so you always see the latest state.",
+  s04JumpToTimes: "View times",
+  s04JumpToContact: "Contact",
+  s04DurationLabel: "Duration",
   s04TestDialNotice: "Safe preview handler: intercepted {tel} without placing a real call.",
   // S05
   s05MetaTitle: "For venues | Suffara",
@@ -692,7 +701,7 @@ const EN: DiscoveryCopy = {
   s05HeroTitle: "Clear discovery for players, calm operations for your desk.",
   s05HeroSubtitle:
     "Track phone bookings, separate unpaid, deposit, and weekly groups cleanly, and delegate exact capabilities to every staff member in a fast Arabic-first workspace.",
-  s05HeroPrimaryNote: "Online venue applications open in the upcoming milestone.",
+  s05HeroPrimaryNote: "Online venue applications are opening soon.",
   s05HeroSecondaryCta: "See the player experience",
   s05TrialBadge: "30 days free from activation",
   s05TrialTitle: "Review time never counts against your trial",

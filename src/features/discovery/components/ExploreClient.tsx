@@ -21,6 +21,7 @@ import type {
   ExplorePitchesResult,
 } from "../adapters/types";
 import { getDiscoveryCopy } from "../copy";
+import { MixedTitle } from "./MixedTitle";
 import {
   buildExploreHref,
   formatCityLabel,
@@ -363,7 +364,7 @@ export function ExploreClient({
         ]}
       />
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 items-end gap-2.5">
         <SelectField
           label={copy.s02SizeLabel}
           value={draft.courtSize ?? ""}
@@ -521,14 +522,14 @@ export function ExploreClient({
   );
 
   return (
-    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-      {/* Header strip */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--sf-divider)] pb-5">
-        <div className="space-y-1.5">
+    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+      {/* Header strip — compact so results sit right above the fold */}
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--sf-divider)] pb-4">
+        <div className="space-y-1">
           <h1 className="text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
             {copy.s02Title}
           </h1>
-          <p className="max-w-[62ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
+          <p className="max-w-[60ch] text-xs leading-relaxed text-[var(--sf-text-secondary)] sm:text-sm">
             {copy.s02Subtitle}
           </p>
         </div>
@@ -544,11 +545,11 @@ export function ExploreClient({
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[17.5rem_minmax(0,1fr)] lg:items-start">
         {/* Desktop filter column */}
         <aside
           aria-label={copy.s02FiltersHeading}
-          className="hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 lg:block lg:sticky lg:top-24"
+          className="hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 lg:block lg:sticky lg:top-20 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
         >
           <h2 className="mb-4 text-base font-bold text-[var(--sf-text)]">
             {copy.s02FiltersHeading}
@@ -653,15 +654,23 @@ export function ExploreClient({
                   key={venue.id}
                   className="overflow-hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]"
                 >
-                  {/* Venue header */}
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-5 py-4">
-                    <div className="min-w-0 space-y-1">
-                      <h2 className="text-lg font-bold text-[var(--sf-text)]">
-                        {venue.name}
+                  {/* Venue header — single heading per group */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-4 py-3 sm:px-5 sm:py-3.5">
+                    <div className="min-w-0 space-y-0.5">
+                      <h2
+                        dir="auto"
+                        className="text-base font-bold text-[var(--sf-text)] sm:text-lg"
+                      >
+                        <MixedTitle text={venue.name} />
                       </h2>
-                      <p className="text-xs text-[var(--sf-text-secondary)] sm:text-sm">
-                        {formatCityLabel(venue.city, locale)}
-                        {venue.address ? ` · ${venue.address}` : ""}
+                      <p className="text-xs text-[var(--sf-text-secondary)]">
+                        <span>{formatCityLabel(venue.city, locale)}</span>
+                        {venue.address ? (
+                          <>
+                            {" · "}
+                            <bdi dir="auto">{venue.address}</bdi>
+                          </>
+                        ) : null}
                         {typeof venue.distanceKm === "number" ? (
                           <>
                             {" · "}
@@ -704,10 +713,10 @@ export function ExploreClient({
                       return (
                         <div
                           key={pitch.id}
-                          className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:items-center sm:p-5"
+                          className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-[minmax(9rem,24%)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:p-4"
                         >
-                          {/* Pitch image or clean restrained fallback */}
-                          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-surface-selected)]">
+                          {/* Pitch photo: shallow landscape on phone, ~24% width on desktop */}
+                          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-surface-selected)] sm:aspect-[4/3]">
                             {pitch.primaryImageUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -716,7 +725,7 @@ export function ExploreClient({
                                 className="h-full w-full object-cover"
                               />
                             ) : (
-                              <div className="flex h-full flex-col items-center justify-center gap-1.5 px-2 text-center text-[var(--sf-action)]">
+                              <div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center text-[var(--sf-action)]">
                                 <WhistleMark className="h-7 w-7 opacity-80" />
                                 <span className="text-[11px] font-semibold">
                                   {formatSportLabel(pitch.sportType, locale)}
@@ -725,15 +734,18 @@ export function ExploreClient({
                             )}
                           </div>
 
-                          <div className="min-w-0 space-y-2">
+                          <div className="min-w-0 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-base font-bold text-[var(--sf-text)]">
+                              <h3
+                                dir="auto"
+                                className="text-[15px] font-bold leading-snug text-[var(--sf-text)] sm:text-base"
+                              >
                                 <Link
                                   href={detailHref}
                                   onClick={saveScrollPosition}
                                   className="hover:underline"
                                 >
-                                  {pitch.name}
+                                  <MixedTitle text={pitch.name} />
                                 </Link>
                               </h3>
                               <span className="rounded-[var(--sf-radius-xs)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sf-text)]">
@@ -751,30 +763,35 @@ export function ExploreClient({
                                 .join(" · ")}
                             </p>
 
-                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                              <span className="text-[var(--sf-text-secondary)]">
-                                {copy.s02DayRate}:{" "}
-                                <strong className="sf-bidi-isolate sf-tabular text-[var(--sf-text)]">
+                            {/* Match Clock aligned day/night online rates close to pitch info */}
+                            <dl className="grid grid-cols-2 gap-2 pt-0.5 sm:inline-grid sm:grid-cols-[auto_auto] sm:gap-x-5">
+                              <div className="rounded-[var(--sf-radius-xs)] bg-[var(--sf-canvas)] px-2.5 py-1 sm:bg-transparent sm:p-0">
+                                <dt className="text-[11px] font-medium text-[var(--sf-text-secondary)]">
+                                  {copy.s02DayRate}
+                                </dt>
+                                <dd className="sf-bidi-isolate sf-tabular text-sm font-bold text-[var(--sf-text)]">
                                   {formatRate(
                                     pitch.onlineDayPrice,
                                     locale,
                                     copy.freePriceLabel,
                                     copy.unavailableValue
                                   )}
-                                </strong>
-                              </span>
-                              <span className="text-[var(--sf-text-secondary)]">
-                                {copy.s02NightRate}:{" "}
-                                <strong className="sf-bidi-isolate sf-tabular text-[var(--sf-text)]">
+                                </dd>
+                              </div>
+                              <div className="rounded-[var(--sf-radius-xs)] bg-[var(--sf-canvas)] px-2.5 py-1 sm:bg-transparent sm:p-0">
+                                <dt className="text-[11px] font-medium text-[var(--sf-text-secondary)]">
+                                  {copy.s02NightRate}
+                                </dt>
+                                <dd className="sf-bidi-isolate sf-tabular text-sm font-bold text-[var(--sf-text)]">
                                   {formatRate(
                                     pitch.onlineNightPrice,
                                     locale,
                                     copy.freePriceLabel,
                                     copy.unavailableValue
                                   )}
-                                </strong>
-                              </span>
-                            </div>
+                                </dd>
+                              </div>
+                            </dl>
                           </div>
 
                           <div className="sm:self-center">

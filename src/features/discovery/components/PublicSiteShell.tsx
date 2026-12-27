@@ -55,11 +55,11 @@ export function PublicSiteShell({
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--sf-canvas)] text-[var(--sf-text)]">
+    <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--sf-canvas)] text-[var(--sf-text)]">
       {showReviewBanner ? (
         <div
           role="note"
-          className="border-b border-[var(--sf-warning)] bg-[var(--sf-surface)] px-4 py-2 text-center text-xs text-[var(--sf-warning)]"
+          className="border-b border-[var(--sf-warning)] bg-[var(--sf-surface)] px-3 py-1.5 text-center text-[11px] leading-snug text-[var(--sf-warning)]"
         >
           <span className="font-bold">{copy.reviewBannerTitle}: </span>
           <span>{copy.reviewBannerBody}</span>
@@ -70,8 +70,8 @@ export function PublicSiteShell({
         className="sticky top-0 z-[var(--sf-z-header)] border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]"
         style={{ boxShadow: "var(--sf-shadow-nav)" }}
       >
-        <div className="mx-auto flex max-w-[var(--sf-container-public)] flex-col gap-2.5 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between gap-3">
+        <div className="mx-auto flex max-w-[var(--sf-container-public)] flex-col gap-2 px-4 py-2 sm:px-6 sm:py-2.5 lg:px-8">
+          <div className="flex items-center justify-between gap-2.5">
             {/* Brand mark + mobile drawer trigger */}
             <div className="flex min-w-0 items-center gap-2">
               <button
@@ -104,7 +104,7 @@ export function PublicSiteShell({
               </Link>
             </div>
 
-            {/* Desktop equal-weight primary navigation */}
+            {/* Desktop equal-weight primary navigation (identical weight on Home; active indication elsewhere) */}
             <nav aria-label={copy.navMainAria} className="hidden items-center gap-2.5 lg:flex">
               <Link
                 href={exploreHref}
@@ -112,8 +112,8 @@ export function PublicSiteShell({
                 className={twMerge(
                   "sf-touch-target inline-flex min-w-[10.5rem] items-center justify-center rounded-[var(--sf-radius-control)] border px-5 text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
                   activeRoute === "explore"
-                    ? "border-transparent bg-[var(--sf-action-pressed)] text-[var(--sf-on-action)]"
-                    : "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+                    : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
                 )}
               >
                 {copy.navExplore}
@@ -124,7 +124,7 @@ export function PublicSiteShell({
                 className={twMerge(
                   "sf-touch-target inline-flex min-w-[10.5rem] items-center justify-center rounded-[var(--sf-radius-control)] border px-5 text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
                   activeRoute === "for-venues"
-                    ? "border-2 border-[var(--sf-call)] bg-[var(--sf-surface-selected)] text-[var(--sf-text)]"
+                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
                     : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
                 )}
               >
@@ -136,36 +136,38 @@ export function PublicSiteShell({
             <div className="flex shrink-0 items-center gap-2">{languageControl}</div>
           </div>
 
-          {/* Mobile & tablet equal-weight primary CTAs (always visible above fold on S01 per D13) */}
-          <nav
-            aria-label={copy.navMainAria}
-            className="grid grid-cols-2 gap-2 lg:hidden"
-          >
-            <Link
-              href={exploreHref}
-              aria-current={activeRoute === "explore" ? "page" : undefined}
-              className={twMerge(
-                "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border px-3 text-center text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
-                activeRoute === "explore"
-                  ? "border-transparent bg-[var(--sf-action-pressed)] text-[var(--sf-on-action)]"
-                  : "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)]"
-              )}
+          {/* Mobile & tablet primary links (omitted on Home so hero buttons are NOT duplicated above the fold) */}
+          {activeRoute !== "home" ? (
+            <nav
+              aria-label={copy.navMainAria}
+              className="grid grid-cols-2 gap-2 lg:hidden"
             >
-              {copy.navExplore}
-            </Link>
-            <Link
-              href={venuesHref}
-              aria-current={activeRoute === "for-venues" ? "page" : undefined}
-              className={twMerge(
-                "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border px-3 text-center text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
-                activeRoute === "for-venues"
-                  ? "border-2 border-[var(--sf-call)] bg-[var(--sf-surface-selected)] text-[var(--sf-text)]"
-                  : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)]"
-              )}
-            >
-              {copy.navForVenues}
-            </Link>
-          </nav>
+              <Link
+                href={exploreHref}
+                aria-current={activeRoute === "explore" ? "page" : undefined}
+                className={twMerge(
+                  "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border px-3 text-center text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
+                  activeRoute === "explore"
+                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)]"
+                    : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)]"
+                )}
+              >
+                {copy.navExplore}
+              </Link>
+              <Link
+                href={venuesHref}
+                aria-current={activeRoute === "for-venues" ? "page" : undefined}
+                className={twMerge(
+                  "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border px-3 text-center text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
+                  activeRoute === "for-venues"
+                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)]"
+                    : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)]"
+                )}
+              >
+                {copy.navForVenues}
+              </Link>
+            </nav>
+          ) : null}
         </div>
       </header>
 
@@ -173,10 +175,10 @@ export function PublicSiteShell({
         {children}
       </main>
 
-      <footer className="border-t border-[var(--sf-divider)] bg-[var(--sf-call)] text-[var(--sf-on-call)]">
-        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-3">
+      <footer className="border-t border-[var(--sf-divider)] bg-[var(--sf-campaign-bg)] text-[var(--sf-campaign-text)]">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-9 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
+            <div className="col-span-2 space-y-2.5 md:col-span-1">
               <div className="inline-flex items-center gap-2.5">
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-accent)] text-[var(--sf-on-accent)]">
                   <WhistleMark className="h-5 w-5" />
@@ -273,7 +275,7 @@ export function PublicSiteShell({
             </div>
           </div>
 
-          <div className="mt-10 border-t border-[#25483F] pt-6 text-xs text-[#BED2C9]">
+          <div className="mt-7 border-t border-[#25483F] pt-5 text-xs text-[#BED2C9]">
             {copy.footerBottomNote}
           </div>
         </div>

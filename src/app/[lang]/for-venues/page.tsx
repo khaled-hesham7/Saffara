@@ -54,33 +54,33 @@ export default async function ForVenuesPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={showReviewBanner}
     >
-      {/* Opening Band */}
-      <section className="border-b border-[var(--sf-divider)] bg-[var(--sf-call)] text-[var(--sf-on-call)]">
-        <div className="mx-auto grid max-w-[var(--sf-container-public)] grid-cols-1 gap-8 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:px-8 lg:py-20">
-          <div className="space-y-5">
-            <span className="inline-flex items-center gap-2 rounded-[var(--sf-radius-xs)] bg-[var(--sf-accent)] px-3 py-1 text-xs font-bold text-[var(--sf-on-accent)]">
+      {/* Opening Band — Same Floodlights A split treatment as Home */}
+      <section className="relative overflow-hidden bg-[var(--sf-campaign-bg)] text-[var(--sf-campaign-text)]">
+        <div className="mx-auto grid max-w-[var(--sf-container-public)] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-stretch">
+          <div className="relative z-10 flex flex-col justify-center gap-4 px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14 lg:pe-10">
+            <span className="inline-flex w-fit items-center gap-2 rounded-[var(--sf-radius-xs)] bg-[var(--sf-campaign-accent)] px-3 py-1 text-xs font-bold text-[var(--sf-campaign-on-accent)]">
               {copy.s05TrialBadge}
             </span>
 
             <h1
               className={
                 isEnglish
-                  ? "font-[family-name:var(--font-barlow-condensed)] text-[2.375rem] font-bold leading-[1.08] text-white sm:text-[3.5rem]"
-                  : "text-[2rem] font-extrabold leading-[1.34] text-white sm:text-[2.75rem]"
+                  ? "font-[family-name:var(--font-barlow-condensed)] text-[2.375rem] font-bold leading-[1.06] text-white sm:text-[3.5rem]"
+                  : "text-[1.875rem] font-extrabold leading-[1.3] text-white sm:text-[2.75rem]"
               }
             >
               {copy.s05HeroTitle}
             </h1>
 
-            <p className="max-w-[56ch] text-base leading-relaxed text-[#E1F2E9]">
+            <p className="max-w-[50ch] text-sm leading-relaxed text-[#E1F2E9] sm:text-base">
               {copy.s05HeroSubtitle}
             </p>
 
-            {/* Clear honest status without linking to unfinished M07 application route */}
+            {/* Clear honest status without linking to unfinished application route */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
                 href={localizePath(lang, "/explore")}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] border-2 border-white px-5 text-sm font-bold text-white transition-colors hover:bg-white hover:text-[#092C29]"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-5 text-sm font-bold text-[var(--sf-campaign-on-accent)] transition-opacity hover:opacity-90"
               >
                 {copy.s05HeroSecondaryCta}
               </Link>
@@ -90,19 +90,34 @@ export default async function ForVenuesPage({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-[var(--sf-radius-hero)] border border-[#25483F] bg-[#062320]">
+          <div className="relative min-h-[12.5rem] overflow-hidden sm:min-h-[17rem] lg:min-h-[24rem]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/suffara/hero-floodlights.jpg"
               alt={copy.s05HeroTitle}
-              className="aspect-[16/10] w-full object-cover"
+              className="h-full w-full object-cover object-center"
             />
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 120 480"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-y-0 hidden h-full w-20 text-[var(--sf-campaign-bg)] lg:block lg:start-0 rtl:scale-x-[-1]"
+            >
+              <path d="M0 0 H76 C12 140 8 340 0 480 Z" fill="currentColor" />
+              <path
+                d="M96 0 C32 144 26 344 16 480"
+                fill="none"
+                stroke="#CBFA53"
+                strokeWidth="2.5"
+                strokeOpacity="0.55"
+              />
+            </svg>
           </div>
         </div>
       </section>
 
-      {/* Honest Application Status Notice (no unfinished /for-venues/apply link) */}
-      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 pt-8 sm:px-6 lg:px-8">
+      {/* Honest Application Status Notice (no unfinished application link) */}
+      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 pt-6 sm:px-6 lg:px-8">
         <InlineAlert
           tone="info"
           title={copy.s05AvailabilityNoticeTitle}
@@ -110,29 +125,29 @@ export default async function ForVenuesPage({
         />
       </div>
 
-      {/* Trial & Negotiated Terms (D18–D21, ZERO invented prices!) */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <div className="space-y-3 rounded-[var(--sf-radius-panel)] border-2 border-[var(--sf-action)] bg-[var(--sf-surface-selected)] p-6 sm:p-8">
+      {/* Trial & Negotiated Terms (ZERO invented prices!) */}
+      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="space-y-2.5 rounded-[var(--sf-radius-panel)] border-2 border-[var(--sf-action)] bg-[var(--sf-surface-selected)] p-6">
             <span className="text-xs font-bold text-[var(--sf-action)]">
               {copy.s05TrialBadge}
             </span>
-            <h2 className="text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
+            <h2 className="text-xl font-bold text-[var(--sf-text)]">
               {copy.s05TrialTitle}
             </h2>
-            <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
+            <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
               {copy.s05TrialBody}
             </p>
           </div>
 
-          <div className="space-y-3 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8">
+          <div className="space-y-2.5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6">
             <span className="text-xs font-bold text-[var(--sf-text-secondary)]">
               {copy.s05HeroEyebrow}
             </span>
-            <h2 className="text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
+            <h2 className="text-xl font-bold text-[var(--sf-text)]">
               {copy.s05TermsTitle}
             </h2>
-            <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
+            <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
               {copy.s05TermsBody}
             </p>
           </div>
@@ -141,11 +156,11 @@ export default async function ForVenuesPage({
 
       {/* Operational Benefits */}
       <section className="border-y border-[var(--sf-divider)] bg-[var(--sf-surface)]">
-        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-          <h2 className="mb-8 text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 lg:px-8">
+          <h2 className="mb-6 text-2xl font-bold text-[var(--sf-text)]">
             {copy.s05BenefitsHeading}
           </h2>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {[
               { title: copy.s05Benefit1Title, body: copy.s05Benefit1Body },
               { title: copy.s05Benefit2Title, body: copy.s05Benefit2Body },
@@ -154,9 +169,9 @@ export default async function ForVenuesPage({
             ].map((item) => (
               <div
                 key={item.title}
-                className="space-y-2 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-6"
+                className="space-y-1.5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-5"
               >
-                <h3 className="text-lg font-bold text-[var(--sf-text)]">{item.title}</h3>
+                <h3 className="text-base font-bold text-[var(--sf-text)]">{item.title}</h3>
                 <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
                   {item.body}
                 </p>
@@ -167,11 +182,11 @@ export default async function ForVenuesPage({
       </section>
 
       {/* Onboarding Steps */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-        <h2 className="mb-8 text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
+      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 lg:px-8">
+        <h2 className="mb-6 text-2xl font-bold text-[var(--sf-text)]">
           {copy.s05StepsHeading}
         </h2>
-        <ol className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {[
             { num: "01", title: copy.s05Step1Title, body: copy.s05Step1Body },
             { num: "02", title: copy.s05Step2Title, body: copy.s05Step2Body },
@@ -179,12 +194,12 @@ export default async function ForVenuesPage({
           ].map((s) => (
             <li
               key={s.num}
-              className="space-y-2.5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6"
+              className="space-y-2 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5"
             >
-              <span className="sf-tabular inline-flex h-10 w-10 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] text-sm font-bold text-[var(--sf-action)]">
+              <span className="sf-tabular inline-flex h-8 w-8 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] text-xs font-bold text-[var(--sf-action)]">
                 {s.num}
               </span>
-              <h3 className="text-lg font-bold text-[var(--sf-text)]">{s.title}</h3>
+              <h3 className="text-base font-bold text-[var(--sf-text)]">{s.title}</h3>
               <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
                 {s.body}
               </p>
@@ -194,8 +209,8 @@ export default async function ForVenuesPage({
       </section>
 
       {/* Concise FAQ */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 pb-16 sm:px-6 lg:px-8 lg:pb-20">
-        <h2 className="mb-6 text-2xl font-bold text-[var(--sf-text)]">
+      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 pb-12 sm:px-6 lg:px-8">
+        <h2 className="mb-5 text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
           {copy.s05FaqHeading}
         </h2>
         <div className="divide-y divide-[var(--sf-divider)] rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]">
