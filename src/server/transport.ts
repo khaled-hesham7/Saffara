@@ -51,14 +51,23 @@ export interface TransportOptions {
   readonly logger?: SafeLogger;
   /** Optional explicit method assertion to catch disallowed verbs at boundary. */
   readonly method?: string;
+  /**
+   * Server-only bearer credential for `access: "self"` operations (A04, A05).
+   * Never logged, cached, or serialized to client code.
+   */
+  readonly authToken?: string;
+}
+
+export interface JsonRequestBody {
+  readonly json: Readonly<Record<string, unknown>>;
 }
 
 export interface ExecuteOperationInput<ID extends OperationId> {
   readonly operationId: ID;
   readonly pathParams: PathParamsMap[ID];
   readonly query?: ValidatedQueryParams;
-  /** Optional multipart body for approved POST operations (e.g. A03). */
-  readonly body?: FormData;
+  /** Optional multipart FormData or JSON body for approved POST operations. */
+  readonly body?: FormData | JsonRequestBody;
 }
 
 export interface TransportSuccess {
@@ -197,11 +206,24 @@ function normalizeHttpError(
     });
   }
   if (status === 403) {
+    let accountStatus: string | null = null;
+    let rejectionReason: string | null = null;
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const rec = payload as Record<string, unknown>;
+      if (typeof rec.status === "string" && rec.status.trim()) {
+        accountStatus = rec.status.trim().slice(0, 40);
+      }
+      if (typeof rec.rejection_reason === "string" && rec.rejection_reason.trim()) {
+        rejectionReason = redactString(rec.rejection_reason.trim().slice(0, 500));
+      }
+    }
     return createApiError({
       code: "forbidden",
       status,
       message: extractSafeMessage(payload, "Access to this resource is denied."),
       operationId,
+      ...(accountStatus ? { accountStatus } : {}),
+      ...(rejectionReason ? { rejectionReason } : {}),
     });
   }
   if (status === 404) {
@@ -319,7 +341,8 @@ async function fetchAndReadBodyOnce(
   method: AllowedHttpMethod,
   timeoutMs: number,
   externalSignal?: AbortSignal,
-  body?: FormData
+  body?: FormData | JsonRequestBody,
+  authToken?: string
 ): Promise<FetchBodyOutcome> {
   if (externalSignal?.aborted) {
     return { kind: "cancelled" };
@@ -343,18 +366,28 @@ async function fetchAndReadBodyOnce(
   externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
 
   try {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
     const init: RequestInit = {
       method,
-      headers: {
-        // Never set Content-Type manually for FormData so fetch assigns multipart boundary
-        Accept: "application/json",
-      },
+      headers,
       redirect: "manual",
       cache: "no-store",
       signal: controller.signal,
     };
     if (body !== undefined && method === "POST") {
-      init.body = body;
+      if (body instanceof FormData) {
+        // Never set Content-Type manually for FormData so fetch assigns multipart boundary
+        init.body = body;
+      } else {
+        headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify(body.json);
+      }
     }
 
     const response = await raceWithAbort(fetchImpl(url, init), controller.signal);
@@ -428,6 +461,26 @@ export async function executeApiOperation<ID extends OperationId>(
       allowedMethod: spec.method,
     });
     return err(error);
+  }
+
+  // 2b. Enforce bearer credential presence on authenticated (`self`) operations
+  let validatedAuthToken: string | undefined;
+  if (spec.access === "self") {
+    const rawToken = options.authToken?.trim();
+    if (!rawToken || /[\r\n]/.test(rawToken)) {
+      emitSafeLog(logger, "warn", "api.auth_token_missing", {
+        operationId: spec.id,
+      });
+      return err(
+        createApiError({
+          code: "unauthorized",
+          status: 401,
+          message: "Authentication credential is required.",
+          operationId: spec.id,
+        })
+      );
+    }
+    validatedAuthToken = rawToken;
   }
 
   // 3. Resolve and validate upstream origin config
@@ -534,7 +587,8 @@ export async function executeApiOperation<ID extends OperationId>(
       spec.method,
       effectiveTimeoutMs,
       signal,
-      input.body
+      input.body,
+      validatedAuthToken
     );
     const durationMs = Date.now() - startMs;
 

@@ -4,13 +4,17 @@ import { assertServerOnly } from "./assert-server";
 export type AllowedHttpMethod = "GET" | "POST";
 
 /**
- * Explicit allowlist of reviewed Laravel operations enabled through M07.
+ * Explicit allowlist of reviewed Laravel operations enabled through M08.
  * All unapproved operations remain intentionally excluded until their milestone.
  */
-export type OperationId = "A03" | "A42" | "A43" | "A44";
+export type OperationId = "A01" | "A02" | "A03" | "A04" | "A05" | "A42" | "A43" | "A44";
 
 export type PathParamsMap = {
+  A01: undefined;
+  A02: undefined;
   A03: undefined;
+  A04: undefined;
+  A05: undefined;
   A42: undefined;
   A43: { readonly pitch: number };
   A44: { readonly pitch: number };
@@ -19,7 +23,7 @@ export type PathParamsMap = {
 export interface OperationSpec<ID extends OperationId> {
   readonly id: ID;
   readonly method: AllowedHttpMethod;
-  readonly access: "public";
+  readonly access: "public" | "self";
   /** Static route template safe for structured logging (no user data or query values). */
   readonly routeTemplate: string;
   /**
@@ -96,6 +100,26 @@ export function validatePositiveIntegerId(
 export const OPERATION_ALLOWLIST: {
   readonly [K in OperationId]: OperationSpec<K>;
 } = {
+  A01: {
+    id: "A01",
+    method: "POST",
+    access: "public",
+    routeTemplate: "/api/v1/auth/login",
+    retryable: false,
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/auth/login"),
+  },
+  A02: {
+    id: "A02",
+    method: "POST",
+    access: "public",
+    routeTemplate: "/api/v1/auth/register",
+    retryable: false,
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/auth/register"),
+  },
   A03: {
     id: "A03",
     method: "POST",
@@ -105,6 +129,26 @@ export const OPERATION_ALLOWLIST: {
     mayGenerateRecordsOnRead: false,
     cacheMode: "no-store",
     buildPath: () => ok("/api/v1/auth/tenant/register"),
+  },
+  A04: {
+    id: "A04",
+    method: "GET",
+    access: "self",
+    routeTemplate: "/api/v1/auth/me",
+    retryable: false, // Auth verification is never auto-retried
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/auth/me"),
+  },
+  A05: {
+    id: "A05",
+    method: "POST",
+    access: "self",
+    routeTemplate: "/api/v1/auth/logout",
+    retryable: false, // Logout revocation runs at most once
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/auth/logout"),
   },
   A42: {
     id: "A42",

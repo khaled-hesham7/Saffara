@@ -32,6 +32,10 @@ export interface ApiError {
   readonly retryable: boolean;
   readonly retryAfterMs: number | null;
   readonly operationId: string | null;
+  /** Safe domain status hint extracted from auth refusals (e.g. pending, rejected). */
+  readonly accountStatus?: string | null;
+  /** Safe rejection reason shown only on rejected venue-owner login refusal. */
+  readonly rejectionReason?: string | null;
 }
 
 export type Result<T, E = ApiError> =
@@ -57,6 +61,8 @@ export function createApiError(
     retryable: partial.retryable ?? false,
     retryAfterMs: partial.retryAfterMs ?? null,
     operationId: partial.operationId ?? null,
+    ...(partial.accountStatus !== undefined ? { accountStatus: partial.accountStatus } : {}),
+    ...(partial.rejectionReason !== undefined ? { rejectionReason: partial.rejectionReason } : {}),
   };
 }
 

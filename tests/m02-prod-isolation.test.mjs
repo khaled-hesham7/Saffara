@@ -66,6 +66,14 @@ const FORBIDDEN_MARKERS = [
   "catalog:public:v1",
   "catalog:default:v1",
   "revalidateVenueChange",
+  // M08 server-only session & synthetic review auth markers
+  "SUFFARA_SESSION_SECRET",
+  "SUFFARA_SESSION_SECRET_PREVIOUS",
+  "__Host-suffara_session",
+  "owner-billing@example.test",
+  "Karim Review Player",
+  "review-token-",
+  "AuthFixtureProvider.enabled",
 ];
 
 function walkFiles(dir) {

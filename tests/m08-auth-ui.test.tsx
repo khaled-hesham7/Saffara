@@ -1,0 +1,195 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LoginForm } from "@/features/identity/components/LoginForm";
+import { RegisterPlayerForm } from "@/features/identity/components/RegisterPlayerForm";
+
+const loginMock = vi.fn();
+const registerMock = vi.fn();
+const logoutMock = vi.fn();
+const pushMock = vi.fn();
+const refreshMock = vi.fn();
+
+vi.mock("@/actions/auth/login-action", () => ({
+  loginAction: (...args: unknown[]) => loginMock(...args),
+}));
+vi.mock("@/actions/auth/register-player-action", () => ({
+  registerPlayerAction: (...args: unknown[]) => registerMock(...args),
+}));
+vi.mock("@/actions/auth/logout-action", () => ({
+  logoutAction: (...args: unknown[]) => logoutMock(...args),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock, refresh: refreshMock, replace: vi.fn() }),
+  usePathname: () => "/en/login",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+afterEach(() => {
+  loginMock.mockReset();
+  registerMock.mockReset();
+  logoutMock.mockReset();
+  pushMock.mockReset();
+  refreshMock.mockReset();
+});
+
+describe("M08 P10/P11 LoginForm (S07) & RegisterPlayerForm (S08)", () => {
+  it("LoginForm preserves identifier, clears password on failure, reveals password, prevents double submit, and shows rejection reason", async () => {
+    let resolveLogin!: (val: unknown) => void;
+    loginMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLogin = resolve;
+        })
+    );
+
+    const user = userEvent.setup();
+    render(<LoginForm locale="en" isReviewMode={true} />);
+
+    const idInput = screen.getByLabelText(/Phone number or email/i);
+    const pwInput = screen.getByLabelText(/^Password/i);
+
+    await user.type(idInput, "owner-rejected@example.test");
+    await user.type(pwInput, "MySecret99!");
+    await user.click(screen.getByRole("button", { name: /Show password/i }));
+    expect(pwInput).toHaveAttribute("type", "text");
+    await user.click(screen.getByRole("button", { name: /Hide password/i }));
+    expect(pwInput).toHaveAttribute("type", "password");
+
+    const btn = screen.getByRole("button", { name: /Sign in/i });
+    await user.click(btn);
+    // Attempt a second submit while the first request is still in-flight
+    await user.click(btn);
+    expect(loginMock).toHaveBeenCalledTimes(1);
+
+    resolveLogin({
+      ok: false,
+      outcome: "rejected",
+      source: "review_fixture",
+      rejectionReason: "Address could not be verified",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Address could not be verified/i)).toBeInTheDocument();
+    });
+    expect(loginMock).toHaveBeenCalledTimes(1);
+    expect(idInput).toHaveValue("owner-rejected@example.test");
+    expect(pwInput).toHaveValue(""); // Password MUST be cleared on failure!
+  });
+
+  it("LoginForm renders restricted-owner billing outcome and uncertain logout warning", async () => {
+    loginMock.mockResolvedValueOnce({
+      ok: true,
+      outcome: "suspended",
+      source: "review_fixture",
+      identity: {
+        id: 8004,
+        name: "Tariq Owner",
+        email: "owner-suspended@example.test",
+        phone: "01000000004",
+        status: "active",
+        role: "tenant_owner",
+        permissions: [],
+        tenant: {
+          id: 903,
+          name: "Zamalek Review Club",
+          status: "suspended",
+          rejectionReason: null,
+          subscription: { price: 1500, billingPeriod: "monthly", currency: "EGP", expiresAt: "2026-11-30" },
+        },
+        isBillingRestricted: true,
+        source: "review_fixture",
+      },
+      destination: {
+        kind: "owner_billing_restricted",
+        billingStatus: "suspended",
+        subscription: { price: 1500, billingPeriod: "monthly", currency: "EGP", expiresAt: "2026-11-30" },
+      },
+    });
+    logoutMock.mockResolvedValueOnce({
+      ok: true,
+      localCleared: true,
+      upstreamRevoked: false,
+      uncertain: true,
+    });
+
+    const user = userEvent.setup();
+    render(<LoginForm locale="en" isReviewMode={true} />);
+
+    await user.type(screen.getByLabelText(/Phone number or email/i), "owner-suspended@example.test");
+    await user.type(screen.getByLabelText(/^Password/i), "Secret99!");
+    await user.click(screen.getByRole("button", { name: /Sign in/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Venue subscription suspended/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/1500 EGP/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Sign out/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/server revocation unconfirmed/i)).toBeInTheDocument();
+    });
+    expect(logoutMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("LoginForm shows staff contact-owner guidance with NO billing details", async () => {
+    loginMock.mockResolvedValueOnce({
+      ok: true,
+      outcome: "awaiting_payment",
+      source: "review_fixture",
+      identity: {
+        id: 8006,
+        name: "Mona Staff",
+        email: "staff-billing@example.test",
+        phone: "01000000006",
+        status: "active",
+        role: "tenant_staff",
+        permissions: ["pitches.view"],
+        tenant: { id: 902, name: "Maadi Courts", status: "awaiting_payment", rejectionReason: null, subscription: null },
+        isBillingRestricted: true,
+        source: "review_fixture",
+      },
+      destination: { kind: "staff_contact_owner", reason: "awaiting_payment" },
+    });
+
+    const user = userEvent.setup();
+    render(<LoginForm locale="en" isReviewMode={true} />);
+
+    await user.type(screen.getByLabelText(/Phone number or email/i), "staff-billing@example.test");
+    await user.type(screen.getByLabelText(/^Password/i), "Secret99!");
+    await user.click(screen.getByRole("button", { name: /Sign in/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/Contact your venue owner/i).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.queryByText(/Recorded fee/i)).not.toBeInTheDocument();
+  });
+
+  it("RegisterPlayerForm keeps guest browse & venue application links, maps duplicate email (422), and clears password", async () => {
+    registerMock.mockResolvedValueOnce({
+      ok: false,
+      outcome: "validation_error",
+      source: "review_fixture",
+      fieldErrors: { email: ["The email address has already been taken."] },
+    });
+
+    const user = userEvent.setup();
+    render(<RegisterPlayerForm locale="en" isReviewMode={true} />);
+
+    expect(screen.getByRole("link", { name: /Continue browsing as a guest/i })).toHaveAttribute("href", "/en/explore");
+    expect(screen.getByRole("link", { name: /Apply to list your venue/i })).toHaveAttribute("href", "/en/for-venues/apply");
+
+    await user.type(screen.getByLabelText(/Full name/i), "Sample Player");
+    await user.type(screen.getByLabelText(/Phone number/i), "01001234567");
+    await user.type(screen.getByLabelText(/Email address/i), "dup@example.test");
+    const pwInput = screen.getByLabelText(/^Password/i);
+    await user.type(pwInput, "StrongPass99!");
+    await user.click(screen.getByRole("button", { name: /Create account & continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Email address/i)).toHaveAttribute("aria-invalid", "true");
+    });
+    expect(screen.getAllByText(/already registered/i).length).toBeGreaterThanOrEqual(1);
+    expect(pwInput).toHaveValue("");
+  });
+});

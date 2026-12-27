@@ -6,6 +6,7 @@ import { ExploreClient } from "@/features/discovery/components/ExploreClient";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { getExploreVenues } from "@/data/discovery/get-explore-venues";
+import { getCurrentUser } from "@/data/identity/get-current-user";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -76,7 +77,10 @@ export default async function ExplorePage({
   };
 
   const todayIsoDate = getServerTodayIsoDate();
-  const outcome = await getExploreVenues(initialFilters);
+  const [outcome, userState] = await Promise.all([
+    getExploreVenues(initialFilters),
+    getCurrentUser(),
+  ]);
   const dict = getDictionary(lang);
 
   return (
@@ -85,6 +89,7 @@ export default async function ExplorePage({
       activeRoute="explore"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={outcome.source === "review_fixture"}
+      currentUser={userState.status === "authenticated" ? userState.identity : null}
     >
       <ExploreClient
         locale={lang}

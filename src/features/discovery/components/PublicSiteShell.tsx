@@ -1,20 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 import { LocaleSwitcher } from "@/components/foundation/LocaleSwitcher";
 import { MenuIcon } from "@/components/shells/ShellIcons";
 import { Sheet, WhistleMark } from "@/components/suffara";
+import { getAuthCopy } from "@/features/identity/copy";
+import type { SafeUserIdentity } from "@/features/identity/types";
 import type { Locale } from "@/i18n/config";
 import { getDiscoveryCopy } from "../copy";
 import { buildExploreHref, localizePath } from "../utils";
 
 export interface PublicSiteShellProps {
   locale: Locale;
-  activeRoute: "home" | "explore" | "pitch" | "for-venues";
+  activeRoute: "home" | "explore" | "pitch" | "for-venues" | "login" | "register";
   switchLabel: string;
   showReviewBanner?: boolean;
+  /** Optional server-verified safe identity (zero tokens!) for account entry point. */
+  currentUser?: SafeUserIdentity | null;
   children: ReactNode;
 }
 
@@ -30,14 +35,34 @@ export function PublicSiteShell({
   activeRoute,
   switchLabel,
   showReviewBanner = false,
+  currentUser = null,
   children,
 }: PublicSiteShellProps) {
   const copy = getDiscoveryCopy(locale);
+  const authCopy = getAuthCopy(locale);
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Sync cross-tab sign-in / sign-out cleanly without transmitting any account data
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+      return;
+    }
+    const ch = new BroadcastChannel("suffara_auth_events");
+    ch.onmessage = (evt) => {
+      if (evt?.data?.type === "signed_in" || evt?.data?.type === "signed_out") {
+        router.refresh();
+      }
+    };
+    return () => {
+      ch.close();
+    };
+  }, [router]);
 
   const homeHref = localizePath(locale, "/");
   const exploreHref = localizePath(locale, "/explore");
   const venuesHref = localizePath(locale, "/for-venues");
+  const loginHref = localizePath(locale, "/login");
 
   const languageControl = (
     <Suspense
@@ -132,8 +157,26 @@ export function PublicSiteShell({
               </Link>
             </nav>
 
-            {/* Locale switch */}
-            <div className="flex shrink-0 items-center gap-2">{languageControl}</div>
+            {/* Auth entry + Locale switch */}
+            <div className="flex shrink-0 items-center gap-2">
+              {currentUser ? (
+                <Link
+                  href={loginHref}
+                  className="sf-touch-target hidden items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface-selected)] px-3 text-xs font-bold text-[var(--sf-action)] hover:bg-[var(--sf-surface)] sm:inline-flex"
+                >
+                  {authCopy.navAccountLabel}
+                </Link>
+              ) : (
+                <Link
+                  href={loginHref}
+                  aria-current={activeRoute === "login" ? "page" : undefined}
+                  className="sf-touch-target hidden items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-3 text-xs font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)] sm:inline-flex"
+                >
+                  {authCopy.navSignIn}
+                </Link>
+              )}
+              {languageControl}
+            </div>
           </div>
 
           {/* Mobile & tablet primary links (omitted on Home so hero buttons are NOT duplicated above the fold) */}
@@ -309,6 +352,13 @@ export function PublicSiteShell({
             className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
           >
             {copy.navForVenues}
+          </Link>
+          <Link
+            href={loginHref}
+            onClick={() => setDrawerOpen(false)}
+            className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
+          >
+            {currentUser ? authCopy.navAccountLabel : authCopy.navSignIn}
           </Link>
         </nav>
       </Sheet>

@@ -98,7 +98,7 @@ describe("M05 allowlist, method restrictions, and path parameter binding", () =>
     const fetchSpy = vi.fn();
 
     const disallowedOp = await executeApiOperation(
-      { operationId: "A01" as "A42", pathParams: undefined },
+      { operationId: "A19" as "A42", pathParams: undefined },
       { config: TEST_CONFIG, fetchImpl: fetchSpy }
     );
     expect(disallowedOp.ok).toBe(false);

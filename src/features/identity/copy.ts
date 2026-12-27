@@ -1,0 +1,390 @@
+import type { Locale } from "@/i18n/config";
+import type { AuthOutcomeKind } from "./types";
+import type { AuthFieldErrorCode } from "./validators";
+
+export interface AuthCopy {
+  readonly loginMetaTitle: string;
+  readonly loginMetaDesc: string;
+  readonly registerMetaTitle: string;
+  readonly registerMetaDesc: string;
+  readonly loginEyebrow: string;
+  readonly loginTitle: string;
+  readonly loginSubtitle: string;
+  readonly registerEyebrow: string;
+  readonly registerTitle: string;
+  readonly registerSubtitle: string;
+  readonly identifierLabel: string;
+  readonly identifierPlaceholder: string;
+  readonly passwordLabel: string;
+  readonly passwordHintLogin: string;
+  readonly passwordHintRegister: string;
+  readonly showPassword: string;
+  readonly hidePassword: string;
+  readonly nameLabel: string;
+  readonly phoneLabel: string;
+  readonly phoneHint: string;
+  readonly emailLabel: string;
+  readonly signInButton: string;
+  readonly signingInButton: string;
+  readonly createAccountButton: string;
+  readonly creatingAccountButton: string;
+  readonly noAccountPrompt: string;
+  readonly createPlayerLink: string;
+  readonly haveAccountPrompt: string;
+  readonly signInLink: string;
+  readonly browseGuestLink: string;
+  readonly venueOwnerPrompt: string;
+  readonly venueOwnerApplyLink: string;
+  readonly errorSummaryTitle: string;
+  readonly reviewBannerTitle: string;
+  readonly reviewBannerBody: string;
+  readonly fieldErrors: Readonly<Record<AuthFieldErrorCode, string>>;
+  readonly dupEmailError: string;
+  readonly dupPhoneError: string;
+  readonly outcomes: Readonly<
+    Record<
+      Exclude<AuthOutcomeKind, "active">,
+      { readonly title: string; readonly body: string }
+    >
+  >;
+  readonly rejectionReasonLabel: string;
+  readonly signedInTitle: string;
+  readonly signedInRoleLabel: string;
+  readonly signedInVenueLabel: string;
+  readonly roleNames: Readonly<{
+    player: string;
+    tenant_owner: string;
+    tenant_staff: string;
+    super_admin: string;
+  }>;
+  readonly deferredPartnerTitle: string;
+  readonly deferredPartnerBody: string;
+  readonly deferredAdminTitle: string;
+  readonly deferredAdminBody: string;
+  readonly ownerBillingAwaitingTitle: string;
+  readonly ownerBillingSuspendedTitle: string;
+  readonly ownerBillingBody: string;
+  readonly ownerBillingPriceLabel: string;
+  readonly ownerBillingExpiryLabel: string;
+  readonly ownerBillingNoExpiry: string;
+  readonly staffContactOwnerTitle: string;
+  readonly staffContactOwnerBody: string;
+  readonly staffContactOwnerNote: string;
+  readonly signOutButton: string;
+  readonly signingOutButton: string;
+  readonly signedOutConfirmed: string;
+  readonly signedOutUncertainTitle: string;
+  readonly signedOutUncertainBody: string;
+  readonly sessionExpiredTitle: string;
+  readonly sessionExpiredBody: string;
+  readonly goToExplore: string;
+  readonly goToForVenues: string;
+  readonly navSignIn: string;
+  readonly navAccountLabel: string;
+  readonly navSignOut: string;
+  readonly reviewHintsTitle: string;
+}
+
+const AR: AuthCopy = {
+  loginMetaTitle: "تسجيل الدخول | صفّارة",
+  loginMetaDesc: "ادخل لحسابك على صفّارة باستخدام رقم الهاتف أو البريد الإلكتروني.",
+  registerMetaTitle: "إنشاء حساب لاعب | صفّارة",
+  registerMetaDesc: "سجّل حساب لاعب اختياري على صفّارة — يمكنك أيضاً التصفّح والاتصال كزائر.",
+  loginEyebrow: "الدخول الآمن",
+  loginTitle: "أهلاً بعودتك إلى صفّارة",
+  loginSubtitle: "أدخل رقم هاتفك أو بريدك الإلكتروني وكلمة المرور للمتابعة.",
+  registerEyebrow: "حساب لاعب اختياري",
+  registerTitle: "أنشئ حساب لاعب على صفّارة",
+  registerSubtitle: "التسجيل اختياري بالكامل — يمكنك تصفّح الملاعب والاتصال مباشرة كزائر بدون حساب.",
+  identifierLabel: "رقم الهاتف أو البريد الإلكتروني",
+  identifierPlaceholder: "01001234567 أو name@example.com",
+  passwordLabel: "كلمة المرور",
+  passwordHintLogin: "نُبقي بيانات الدخول في جلسة خادم محمية ولا نحفظها في المتصفح.",
+  passwordHintRegister: "8 أحرف على الأقل.",
+  showPassword: "إظهار كلمة المرور",
+  hidePassword: "إخفاء كلمة المرور",
+  nameLabel: "الاسم الكامل",
+  phoneLabel: "رقم الهاتف",
+  phoneHint: "أدخل الرقم كما هو مع الأصفار الأولى (حتى 20 حرفاً).",
+  emailLabel: "البريد الإلكتروني",
+  signInButton: "تسجيل الدخول",
+  signingInButton: "جاري التحقق...",
+  createAccountButton: "إنشاء الحساب والمتابعة",
+  creatingAccountButton: "جاري إنشاء الحساب...",
+  noAccountPrompt: "ليس لديك حساب؟",
+  createPlayerLink: "أنشئ حساب لاعب اختياري",
+  haveAccountPrompt: "لديك حساب بالفعل؟",
+  signInLink: "تسجيل الدخول",
+  browseGuestLink: "المتابعة كزائر وتصفّح الملاعب",
+  venueOwnerPrompt: "صاحب ملعب أو مجمّع رياضي؟",
+  venueOwnerApplyLink: "قدّم طلب تسجيل ملعبك",
+  errorSummaryTitle: "يُرجى مراجعة بيانات الدخول",
+  reviewBannerTitle: "وضع المعاينة البصرية · حسابات تجريبية معزولة",
+  reviewBannerBody:
+    "تسجيل الدخول هنا محلي للمعاينة فقط ولا يتصل بخادم فعلي. الجلسات محمية بملف تعريف ارتباط مشفّر على الخادم.",
+  fieldErrors: {
+    required: "هذا الحقل مطلوب.",
+    max_length: "النص أطول من الحد المسموح.",
+    min_length: "كلمة المرور يجب أن تكون 8 أحرف على الأقل.",
+    invalid_email: "أدخل بريداً إلكترونياً صحيحاً.",
+  },
+  dupEmailError: "هذا البريد الإلكتروني مسجّل بالفعل — استخدم بريداً آخر أو سجّل الدخول.",
+  dupPhoneError: "رقم الهاتف مسجّل بالفعل — استخدم رقماً آخر أو سجّل الدخول.",
+  outcomes: {
+    invalid_credentials: {
+      title: "بيانات الدخول غير صحيحة",
+      body: "تأكّد من رقم الهاتف أو البريد الإلكتروني وكلمة المرور ثم أعد المحاولة.",
+    },
+    validation_error: {
+      title: "تحقّق من الحقول المطلوبة",
+      body: "يُرجى تصحيح الحقول المحددة أدناه.",
+    },
+    pending: {
+      title: "طلب تسجيل الملعب قيد المراجعة",
+      body: "ما زال طلبك قيد المراجعة الإدارية. لا يمكن الدخول قبل الموافقة والتفعيل — ولا تبدأ التجربة المجانية إلا من تاريخ التفعيل.",
+    },
+    rejected: {
+      title: "لم تتم الموافقة على طلب الملعب",
+      body: "تم رفض طلب الانضمام السابق.",
+    },
+    inactive: {
+      title: "الحساب غير مفعّل حالياً",
+      body: "حسابك متوقف حالياً. إن كنت موظفاً، يُرجى التواصل مع صاحب الملعب لتفعيل حسابك.",
+    },
+    banned: {
+      title: "تم إيقاف الحساب",
+      body: "تم حظر هذا الحساب من الدخول. يُرجى التواصل مع دعم المنصة لمزيد من التفاصيل.",
+    },
+    no_tenant: {
+      title: "لا يوجد ملعب مرتبط بهذا الحساب",
+      body: "تعذّر ربط الحساب بمنشأة مفعّلة. يُرجى التواصل مع مدير الملعب أو الدعم.",
+    },
+    awaiting_payment: {
+      title: "اشتراك الملعب بانتظار التفعيل",
+      body: "تم قبول الطلب، ولكن حالة الاشتراك حالياً بانتظار السداد قبل فتح لوحة التشغيل.",
+    },
+    suspended: {
+      title: "اشتراك الملعب معلّق مؤقتاً",
+      body: "انتهت صلاحية الاشتراك أو تم تعليق المنشأة. يُرجى مراجعة حالة الاشتراك.",
+    },
+    rate_limited: {
+      title: "عدد محاولات كبير",
+      body: "أُرسلت محاولات كثيرة خلال وقت قصير. انتظر قليلاً ثم أعد المحاولة.",
+    },
+    network_error: {
+      title: "تعذّر التأكّد من نتيجة الطلب",
+      body: "حدث انقطاع أو انتهاء مهلة أثناء الاتصال بالخادم. لا نعيد إرسال بيانات التسجيل تلقائياً — تحقّق من اتصالك ثم أعد المحاولة يدوياً.",
+    },
+    config_error: {
+      title: "خدمة الحسابات غير متصلة حالياً",
+      body: "لم يتم تفعيل خادم الحسابات أو مفتاح الجلسات في نسخة التشغيل الحالية. لم يتم إرسال أي بيانات.",
+    },
+    unverified_identity: {
+      title: "تعذّر التحقق من هوية الجلسة",
+      body: "لم نتمكّن من تأكيد بيانات حسابك بشكل موثوق. تم إيقاف الدخول احترازياً — يمكنك المحاولة مجدداً.",
+    },
+    contradictory_identity: {
+      title: "بيانات الحساب غير متسقة",
+      body: "استقبلنا بيانات دور أو منشأة غير مكتملة أو متعارضة. حفاظاً على أمانك لم نمنح أي صلاحيات افتراضية.",
+    },
+    forbidden: {
+      title: "الطلب مرفوض أمنياً",
+      body: "تعذّر قبول هذا الطلب. تأكّد من تحديث الصفحة وإعادة المحاولة من داخل صفّارة.",
+    },
+  },
+  rejectionReasonLabel: "سبب الرفض المسجّل:",
+  signedInTitle: "تم التحقق من هويتك بنجاح",
+  signedInRoleLabel: "الدور الموثّق:",
+  signedInVenueLabel: "المنشأة المرتبطة:",
+  roleNames: {
+    player: "لاعب",
+    tenant_owner: "صاحب ملعب",
+    tenant_staff: "موظف ملعب",
+    super_admin: "إدارة المنصة",
+  },
+  deferredPartnerTitle: "لوحة إدارة الملعب قيد التنفيذ (المرحلة القادمة)",
+  deferredPartnerBody:
+    "تم التحقق من هويتك ودورك بنجاح، لكن شاشات التشغيل اليومي (الجدول والملاعب والموظفين) تُستكمل في المراحل التالية (M11+). يمكنك حالياً تصفّح الموقع أو تسجيل الخروج بأمان.",
+  deferredAdminTitle: "لوحة إدارة المنصة قيد التنفيذ (المرحلة القادمة)",
+  deferredAdminBody:
+    "تم التحقق من صلاحية إدارة المنصة بنجاح، لكن طابور مراجعة الطلبات يُفعّل في المرحلة (M16+). لا تُمنح الإدارة وصولاً لمساحات الملاعب.",
+  ownerBillingAwaitingTitle: "حسابك مقبول وبانتظار إتمام الاشتراك",
+  ownerBillingSuspendedTitle: "اشتراك ملعبك معلّق ويحتاج لتجديد",
+  ownerBillingBody:
+    "هذا الدخول المقيّد مخصّص لصاحب الملعب فقط لإدارة حالة الاشتراك. شاشة تفاصيل الاشتراك (S17) تُستكمل في المرحلة التالية (M09)، ولا توجد أي عمليات دفع أو تجديد متصلة حالياً.",
+  ownerBillingPriceLabel: "قيمة الاشتراك المسجّلة:",
+  ownerBillingExpiryLabel: "تاريخ الانتهاء المسجّل:",
+  ownerBillingNoExpiry: "غير محدد بعد",
+  staffContactOwnerTitle: "تواصل مع صاحب الملعب",
+  staffContactOwnerBody:
+    "لا يمتلك حساب الموظف صلاحية الوصول لصفحة الاشتراك أو السداد. يُرجى التواصل مع صاحب الملعب لمراجعة حالة الحساب والمنشأة.",
+  staffContactOwnerNote: "الوصول لبيانات الاشتراك مقتصر على صاحب الملعب فقط.",
+  signOutButton: "تسجيل الخروج",
+  signingOutButton: "جاري تسجيل الخروج...",
+  signedOutConfirmed: "تم تسجيل خروجك ومسح الجلسة المحلية بنجاح.",
+  signedOutUncertainTitle: "تم مسح جلستك المحلية — تعذّر تأكيد الإلغاء على الخادم",
+  signedOutUncertainBody:
+    "حُذفت الجلسة من هذا المتصفح بالكامل، لكن لم يصل رد مؤكد من الخادم بإلغاء رمز الدخول. إن كنت على جهاز مشترك، يُنصح بتأكيد خروجك عند عودة الاتصال.",
+  sessionExpiredTitle: "انتهت صلاحية الجلسة",
+  sessionExpiredBody: "لم تعد جلستك صالحة (ربما بسبب تسجيل دخول من جهاز آخر أو انتهاء المدة). يُرجى تسجيل الدخول مجدداً.",
+  goToExplore: "تصفّح الملاعب",
+  goToForVenues: "صفحة أصحاب الملاعب",
+  navSignIn: "دخول",
+  navAccountLabel: "الحساب",
+  navSignOut: "خروج",
+  reviewHintsTitle: "حسابات المعاينة التجريبية (لا تظهر في الإنتاج)",
+};
+
+const EN: AuthCopy = {
+  loginMetaTitle: "Sign in | Suffara",
+  loginMetaDesc: "Sign in to Suffara using your phone number or email address.",
+  registerMetaTitle: "Create player account | Suffara",
+  registerMetaDesc: "Create an optional player account on Suffara — or continue browsing as a guest.",
+  loginEyebrow: "Secure sign-in",
+  loginTitle: "Welcome back to Suffara",
+  loginSubtitle: "Enter your phone number or email and password to continue.",
+  registerEyebrow: "Optional player account",
+  registerTitle: "Create a player account",
+  registerSubtitle: "Registration is completely optional — you can browse pitches and call venues directly as a guest.",
+  identifierLabel: "Phone number or email",
+  identifierPlaceholder: "01001234567 or name@example.com",
+  passwordLabel: "Password",
+  passwordHintLogin: "Credentials are exchanged strictly on the server into an encrypted session cookie.",
+  passwordHintRegister: "At least 8 characters.",
+  showPassword: "Show password",
+  hidePassword: "Hide password",
+  nameLabel: "Full name",
+  phoneLabel: "Phone number",
+  phoneHint: "Leading zeros are preserved (up to 20 characters).",
+  emailLabel: "Email address",
+  signInButton: "Sign in",
+  signingInButton: "Verifying...",
+  createAccountButton: "Create account & continue",
+  creatingAccountButton: "Creating account...",
+  noAccountPrompt: "New to Suffara?",
+  createPlayerLink: "Create an optional player account",
+  haveAccountPrompt: "Already have an account?",
+  signInLink: "Sign in",
+  browseGuestLink: "Continue browsing as a guest",
+  venueOwnerPrompt: "Own a football or padel venue?",
+  venueOwnerApplyLink: "Apply to list your venue",
+  errorSummaryTitle: "Please review your sign-in details",
+  reviewBannerTitle: "Visual Review Mode · Isolated Synthetic Accounts",
+  reviewBannerBody:
+    "Sign-in runs locally for visual review only without hitting a live server. Sessions use an encrypted server-managed cookie.",
+  fieldErrors: {
+    required: "This field is required.",
+    max_length: "Value exceeds the maximum allowed length.",
+    min_length: "Password must be at least 8 characters.",
+    invalid_email: "Enter a valid email address.",
+  },
+  dupEmailError: "This email address is already registered — use a different email or sign in.",
+  dupPhoneError: "This phone number is already registered — use a different number or sign in.",
+  outcomes: {
+    invalid_credentials: {
+      title: "Invalid phone/email or password",
+      body: "Double-check your credentials and try again.",
+    },
+    validation_error: {
+      title: "Check highlighted fields",
+      body: "Please correct the fields marked below.",
+    },
+    pending: {
+      title: "Venue application pending review",
+      body: "Your application is still awaiting review. Sign-in is enabled only after approval and activation — your 30-day free trial starts on activation.",
+    },
+    rejected: {
+      title: "Venue application was rejected",
+      body: "Your previous venue onboarding request was not approved.",
+    },
+    inactive: {
+      title: "Account is currently inactive",
+      body: "This account cannot sign in right now. If you are a staff member, please contact your venue owner.",
+    },
+    banned: {
+      title: "Account suspended",
+      body: "This account has been banned from signing in. Please contact platform support.",
+    },
+    no_tenant: {
+      title: "No venue linked to this account",
+      body: "We could not find an affiliated venue for this account. Contact your venue owner or support.",
+    },
+    awaiting_payment: {
+      title: "Venue subscription awaiting payment",
+      body: "Your venue was approved, but subscription activation is still pending before operations open.",
+    },
+    suspended: {
+      title: "Venue subscription suspended",
+      body: "Your venue subscription has expired or been paused. Please review your subscription status.",
+    },
+    rate_limited: {
+      title: "Too many attempts",
+      body: "Please wait a short moment before trying again.",
+    },
+    network_error: {
+      title: "Could not confirm request outcome",
+      body: "A connection issue or timeout interrupted the request. Submissions are never auto-replayed — check your connection and try manually.",
+    },
+    config_error: {
+      title: "Authentication service not connected",
+      body: "The API origin or session secret is not configured in this environment. No credentials were transmitted.",
+    },
+    unverified_identity: {
+      title: "Could not verify session identity",
+      body: "We could not reliably verify your account profile. Access was denied safely — please try signing in again.",
+    },
+    contradictory_identity: {
+      title: "Inconsistent account profile",
+      body: "The returned role or venue affiliation was incomplete or contradictory. No default permissions were granted.",
+    },
+    forbidden: {
+      title: "Request denied",
+      body: "This request could not be accepted. Refresh the page and try again from Suffara.",
+    },
+  },
+  rejectionReasonLabel: "Recorded rejection reason:",
+  signedInTitle: "Identity verified",
+  signedInRoleLabel: "Verified role:",
+  signedInVenueLabel: "Affiliated venue:",
+  roleNames: {
+    player: "Player",
+    tenant_owner: "Venue owner",
+    tenant_staff: "Venue staff",
+    super_admin: "Platform admin",
+  },
+  deferredPartnerTitle: "Venue workspace arrives in an upcoming milestone",
+  deferredPartnerBody:
+    "Your identity and role were verified safely, but the operational dashboard screens (schedule, pitches, staff) are implemented in M11+. You can browse the public site or sign out safely.",
+  deferredAdminTitle: "Admin review workspace arrives in an upcoming milestone",
+  deferredAdminBody:
+    "Your platform admin role was verified safely, but the venue review queue is implemented in M16+. Administrators never receive partner workspace access.",
+  ownerBillingAwaitingTitle: "Approved — subscription activation required",
+  ownerBillingSuspendedTitle: "Venue subscription suspended",
+  ownerBillingBody:
+    "This restricted session grants owner-only subscription visibility. The full subscription screen (S17) arrives in M09 — no live payments or renewals are processed here.",
+  ownerBillingPriceLabel: "Recorded fee:",
+  ownerBillingExpiryLabel: "Recorded expiry:",
+  ownerBillingNoExpiry: "Not set yet",
+  staffContactOwnerTitle: "Contact your venue owner",
+  staffContactOwnerBody:
+    "Staff accounts do not have billing or subscription access. Please ask your venue owner to review the venue status.",
+  staffContactOwnerNote: "Subscription access is strictly owner-only.",
+  signOutButton: "Sign out",
+  signingOutButton: "Signing out...",
+  signedOutConfirmed: "You have been signed out and your local session was cleared.",
+  signedOutUncertainTitle: "Local session cleared — server revocation unconfirmed",
+  signedOutUncertainBody:
+    "Your browser session cookie was removed, but we could not confirm upstream token revocation. If using a shared device, sign in and out again once connectivity returns.",
+  sessionExpiredTitle: "Session expired",
+  sessionExpiredBody: "Your previous session is no longer valid (for example, after signing in elsewhere). Please sign in again.",
+  goToExplore: "Find a pitch",
+  goToForVenues: "For venue owners",
+  navSignIn: "Sign in",
+  navAccountLabel: "Account",
+  navSignOut: "Sign out",
+  reviewHintsTitle: "Synthetic review accounts (excluded from normal production)",
+};
+
+export function getAuthCopy(locale: Locale): AuthCopy {
+  return locale === "en" ? EN : AR;
+}

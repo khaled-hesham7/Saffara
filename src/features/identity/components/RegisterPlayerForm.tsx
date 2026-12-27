@@ -1,0 +1,301 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { registerPlayerAction } from "@/actions/auth/register-player-action";
+import { Button, InlineAlert, TextField } from "@/components/suffara";
+import { localizePath } from "@/features/discovery/utils";
+import type { Locale } from "@/i18n/config";
+import { getAuthCopy } from "../copy";
+import type { AuthOutcomeKind } from "../types";
+import { validatePlayerRegisterInput, type RegisterFieldKey } from "../validators";
+import { broadcastAuthEvent } from "./AccessOutcomePanel";
+
+const FIELD_ORDER: readonly RegisterFieldKey[] = ["name", "phone", "email", "password"];
+
+export interface RegisterPlayerFormProps {
+  locale: Locale;
+  returnTo?: string | null;
+  isReviewMode: boolean;
+}
+
+export function RegisterPlayerForm({
+  locale,
+  returnTo,
+  isReviewMode,
+}: RegisterPlayerFormProps) {
+  const copy = getAuthCopy(locale);
+  const router = useRouter();
+
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<RegisterFieldKey, string>>>({});
+  const [banner, setBanner] = useState<{
+    tone: "danger" | "warning" | "info";
+    title: string;
+    body: string;
+  } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const lockRef = useRef(false);
+
+  const focusFirst = (errs: Partial<Record<RegisterFieldKey, string>>) => {
+    const firstKey = FIELD_ORDER.find((k) => Boolean(errs[k]));
+    if (firstKey) {
+      requestAnimationFrame(() => document.getElementById(`s08-${firstKey}`)?.focus());
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lockRef.current || submitting) return;
+
+    setBanner(null);
+    const rawErrs = validatePlayerRegisterInput({ name, phone, email, password });
+    if (Object.keys(rawErrs).length > 0) {
+      const translated: Partial<Record<RegisterFieldKey, string>> = {};
+      for (const [k, code] of Object.entries(rawErrs) as Array<[RegisterFieldKey, string]>) {
+        if (code in copy.fieldErrors) {
+          translated[k] = copy.fieldErrors[code as keyof typeof copy.fieldErrors];
+        }
+      }
+      setFieldErrors(translated);
+      setBanner({
+        tone: "danger",
+        title: copy.errorSummaryTitle,
+        body: Object.values(translated).filter(Boolean).join(" · "),
+      });
+      focusFirst(translated);
+      return;
+    }
+
+    lockRef.current = true;
+    setSubmitting(true);
+    setFieldErrors({});
+
+    try {
+      const res = await registerPlayerAction({
+        name,
+        phone,
+        email,
+        password,
+        locale,
+        returnTo: returnTo ?? null,
+      });
+
+      if (res.ok && res.destination) {
+        setPassword("");
+        broadcastAuthEvent("signed_in");
+        const href =
+          res.destination.kind === "redirect"
+            ? res.destination.href
+            : localizePath(locale, "/explore");
+        router.push(href);
+        router.refresh();
+        return;
+      }
+
+      // Clear password on failure, preserve non-secret fields
+      setPassword("");
+
+      const nextErrs: Partial<Record<RegisterFieldKey, string>> = {};
+      if (res.fieldErrors) {
+        for (const [k, msgs] of Object.entries(res.fieldErrors)) {
+          const firstMsg = msgs?.[0];
+          if (!firstMsg) continue;
+          if (k === "email" && /taken|registered|unique/i.test(firstMsg)) {
+            nextErrs.email = copy.dupEmailError;
+          } else if (k === "phone" && /taken|registered|unique/i.test(firstMsg)) {
+            nextErrs.phone = copy.dupPhoneError;
+          } else if (firstMsg in copy.fieldErrors) {
+            nextErrs[k as RegisterFieldKey] =
+              copy.fieldErrors[firstMsg as keyof typeof copy.fieldErrors];
+          } else {
+            nextErrs[k as RegisterFieldKey] = firstMsg;
+          }
+        }
+        setFieldErrors(nextErrs);
+      }
+
+      const key = (res.outcome === "active" ? "unverified_identity" : res.outcome) as Exclude<
+        AuthOutcomeKind,
+        "active"
+      >;
+      const mapped = copy.outcomes[key] ?? copy.outcomes.network_error;
+      setBanner({
+        tone: key === "network_error" || key === "rate_limited" ? "warning" : key === "config_error" ? "info" : "danger",
+        title: mapped.title,
+        body:
+          Object.values(nextErrs).filter(Boolean).join(" · ") || mapped.body,
+      });
+      focusFirst(nextErrs);
+    } catch {
+      setPassword("");
+      setBanner({
+        tone: "warning",
+        title: copy.outcomes.network_error.title,
+        body: copy.outcomes.network_error.body,
+      });
+    } finally {
+      lockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section className="mx-auto max-w-[36rem] rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8 space-y-6">
+      <div className="space-y-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-[var(--sf-action)]">
+          {copy.registerEyebrow}
+        </p>
+        <h1 className="text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
+          {copy.registerTitle}
+        </h1>
+        <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+          {copy.registerSubtitle}
+        </p>
+      </div>
+
+      {isReviewMode ? (
+        <InlineAlert
+          tone="info"
+          title={copy.reviewBannerTitle}
+          description={copy.reviewBannerBody}
+        />
+      ) : null}
+
+      <InlineAlert
+        tone="info"
+        title={copy.venueOwnerPrompt}
+        description={copy.registerSubtitle}
+      />
+
+      {banner ? (
+        <div role="alert" aria-live="polite">
+          <InlineAlert
+            tone={banner.tone}
+            title={banner.title}
+            description={banner.body}
+          />
+        </div>
+      ) : null}
+
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <TextField
+          id="s08-name"
+          name="name"
+          label={copy.nameLabel}
+          value={name}
+          autoComplete="name"
+          required
+          error={fieldErrors.name}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
+          }}
+        />
+
+        <TextField
+          id="s08-phone"
+          name="phone"
+          type="tel"
+          inputMode="tel"
+          dir="ltr"
+          label={copy.phoneLabel}
+          hint={copy.phoneHint}
+          value={phone}
+          autoComplete="tel"
+          required
+          error={fieldErrors.phone}
+          onChange={(e) => {
+            setPhone(e.target.value);
+            if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: undefined }));
+          }}
+        />
+
+        <TextField
+          id="s08-email"
+          name="email"
+          type="email"
+          dir="ltr"
+          label={copy.emailLabel}
+          value={email}
+          autoComplete="email"
+          required
+          error={fieldErrors.email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+          }}
+        />
+
+        <div className="space-y-1">
+          <TextField
+            id="s08-password"
+            name="password"
+            type={showPassword ? "text" : "password"}
+            label={copy.passwordLabel}
+            hint={copy.passwordHintRegister}
+            value={password}
+            autoComplete="new-password"
+            required
+            error={fieldErrors.password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: undefined }));
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            className="text-xs font-semibold text-[var(--sf-action)] underline-offset-2 hover:underline"
+          >
+            {showPassword ? copy.hidePassword : copy.showPassword}
+          </button>
+        </div>
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          fullWidth
+          disabled={submitting}
+        >
+          {submitting ? copy.creatingAccountButton : copy.createAccountButton}
+        </Button>
+      </form>
+
+      <div className="space-y-3 border-t border-[var(--sf-divider)] pt-5 text-sm">
+        <p>
+          <Link
+            href={localizePath(locale, "/explore")}
+            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
+          >
+            {copy.browseGuestLink}
+          </Link>
+        </p>
+        <p className="text-[var(--sf-text-secondary)]">
+          {copy.haveAccountPrompt}{" "}
+          <Link
+            href={localizePath(locale, "/login")}
+            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
+          >
+            {copy.signInLink}
+          </Link>
+        </p>
+        <p className="text-[var(--sf-text-secondary)]">
+          {copy.venueOwnerPrompt}{" "}
+          <Link
+            href={localizePath(locale, "/for-venues/apply")}
+            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
+          >
+            {copy.venueOwnerApplyLink}
+          </Link>
+        </p>
+      </div>
+    </section>
+  );
+}

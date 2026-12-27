@@ -16,6 +16,10 @@ const DISABLED_APPLICATION_FIXTURES = path.resolve(
   CONFIG_DIR,
   "src/features/applications/review/ApplicationFixtureProvider.disabled.ts"
 );
+const DISABLED_AUTH_FIXTURES = path.resolve(
+  CONFIG_DIR,
+  "src/features/identity/review/AuthFixtureProvider.disabled.ts"
+);
 
 /**
  * Use Next.js's official phase argument (not process.env.NODE_ENV, which may be
@@ -84,6 +88,10 @@ export default function createNextConfig(phase: string): NextConfig {
           new context.webpack.NormalModuleReplacementPlugin(
             /ApplicationFixtureProvider\.enabled(?:\.ts)?$/,
             DISABLED_APPLICATION_FIXTURES
+          ),
+          new context.webpack.NormalModuleReplacementPlugin(
+            /AuthFixtureProvider\.enabled(?:\.ts)?$/,
+            DISABLED_AUTH_FIXTURES
           )
         );
       }
