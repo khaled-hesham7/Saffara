@@ -1,14 +1,66 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { processVenueApplication } from "@/features/applications/server/application-service";
 import {
+  LOGO_SAFE_UPLOAD_MAX_BYTES,
   MULTIPART_TRANSPORT_MAX_BYTES,
   type ApplicationSimulationMode,
   type PreferredPlan,
   type VenueApplicationFields,
 } from "@/features/applications/types";
-import { isAllowedPreferredPlan } from "@/features/applications/validators";
+import {
+  estimateMultipartBodyBytes,
+  isAllowedPreferredPlan,
+} from "@/features/applications/validators";
 
 export const dynamic = "force-dynamic";
+
+function extractBoundaryLength(contentType: string): number | undefined {
+  const match = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+  const boundary = match?.[1] ?? match?.[2];
+  return boundary ? boundary.length : undefined;
+}
+
+/**
+ * Reads the request body up to `maxBytes` strictly, cancelling the stream
+ * immediately if exceeded — protects against missing, chunked, or forged
+ * Content-Length headers without buffering oversized payloads into memory.
+ */
+async function readBoundedBodyBytes(
+  request: NextRequest,
+  maxBytes: number
+): Promise<{ readonly tooLarge: true } | { readonly tooLarge: false; readonly bytes: Uint8Array }> {
+  if (!request.body) {
+    return { tooLarge: false, bytes: new Uint8Array(0) };
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { tooLarge: true };
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { tooLarge: false, bytes: merged };
+}
 
 const ALLOWED_SIM_MODES = new Set<ApplicationSimulationMode>([
   "pending",
@@ -117,10 +169,33 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 3. Parse multipart FormData safely
+  // 3. Enforce aggregate 4,500,000-byte cap strictly on the raw stream (even without Content-Length!)
+  const contentType = request.headers.get("content-type") ?? "";
+  const bounded = await readBoundedBodyBytes(request, MULTIPART_TRANSPORT_MAX_BYTES);
+  if (bounded.tooLarge) {
+    return NextResponse.json(
+      {
+        ok: false,
+        source: "unconfigured",
+        error: {
+          code: "payload_too_large",
+          status: 413,
+          message: "Application payload exceeds the 4,500,000-byte transport budget.",
+          fieldErrors: { logo: ["request_exceeds_transport_budget"] },
+          retryable: false,
+          retryAfterMs: null,
+          operationId: "A03",
+        },
+      },
+      { status: 413, headers }
+    );
+  }
+
   let fd: FormData;
   try {
-    fd = await request.formData();
+    fd = await new Response(bounded.bytes as unknown as BodyInit, {
+      headers: { "content-type": contentType },
+    }).formData();
   } catch {
     return NextResponse.json(
       {
@@ -137,6 +212,27 @@ export async function POST(request: NextRequest) {
         },
       },
       { status: 400, headers }
+    );
+  }
+
+  // Secondary check using exact multipart framing & multibyte UTF-8 length
+  const boundaryLen = extractBoundaryLength(contentType);
+  if (estimateMultipartBodyBytes(fd, boundaryLen) > MULTIPART_TRANSPORT_MAX_BYTES) {
+    return NextResponse.json(
+      {
+        ok: false,
+        source: "unconfigured",
+        error: {
+          code: "payload_too_large",
+          status: 413,
+          message: "Application payload exceeds the 4,500,000-byte transport budget.",
+          fieldErrors: { logo: ["request_exceeds_transport_budget"] },
+          retryable: false,
+          retryAfterMs: null,
+          operationId: "A03",
+        },
+      },
+      { status: 413, headers }
     );
   }
 
@@ -163,8 +259,8 @@ export async function POST(request: NextRequest) {
   const rawLogo = fd.get("logo");
   const logo = rawLogo instanceof File && rawLogo.size > 0 ? rawLogo : null;
 
-  // Reject oversized total payload if Content-Length was absent (chunked upload)
-  if (logo && logo.size > MULTIPART_TRANSPORT_MAX_BYTES) {
+  // Reject logo independently exceeding 4,000,000 bytes
+  if (logo && logo.size > LOGO_SAFE_UPLOAD_MAX_BYTES) {
     return NextResponse.json(
       {
         ok: false,

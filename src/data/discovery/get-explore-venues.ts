@@ -32,21 +32,26 @@ export interface GetExploreVenuesOptions {
   readonly bypassCache?: boolean;
 }
 
-/** Internal controlled error thrown ONLY inside unstable_cache so errors/empties never cache. */
+/**
+ * Cached envelope stored inside Next.js incremental cache for eligible A42 scopes.
+ * Returning `{ kind: "empty_cleared" }` on a valid HTTP 200 empty response avoids
+ * throwing inside background revalidation (which Next.js catches and retains the
+ * stale removed venue indefinitely). When subsequent callers see `empty_cleared`,
+ * they immediately perform a fresh uncached read so empty business data is never
+ * served from cache and new inventory is discovered on the very next request.
+ */
+type CachedBrowseEnvelope =
+  | { readonly kind: "nonempty"; readonly data: ExplorePitchesResult }
+  | { readonly kind: "empty_cleared" };
+
+/** Internal controlled error thrown ONLY for upstream failures so errors never cache. */
 class UncacheableExploreError extends Error {
   readonly apiError: ApiError | null;
-  readonly isEmpty: boolean;
-  readonly emptyResult: ExplorePitchesResult | null;
 
-  constructor(
-    message: string,
-    opts: { apiError?: ApiError | null; isEmpty?: boolean; emptyResult?: ExplorePitchesResult | null }
-  ) {
+  constructor(message: string, opts: { apiError?: ApiError | null }) {
     super(message);
     this.name = "UncacheableExploreError";
     this.apiError = opts.apiError ?? null;
-    this.isEmpty = opts.isEmpty ?? false;
-    this.emptyResult = opts.emptyResult ?? null;
   }
 }
 
@@ -212,11 +217,12 @@ async function fetchLiveExploreCached(
     readonly sportSlug: string | null;
     readonly citySlug: string | null;
     readonly normalizedInput: ExplorePitchesQueryInput;
-  }
+  },
+  signal?: AbortSignal
 ): Promise<DiscoveryReadOutcome<ExplorePitchesResult>> {
   const namespace = nonSecretOriginNamespace(config.apiOrigin);
 
-  // Derive deterministic tags for this exact scope (entity tags are attached inside key scope)
+  // Derive deterministic tags for this exact scope (static scope tags supported by unstable_cache).
   const baseTags = buildPublicBrowseTags({
     sportSlug: scope.sportSlug,
     citySlug: scope.citySlug,
@@ -224,25 +230,33 @@ async function fetchLiveExploreCached(
     pitchIds: [],
   });
 
+  // Strictly per-invocation local tracker (never module-global or shared across requests).
+  // Allows a cold empty miss to return its fetched empty payload without a second upstream call.
+  let liveEmptyInThisInvocation: ExplorePitchesResult | null = null;
+
   const cachedLoader = unstable_cache(
-    async (): Promise<ExplorePitchesResult> => {
+    async (): Promise<CachedBrowseEnvelope> => {
       // Never pass caller AbortSignal, cookies, or headers into shared cache!
       const res = await explorePitches(scope.normalizedInput, { config });
       if (!res.ok) {
+        // Throw ONLY for real upstream failures so errors never cache and never look like empty lists.
         throw new UncacheableExploreError("Upstream explore error", {
           apiError: res.error,
         });
       }
       if (res.data.venues.length === 0) {
-        throw new UncacheableExploreError("Empty explore result", {
-          isEmpty: true,
-          emptyResult: res.data,
-        });
+        // Return a cleared tombstone instead of throwing so background revalidation
+        // overwrites removed venues cleanly without logging framework errors.
+        liveEmptyInThisInvocation = res.data;
+        return { kind: "empty_cleared" };
       }
-      return projectPublicBrowseResult(res.data);
+      return {
+        kind: "nonempty",
+        data: projectPublicBrowseResult(res.data),
+      };
     },
     [
-      "a42-public-browse",
+      "a42-public-browse-v2",
       PUBLIC_CATALOG_SCHEMA_VERSION,
       namespace,
       scope.scopeKey,
@@ -256,13 +270,24 @@ async function fetchLiveExploreCached(
   );
 
   try {
-    const data = await cachedLoader();
-    return { ok: true, data, source: "live" };
+    const envelope = await cachedLoader();
+    if (envelope.kind === "empty_cleared") {
+      if (liveEmptyInThisInvocation !== null) {
+        return { ok: true, data: liveEmptyInThisInvocation, source: "live" };
+      }
+      // Tombstone hit from a prior empty refresh — bypass immediately to live upstream
+      // so empty business results are never served from cache and new inventory shows up at once.
+      const fresh = await explorePitches(scope.normalizedInput, {
+        config,
+        signal,
+      });
+      return fresh.ok
+        ? { ok: true, data: fresh.data, source: "live" }
+        : { ok: false, error: fresh.error, source: "live" };
+    }
+    return { ok: true, data: envelope.data, source: "live" };
   } catch (err) {
     if (err instanceof UncacheableExploreError) {
-      if (err.isEmpty && err.emptyResult) {
-        return { ok: true, data: err.emptyResult, source: "live" };
-      }
       return {
         ok: false,
         source: "live",
@@ -322,8 +347,9 @@ export async function getExploreVenues(
         };
       }
       // Keep caller AbortSignal strictly outside unstable_cache so one caller
-      // cannot cancel another caller's shared cache fill.
-      return fetchLiveExploreCached(configRes.data, scope);
+      // cannot cancel another caller's shared cache fill (signal is only used if
+      // hitting a cleared tombstone and issuing a direct live upstream read).
+      return fetchLiveExploreCached(configRes.data, scope, options?.signal);
     }
 
     const res = await explorePitches(input, {

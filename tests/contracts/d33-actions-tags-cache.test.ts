@@ -251,4 +251,122 @@ describe("D33 tags, cache eligibility, projection, revalidation, and A03 Server 
       vi.unstubAllEnvs();
     }
   });
+
+  it("D33-FOLLOWUP #2: rejects valid logo + large ASCII or multibyte UTF-8 text exceeding 4,500,000 aggregate bytes and enforces 4,000,000-byte logo boundary", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.SUFFARA_ENABLE_FOUNDATION_REVIEW = "true";
+    try {
+      const makeBase = () => {
+        const fd = new FormData();
+        fd.set("owner_name", "Test Owner");
+        fd.set("owner_phone", "01001234567");
+        fd.set("owner_email", "owner@example.test");
+        fd.set("owner_password", "SecretPass123!");
+        fd.set("name", "Arena X");
+        fd.set("city", "Cairo");
+        fd.set("address", "10 Nile St");
+        fd.set("phone", "01209876543");
+        fd.set("review_sim_mode", "pending");
+        return fd;
+      };
+
+      // Valid 3,804,800-byte PNG + 710,000 ASCII chars -> ~4,516,000 bytes total -> MUST return 413
+      const overTotalAscii = makeBase();
+      overTotalAscii.set(
+        "logo",
+        new File([new Uint8Array(3_804_800)], "valid.png", { type: "image/png" })
+      );
+      overTotalAscii.set("description", "a".repeat(710_000));
+      const asciiRes = await submitVenueApplicationAction(overTotalAscii);
+      expect(asciiRes.ok).toBe(false);
+      expect(asciiRes.error?.status).toBe(413);
+      expect(asciiRes.error?.code).toBe("payload_too_large");
+
+      // Valid 3,804,800-byte PNG + 400,000 Arabic chars (800,000 UTF-8 bytes) -> ~4,606,000 bytes -> MUST return 413
+      const overTotalUtf8 = makeBase();
+      overTotalUtf8.set(
+        "logo",
+        new File([new Uint8Array(3_804_800)], "valid.png", { type: "image/png" })
+      );
+      overTotalUtf8.set("description", "م".repeat(400_000));
+      const utf8Res = await submitVenueApplicationAction(overTotalUtf8);
+      expect(utf8Res.ok).toBe(false);
+      expect(utf8Res.error?.status).toBe(413);
+      expect(utf8Res.error?.code).toBe("payload_too_large");
+
+      // Exact 4,000,000-byte PNG + normal text -> MUST succeed
+      const exactLogo = makeBase();
+      exactLogo.set(
+        "logo",
+        new File([new Uint8Array(4_000_000)], "exact.png", { type: "image/png" })
+      );
+      const exactRes = await submitVenueApplicationAction(exactLogo);
+      expect(exactRes.ok).toBe(true);
+
+      // 4,000,001-byte PNG -> MUST be rejected (no upstream write)
+      const oneOverLogo = makeBase();
+      oneOverLogo.set(
+        "logo",
+        new File([new Uint8Array(4_000_001)], "one-over.png", { type: "image/png" })
+      );
+      const oneOverRes = await submitVenueApplicationAction(oneOverLogo);
+      expect(oneOverRes.ok).toBe(false);
+      expect([413, 422]).toContain(oneOverRes.error?.status);
+
+      // Zero catalog invalidations in any case
+      expect(updateTagMock).not.toHaveBeenCalled();
+      expect(revalidateTagMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("D33-FOLLOWUP #2: retained HTTP handler rejects chunked over-budget payload without Content-Length", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.SUFFARA_ENABLE_FOUNDATION_REVIEW = "true";
+    try {
+      const { POST } = await import("@/app/api/applications/tenant-register/route");
+      const fd = new FormData();
+      fd.set("owner_name", "Test Owner");
+      fd.set("owner_phone", "01001234567");
+      fd.set("owner_email", "owner@example.test");
+      fd.set("owner_password", "SecretPass123!");
+      fd.set("name", "Arena X");
+      fd.set("city", "Cairo");
+      fd.set("address", "10 Nile St");
+      fd.set("phone", "01209876543");
+      fd.set("logo", new File([new Uint8Array(3_804_800)], "valid.png", { type: "image/png" }));
+      fd.set("description", "a".repeat(710_000));
+
+      const rawResp = new Response(fd);
+      const contentType = rawResp.headers.get("content-type") ?? "";
+      const bodyBytes = new Uint8Array(await rawResp.arrayBuffer());
+      expect(bodyBytes.byteLength).toBeGreaterThan(4_500_000);
+
+      // Stream body WITHOUT content-length header (simulating chunked transfer / spoofed header)
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bodyBytes);
+          controller.close();
+        },
+      });
+      const req = new Request("http://127.0.0.1:3007/api/applications/tenant-register", {
+        method: "POST",
+        headers: {
+          "content-type": contentType,
+          host: "127.0.0.1:3007",
+          origin: "http://127.0.0.1:3007",
+        },
+        body: stream,
+        duplex: "half",
+      } as RequestInit & { duplex: "half" });
+
+      const { NextRequest } = await import("next/server");
+      const nextReq = new NextRequest(req);
+      const res = await POST(nextReq);
+      expect(res.status).toBe(413);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

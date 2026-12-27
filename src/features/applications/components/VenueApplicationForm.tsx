@@ -20,6 +20,7 @@ import type {
 } from "../types";
 import {
   buildTenantRegisterFormData,
+  validateAggregateMultipartBudget,
   validateLogoFile,
   validateVenueApplicationInput,
   type ApplicationFieldKey,
@@ -185,6 +186,13 @@ export function VenueApplicationForm({
         translated[k] = copy.fieldErrors[code as keyof typeof copy.fieldErrors];
       }
     }
+    if (!translated.logo) {
+      const fd = buildTenantRegisterFormData(fields, logoFile);
+      const budgetErr = validateAggregateMultipartBudget(fd);
+      if (budgetErr) {
+        translated.logo = copy.requestTooLargeBody;
+      }
+    }
     return translated;
   };
 
@@ -246,14 +254,18 @@ export function VenueApplicationForm({
       const errStatus = payload.error?.status;
 
       if (errStatus === 413 || errCode === "payload_too_large") {
-        setFieldErrors({ logo: copy.payloadTooLargeBody });
+        const isTotalBudget =
+          Array.isArray(payload.error?.fieldErrors?.logo) &&
+          payload.error.fieldErrors.logo.includes("request_exceeds_transport_budget");
+        const sizeMsg = isTotalBudget ? copy.requestTooLargeBody : copy.payloadTooLargeBody;
+        setFieldErrors({ logo: sizeMsg });
         setSubmitBanner({
           tone: "danger",
           title: copy.errorSummaryTitle,
-          description: copy.payloadTooLargeBody,
+          description: sizeMsg,
         });
         setStep("edit");
-        focusFirstError({ logo: copy.payloadTooLargeBody });
+        focusFirstError({ logo: sizeMsg });
         return;
       }
 
@@ -316,7 +328,25 @@ export function VenueApplicationForm({
         title: copy.ambiguousTitle,
         description: payload.error?.message || copy.ambiguousBody,
       });
-    } catch {
+    } catch (err) {
+      // Deterministic framework 413 / body-size rejection MUST show the localized size error,
+      // NOT the ambiguous timeout warning!
+      const msg = err instanceof Error ? err.message : "";
+      const statusCode =
+        typeof err === "object" && err !== null && "statusCode" in err
+          ? (err as { statusCode?: unknown }).statusCode
+          : null;
+      if (statusCode === 413 || /body exceeded .* limit|413|payload too large/i.test(msg)) {
+        setFieldErrors({ logo: copy.requestTooLargeBody });
+        setSubmitBanner({
+          tone: "danger",
+          title: copy.errorSummaryTitle,
+          description: copy.requestTooLargeBody,
+        });
+        setStep("edit");
+        focusFirstError({ logo: copy.requestTooLargeBody });
+        return;
+      }
       // Network interruption: NEVER auto-retry a write mutation!
       setSubmitBanner({
         tone: "warning",

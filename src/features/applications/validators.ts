@@ -3,6 +3,7 @@ import {
   ALLOWED_PREFERRED_PLANS,
   LOGO_LARAVEL_MAX_BYTES,
   LOGO_SAFE_UPLOAD_MAX_BYTES,
+  MULTIPART_TRANSPORT_MAX_BYTES,
   type PreferredPlan,
   type VenueApplicationFields,
 } from "./types";
@@ -11,6 +12,10 @@ import {
  * Pure client-and-server validators mirroring Laravel TenantRegisterRequest at c4b9b20.
  * Zero server-only imports so client forms can validate immediately before upload.
  */
+
+const UTF8_ENCODER = new TextEncoder();
+/** RFC 2046 §5.1.1 maximum boundary length — conservative ceiling for client/action checks. */
+const CONSERVATIVE_BOUNDARY_LENGTH = 70;
 
 export type ApplicationFieldKey =
   | "owner_name"
@@ -40,7 +45,8 @@ export type ApplicationFieldErrorCode =
   | "invalid_plan"
   | "invalid_logo_type"
   | "logo_exceeds_backend_limit"
-  | "logo_exceeds_transport_budget";
+  | "logo_exceeds_transport_budget"
+  | "request_exceeds_transport_budget";
 
 export type ApplicationFieldErrors = Partial<
   Record<ApplicationFieldKey, ApplicationFieldErrorCode>
@@ -221,4 +227,58 @@ export function buildTenantRegisterFormData(
     fd.set("logo", logo);
   }
   return fd;
+}
+
+function utf8ByteLength(value: string): number {
+  return UTF8_ENCODER.encode(value).byteLength;
+}
+
+/**
+ * Estimates the exact HTTP multipart/form-data wire byte length for ALL entries
+ * inside a FormData payload, accounting for multibyte UTF-8 text, filenames,
+ * content types, CRLF delimiters, and multipart boundaries.
+ */
+export function estimateMultipartBodyBytes(
+  formData: FormData,
+  boundaryLength: number = CONSERVATIVE_BOUNDARY_LENGTH
+): number {
+  const safeBoundaryLen = Math.max(16, Math.trunc(boundaryLength));
+  // "--" + boundary + "\r\n"
+  const partBoundaryBytes = 2 + safeBoundaryLen + 2;
+  let total = 0;
+
+  for (const [key, value] of formData.entries()) {
+    total += partBoundaryBytes;
+    const escapedKey = key.replace(/"/g, "%22").replace(/\r|\n/g, " ");
+    if (typeof value === "string") {
+      total += utf8ByteLength(`Content-Disposition: form-data; name="${escapedKey}"\r\n\r\n`);
+      total += utf8ByteLength(value);
+      total += 2; // "\r\n"
+    } else {
+      const escapedName = (value.name || "blob").replace(/"/g, "%22").replace(/\r|\n/g, " ");
+      const contentType = value.type || "application/octet-stream";
+      total += utf8ByteLength(
+        `Content-Disposition: form-data; name="${escapedKey}"; filename="${escapedName}"\r\nContent-Type: ${contentType}\r\n\r\n`
+      );
+      total += value.size;
+      total += 2; // "\r\n"
+    }
+  }
+
+  // Closing boundary: "--" + boundary + "--\r\n"
+  total += 2 + safeBoundaryLen + 4;
+  return total;
+}
+
+/**
+ * Validates the aggregate multipart request size against the approved
+ * 4,500,000-byte total transport budget (including framing and multibyte text).
+ */
+export function validateAggregateMultipartBudget(
+  formData: FormData,
+  boundaryLength?: number
+): ApplicationFieldErrorCode | null {
+  return estimateMultipartBodyBytes(formData, boundaryLength) > MULTIPART_TRANSPORT_MAX_BYTES
+    ? "request_exceeds_transport_budget"
+    : null;
 }

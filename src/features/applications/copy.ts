@@ -73,6 +73,7 @@ export interface ApplicationCopy {
   readonly ambiguousBody: string;
   readonly manualRetryWarning: string;
   readonly payloadTooLargeBody: string;
+  readonly requestTooLargeBody: string;
   // Pending success
   readonly pendingBadge: string;
   readonly pendingTitle: string;
@@ -168,6 +169,8 @@ const AR: ApplicationCopy = {
     "قبل المحاولة مجدداً، تأكّد من استقرار اتصالك أو راجع بريدك الإلكتروني عند التفعيل. إذا كنت متأكداً، يمكنك إعادة الإرسال يدوياً.",
   payloadTooLargeBody:
     "حجم الشعار أو الطلب أكبر من الحد المسموح للرفع المباشر الآمن (4 ميجابايت). استبدل الصورة أو أزلها لإرسال الطلب بدون شعار.",
+  requestTooLargeBody:
+    "إجمالي حجم الطلب (الشعار مع النصوص والبيانات) يتجاوز الحد الأقصى المسموح (4.5 ميجابايت / 4,500,000 بايت). قلّل طول الوصف أو اختر صورة أصغر ثم أعد المحاولة.",
   pendingBadge: "طلب قيد المراجعة",
   pendingTitle: "تم استلام طلب تسجيل ملعبك للمراجعة",
   pendingBody:
@@ -195,6 +198,8 @@ const AR: ApplicationCopy = {
     logo_exceeds_backend_limit: "حجم الصورة يتجاوز حد 5 ميجابايت. اختر صورة أصغر أو أزلها.",
     logo_exceeds_transport_budget:
       "حجم الصورة يتجاوز حد الرفع المباشر الآمن (4 ميجابايت). استبدلها بصورة أصغر أو أرسل بدون شعار.",
+    request_exceeds_transport_budget:
+      "إجمالي حجم الطلب يتجاوز الحد الأقصى المسموح (4.5 ميجابايت / 4,500,000 بايت). قلّل النصوص أو اختر صورة أصغر.",
   },
   dupEmailServerError: "البريد الإلكتروني للمالك مسجّل بالفعل — استخدم بريداً آخر.",
   dupPhoneServerError: "رقم هاتف المالك مسجّل بالفعل — استخدم رقماً آخر.",
@@ -277,6 +282,8 @@ const EN: ApplicationCopy = {
     "Check your connection before trying again manually to avoid duplicate submissions.",
   payloadTooLargeBody:
     "The selected logo or payload exceeds the safe 4 MB direct upload budget. Replace it with a smaller file or remove it to submit without a logo.",
+  requestTooLargeBody:
+    "The total request size (logo plus text fields) exceeds the 4.5 MB (4,500,000-byte) limit. Shorten the text or choose a smaller image and try again.",
   pendingBadge: "Pending review",
   pendingTitle: "Your venue application is pending review",
   pendingBody:
@@ -304,6 +311,8 @@ const EN: ApplicationCopy = {
     logo_exceeds_backend_limit: "Image exceeds the 5 MB limit. Choose a smaller file or remove it.",
     logo_exceeds_transport_budget:
       "Image exceeds the safe 4 MB direct upload budget. Replace it with a smaller file or submit without a logo.",
+    request_exceeds_transport_budget:
+      "Total request size exceeds the 4.5 MB (4,500,000-byte) limit. Shorten the text fields or choose a smaller image.",
   },
   dupEmailServerError: "This owner email address is already registered — please use a different email.",
   dupPhoneServerError: "This owner phone number is already registered — please use a different phone number.",

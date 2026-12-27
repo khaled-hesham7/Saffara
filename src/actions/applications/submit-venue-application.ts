@@ -2,13 +2,17 @@
 
 import { processVenueApplication } from "@/features/applications/server/application-service";
 import {
+  LOGO_SAFE_UPLOAD_MAX_BYTES,
   MULTIPART_TRANSPORT_MAX_BYTES,
   type ApplicationSimulationMode,
   type PreferredPlan,
   type TenantApplicationResult,
   type VenueApplicationFields,
 } from "@/features/applications/types";
-import { isAllowedPreferredPlan } from "@/features/applications/validators";
+import {
+  estimateMultipartBodyBytes,
+  isAllowedPreferredPlan,
+} from "@/features/applications/validators";
 
 /**
  * D33 Server Action for A03 (POST /api/v1/auth/tenant/register).
@@ -63,8 +67,8 @@ export async function submitVenueApplicationAction(
   const rawLogo = formData.get("logo");
   const logo = rawLogo instanceof File && rawLogo.size > 0 ? rawLogo : null;
 
-  // Enforce the approved 4,500,000-byte total transport budget before processing
-  if (logo && logo.size > MULTIPART_TRANSPORT_MAX_BYTES) {
+  // Enforce the independent 4,000,000-byte logo limit before processing
+  if (logo && logo.size > LOGO_SAFE_UPLOAD_MAX_BYTES) {
     return {
       ok: false,
       source: "unconfigured",
@@ -73,6 +77,21 @@ export async function submitVenueApplicationAction(
         status: 413,
         message: "Logo exceeds the supported upload budget.",
         fieldErrors: { logo: ["logo_exceeds_transport_budget"] },
+      },
+    };
+  }
+
+  // Enforce the approved 4,500,000-byte aggregate multipart request budget
+  // (covers ALL entries, multibyte UTF-8 text, filenames, and framing)
+  if (estimateMultipartBodyBytes(formData) > MULTIPART_TRANSPORT_MAX_BYTES) {
+    return {
+      ok: false,
+      source: "unconfigured",
+      error: {
+        code: "payload_too_large",
+        status: 413,
+        message: "Total application request exceeds the 4,500,000-byte transport budget.",
+        fieldErrors: { logo: ["request_exceeds_transport_budget"] },
       },
     };
   }
@@ -132,3 +151,4 @@ export async function submitVenueApplicationAction(
     data: outcome.data,
   };
 }
+

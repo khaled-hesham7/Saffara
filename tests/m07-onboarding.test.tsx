@@ -150,4 +150,51 @@ describe("M07 P09 VenueApplicationForm (S06) via D33 Server Action", () => {
     expect(actionMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/never auto-retry/i)).toBeInTheDocument();
   });
+
+  it("D33-FOLLOWUP #2: blocks valid logo + oversized text exceeding 4,500,000 aggregate bytes and maps thrown 413 body-limit error to size error (not ambiguous warning)", async () => {
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:mock-preview");
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const { fireEvent } = await import("@testing-library/react");
+      const user = userEvent.setup();
+      render(<VenueApplicationForm locale="en" isReviewMode={true} />);
+
+      await fillRequiredValid(user);
+      await user.click(screen.getByRole("button", { name: /Show optional details/i }));
+
+      // Valid 3,804,800-byte PNG
+      const input = screen.getByLabelText(/Venue logo or preview image/i);
+      const validPng = new File([new Uint8Array(3_804_800)], "valid.png", { type: "image/png" });
+      await user.upload(input, validPng);
+
+      // 710,000 ASCII chars via fireEvent.change (fast)
+      const desc = screen.getByLabelText(/Short venue description/i);
+      fireEvent.change(desc, { target: { value: "a".repeat(710_000) } });
+
+      await user.click(screen.getByRole("button", { name: /Review details before submitting/i }));
+      const alertsAfterBlock = screen.getAllByRole("alert");
+      expect(alertsAfterBlock.length).toBeGreaterThanOrEqual(1);
+      expect(alertsAfterBlock[0]).toHaveTextContent(/4\.5 MB|4,500,000/i);
+      expect(actionMock).not.toHaveBeenCalled();
+
+      // Now reduce description to valid length, proceed to review, and simulate server 413 body-limit exception
+      fireEvent.change(desc, { target: { value: "Short description" } });
+      actionMock.mockRejectedValueOnce(new Error("Body exceeded 4500000b limit."));
+      await user.click(screen.getByRole("button", { name: /Review details before submitting/i }));
+      await user.click(screen.getByRole("button", { name: /Submit application for review/i }));
+
+      await waitFor(() => {
+        const alertsAfter413 = screen.getAllByRole("alert");
+        expect(alertsAfter413.length).toBeGreaterThanOrEqual(1);
+        expect(alertsAfter413[0]).toHaveTextContent(/4\.5 MB|4,500,000/i);
+      });
+      expect(screen.queryByText(/Submission outcome could not be confirmed/i)).not.toBeInTheDocument();
+    } finally {
+      URL.createObjectURL = origCreateObjectUrl;
+      URL.revokeObjectURL = origRevokeObjectUrl;
+    }
+  });
 });

@@ -29,8 +29,10 @@ export default function createNextConfig(phase: string): NextConfig {
   return {
     experimental: {
       serverActions: {
-        // Supports 4,000,000-byte logo + text fields + multipart overhead (4,500,000-byte budget)
-        bodySizeLimit: "4.5mb",
+        // Exact decimal ceiling matching MULTIPART_TRANSPORT_MAX_BYTES (4,500,000 bytes).
+        // Note: Next.js parses "4.5mb" as 4.5 MiB (4,718,592 bytes), which exceeds the budget;
+        // numeric 4_500_000 passes TypeScript SizeLimit, Zod config schema, and bytes.parse().
+        bodySizeLimit: 4_500_000,
       },
     },
     images: {
