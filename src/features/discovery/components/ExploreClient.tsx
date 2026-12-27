@@ -20,6 +20,7 @@ import type {
   ExplorePitchesQueryInput,
   ExplorePitchesResult,
 } from "../adapters/types";
+import { fetchExploreVenuesClient } from "../client/discovery-api";
 import { getDiscoveryCopy } from "../copy";
 import { MixedTitle } from "./MixedTitle";
 import {
@@ -55,40 +56,6 @@ function formatRate(
     return freeLabel;
   }
   return formatCurrency(value, locale, "EGP");
-}
-
-function toApiSearchParams(
-  filters: ExplorePitchesQueryInput,
-  coords: { lat: number; lng: number } | null
-): URLSearchParams {
-  const params = new URLSearchParams();
-  const put = (key: string, val: string | number | boolean | null | undefined) => {
-    if (val === undefined || val === null || val === "") {
-      return;
-    }
-    params.set(key, typeof val === "boolean" ? (val ? "1" : "0") : String(val));
-  };
-
-  put("search", filters.search);
-  put("city", filters.city);
-  put("sport_type", filters.sportType);
-  put("court_size", filters.courtSize);
-  put("surface_type", filters.surfaceType);
-  put("is_indoor", filters.isIndoor);
-  put("max_price", filters.maxPrice);
-  put("date", filters.date);
-  put("time", filters.time);
-  put("time_from", filters.timeFrom);
-  put("time_to", filters.timeTo);
-  put("sort", filters.sort);
-  put("page", filters.page ?? 1);
-  put("per_page", filters.perPage ?? 15);
-
-  if (coords) {
-    params.set("latitude", String(coords.lat));
-    params.set("longitude", String(coords.lng));
-  }
-  return params;
 }
 
 export function ExploreClient({
@@ -152,7 +119,8 @@ export function ExploreClient({
     async (
       nextFilters: ExplorePitchesQueryInput,
       nextCoords: { readonly lat: number; readonly lng: number } | null,
-      updateUrl: boolean
+      updateUrl: boolean,
+      bypassCache = false
     ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -171,15 +139,12 @@ export function ExploreClient({
       }
 
       try {
-        const qs = toApiSearchParams(
-          nextFilters,
-          nextCoords ? { lat: nextCoords.lat, lng: nextCoords.lng } : null
-        ).toString();
-        const res = await fetch(`/api/discovery/explore?${qs}`, {
-          cache: "no-store",
+        const { ok, payload } = await fetchExploreVenuesClient({
+          filters: nextFilters,
+          coords: nextCoords ? { lat: nextCoords.lat, lng: nextCoords.lng } : null,
+          bypassCache,
           signal: controller.signal,
         });
-        const payload = await res.json();
 
         if (!guardRef.current.isCurrent(token)) {
           return;
@@ -189,14 +154,14 @@ export function ExploreClient({
           setSource(payload.source);
         }
 
-        if (!res.ok || !payload.ok) {
+        if (!ok || !payload.ok || !payload.data) {
           setLastFailedRequest({ filters: nextFilters, coords: nextCoords });
           setErrorMsg(payload?.error?.message ?? copy.s02ErrorBody);
           return;
         }
 
         setLastFailedRequest(null);
-        setResult(payload.data as ExplorePitchesResult);
+        setResult(payload.data);
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
           return;
@@ -630,7 +595,7 @@ export function ExploreClient({
                     filters: applied,
                     coords,
                   };
-                  void fetchExplore(target.filters, target.coords, false);
+                  void fetchExplore(target.filters, target.coords, false, true);
                 }}
               />
             </div>

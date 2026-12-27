@@ -5,7 +5,7 @@ import type { ExplorePitchesQueryInput } from "@/features/discovery/adapters/typ
 import { ExploreClient } from "@/features/discovery/components/ExploreClient";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
-import { readExploreVenues } from "@/features/discovery/server/discovery-service";
+import { getExploreVenues } from "@/data/discovery/get-explore-venues";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -76,7 +76,7 @@ export default async function ExplorePage({
   };
 
   const todayIsoDate = getServerTodayIsoDate();
-  const outcome = await readExploreVenues(initialFilters);
+  const outcome = await getExploreVenues(initialFilters);
   const dict = getDictionary(lang);
 
   return (

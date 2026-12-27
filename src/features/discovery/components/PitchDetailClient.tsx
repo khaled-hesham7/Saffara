@@ -19,6 +19,7 @@ import type {
   PlayerAvailableSlotsResult,
   PlayerPitchDetail,
 } from "../adapters/types";
+import { fetchPlayingDateAvailabilityClient } from "../client/discovery-api";
 import { getDiscoveryCopy } from "../copy";
 import { MixedTitle } from "./MixedTitle";
 import {
@@ -264,27 +265,21 @@ export function PitchDetailClient({
       }
 
       try {
-        const params = new URLSearchParams({ playing_date: targetDate });
-        if (useSimulatedChange && source === "review_fixture") {
-          params.set("review_refresh_change", "1");
-        }
-        if (useSimulatedPriorFail && source === "review_fixture") {
-          params.set("review_fail_prior_day", "1");
-        }
-        if (useSimulatedCurrentFail && source === "review_fixture") {
-          params.set("review_fail_current_day", "1");
-        }
-        const res = await fetch(
-          `/api/discovery/pitches/${pitch.id}/available-slots?${params.toString()}`,
-          { cache: "no-store", signal: controller.signal }
-        );
-        const payload = await res.json();
+        const { ok, payload } = await fetchPlayingDateAvailabilityClient({
+          pitchId: pitch.id,
+          playingDate: targetDate,
+          signal: controller.signal,
+          simulateRefreshChange: useSimulatedChange,
+          simulatePriorDayFail: useSimulatedPriorFail,
+          simulateCurrentDayFail: useSimulatedCurrentFail,
+          isReviewFixture: source === "review_fixture",
+        });
 
         if (!guardRef.current.isCurrent(token)) {
           return;
         }
 
-        if (!res.ok || !payload.ok) {
+        if (!ok || !payload.ok || !payload.data) {
           setSlotsError(payload?.error?.message ?? c.s04TimesErrorBody);
           if (selectedSnapshot) {
             setVerificationState("failed");
@@ -292,7 +287,7 @@ export function PitchDetailClient({
           return;
         }
 
-        const nextData = payload.data as PlayingDateAvailabilityPayload;
+        const nextData = payload.data;
         setAvailability(nextData);
 
         if (selectedSnapshot && targetDate === selectedDate) {

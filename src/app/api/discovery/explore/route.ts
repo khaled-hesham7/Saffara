@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { ExplorePitchesQueryInput } from "@/features/discovery/adapters/types";
-import { readExploreVenues } from "@/features/discovery/server/discovery-service";
+import { getExploreVenues } from "@/data/discovery/get-explore-venues";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +53,11 @@ export async function GET(request: NextRequest) {
     maxDistance: sp.get("max_distance"),
   };
 
-  const outcome = await readExploreVenues(input, { signal: request.signal });
+  const bypassCache = sp.get("refresh") === "1";
+  const outcome = await getExploreVenues(input, {
+    signal: request.signal,
+    bypassCache,
+  });
   const headers = { "Cache-Control": "private, no-store" };
 
   if (!outcome.ok) {

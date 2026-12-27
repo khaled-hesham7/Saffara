@@ -27,6 +27,12 @@ export default function createNextConfig(phase: string): NextConfig {
     process.env.SUFFARA_ENABLE_FOUNDATION_REVIEW === "true";
 
   return {
+    experimental: {
+      serverActions: {
+        // Supports 4,000,000-byte logo + text fields + multipart overhead (4,500,000-byte budget)
+        bodySizeLimit: "4.5mb",
+      },
+    },
     images: {
       // Disable Next.js static image imports so *.svg stays strictly typed by src/svg.d.ts
       // instead of being shadowed as `any` by next/image-types/global.

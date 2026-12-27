@@ -5,7 +5,7 @@ import { EmptyState, InlineAlert, WhistleMark } from "@/components/suffara";
 import { MixedTitle } from "@/features/discovery/components/MixedTitle";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getS03Copy, resolveS03Combination } from "@/features/discovery/s03-catalog";
-import { readExploreVenues } from "@/features/discovery/server/discovery-service";
+import { getCuratedScopeExploreVenues } from "@/data/discovery/get-explore-venues";
 import {
   buildExploreHref,
   formatCityLabel,
@@ -43,12 +43,12 @@ export async function generateMetadata({
   const sp = await searchParams;
   const page = parsePositivePage(sp.page);
   const copy = getS03Copy(combo, lang);
-  const outcome = await readExploreVenues({
-    sportType: combo.sport.apiValue,
-    city: combo.city.apiValue,
+  const outcome = await getCuratedScopeExploreVenues(
+    combo.sport.apiValue,
+    combo.city.apiValue,
     page,
-    perPage: 15,
-  });
+    15
+  );
 
   // Index ONLY live verified inventory (never fixtures, empty results, or errors!)
   const isIndexable =
@@ -106,12 +106,12 @@ export default async function SportCityDiscoveryPage({
   const dict = getDictionary(lang);
   const copy = getS03Copy(combo, lang);
 
-  const outcome = await readExploreVenues({
-    sportType: combo.sport.apiValue,
-    city: combo.city.apiValue,
+  const outcome = await getCuratedScopeExploreVenues(
+    combo.sport.apiValue,
+    combo.city.apiValue,
     page,
-    perPage: 15,
-  });
+    15
+  );
 
   const refineHref = buildExploreHref(lang, {
     sportType: combo.sport.apiValue,

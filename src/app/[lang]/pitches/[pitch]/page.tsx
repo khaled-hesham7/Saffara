@@ -9,10 +9,8 @@ import {
 import { PitchDetailClient } from "@/features/discovery/components/PitchDetailClient";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
-import {
-  readPitchDetail,
-  readPitchPlayingDateAvailability,
-} from "@/features/discovery/server/discovery-service";
+import { getPitchDetail } from "@/data/discovery/get-pitch-detail";
+import { getPlayingDateAvailability } from "@/data/discovery/get-playing-date-availability";
 import {
   localizePath,
   validateSafeExploreReturn,
@@ -31,7 +29,7 @@ export async function generateMetadata({
   const lang = normalizeLocale(rawLang);
   if (!lang) return {};
   const copy = getDiscoveryCopy(lang);
-  const detail = await readPitchDetail(pitch);
+  const detail = await getPitchDetail(pitch);
   if (!detail.ok) {
     return {
       title: copy.s04MissingPitchTitle,
@@ -77,7 +75,7 @@ export default async function PitchDetailPage({
   const rawReturn = typeof sp.return_to === "string" ? sp.return_to : null;
   const returnToHref = validateSafeExploreReturn(rawReturn, lang);
 
-  const detailOutcome = await readPitchDetail(pitch);
+  const detailOutcome = await getPitchDetail(pitch);
 
   if (!detailOutcome.ok) {
     return (
@@ -141,7 +139,7 @@ export default async function PitchDetailPage({
   }
 
   // Combine ONLY permitted operating days for the selected actual playing date (D29)
-  const { payload, error } = await readPitchPlayingDateAvailability(
+  const { payload, error } = await getPlayingDateAvailability(
     detailOutcome.data,
     selectedDate,
     {

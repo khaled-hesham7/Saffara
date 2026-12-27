@@ -3,6 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VenueApplicationForm } from "@/features/applications/components/VenueApplicationForm";
 
+const actionMock = vi.fn();
+
+vi.mock("@/actions/applications/submit-venue-application", () => ({
+  submitVenueApplicationAction: (...args: unknown[]) => actionMock(...args),
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/en/for-venues/apply",
@@ -10,6 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 afterEach(() => {
+  actionMock.mockReset();
   vi.restoreAllMocks();
 });
 
@@ -24,42 +31,36 @@ async function fillRequiredValid(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/Venue contact phone/i), "01209876543");
 }
 
-describe("M07 P09 VenueApplicationForm (S06)", () => {
-  it("submits text-only without logo, hides password in editable summary, prevents double submit, and ends at pending review", async () => {
-    const fetchSpy = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      void input;
-      expect(init?.method).toBe("POST");
-      const body = init?.body as FormData;
-      expect(body.get("logo")).toBeNull();
-      expect(body.get("owner_phone")).toBe("01001234567");
-      expect(body.get("phone")).toBe("01209876543");
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          source: "review_fixture",
-          data: {
-            tenant: {
-              id: 9001,
-              name: "Floodlight Test Pitch",
-              slug: "floodlight-test-pitch",
-              companyName: null,
-              logoUrl: null,
-              phone: "01209876543",
-              city: "Cairo",
-              address: "15 Sample Street",
-              description: null,
-              status: "pending",
-              preferredPlan: null,
-              owner: { id: 9501, name: "Sample Owner", status: "inactive" },
-              createdAt: "2026-12-27 16:00:00",
-            },
-            message: "Under review.",
+describe("M07 P09 VenueApplicationForm (S06) via D33 Server Action", () => {
+  it("submits text-only via Server Action without logo, hides password in summary, prevents double submit, and ends at pending review", async () => {
+    actionMock.mockImplementationOnce(async (fd: FormData) => {
+      expect(fd).toBeInstanceOf(FormData);
+      expect(fd.get("logo")).toBeNull();
+      expect(fd.get("owner_phone")).toBe("01001234567");
+      expect(fd.get("phone")).toBe("01209876543");
+      return {
+        ok: true,
+        source: "review_fixture",
+        data: {
+          tenant: {
+            id: 9001,
+            name: "Floodlight Test Pitch",
+            slug: "floodlight-test-pitch",
+            companyName: null,
+            logoUrl: null,
+            phone: "01209876543",
+            city: "Cairo",
+            address: "15 Sample Street",
+            description: null,
+            status: "pending",
+            preferredPlan: null,
+            owner: { id: 9501, name: "Sample Owner", status: "inactive" },
+            createdAt: "2026-12-27 16:00:00",
           },
-        }),
-        { status: 201, headers: { "Content-Type": "application/json" } }
-      );
+          message: "Under review.",
+        },
+      };
     });
-    vi.stubGlobal("fetch", fetchSpy);
 
     const user = userEvent.setup();
     render(<VenueApplicationForm locale="en" isReviewMode={true} />);
@@ -78,33 +79,25 @@ describe("M07 P09 VenueApplicationForm (S06)", () => {
     await waitFor(() => {
       expect(screen.getByText(/Your venue application is pending review/i)).toBeInTheDocument();
     });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(actionMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText("#9001")).toBeInTheDocument();
     expect(screen.getByText(/Inactive until approved/i)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /sign in|login/i })).not.toBeInTheDocument();
   });
 
   it("maps duplicate owner email (422) back to the exact owner email control and handles oversized logos before submit", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            ok: false,
-            source: "review_fixture",
-            error: {
-              code: "validation_error",
-              status: 422,
-              message: "The owner email address has already been taken.",
-              fieldErrors: {
-                owner_email: ["The owner email address has already been taken."],
-              },
-            },
-          }),
-          { status: 422, headers: { "Content-Type": "application/json" } }
-        )
-      )
-    );
+    actionMock.mockResolvedValueOnce({
+      ok: false,
+      source: "review_fixture",
+      error: {
+        code: "validation_error",
+        status: 422,
+        message: "The owner email address has already been taken.",
+        fieldErrors: {
+          owner_email: ["The owner email address has already been taken."],
+        },
+      },
+    });
 
     const user = userEvent.setup();
     render(<VenueApplicationForm locale="en" isReviewMode={true} />);
@@ -131,17 +124,16 @@ describe("M07 P09 VenueApplicationForm (S06)", () => {
   });
 
   it("explains uncertain timeout outcome (504) without auto-retrying", async () => {
-    const fetchSpy = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          ok: false,
-          source: "review_fixture",
-          error: { code: "timeout", status: 504, message: "Timeout" },
-        }),
-        { status: 504, headers: { "Content-Type": "application/json" } }
-      )
-    );
-    vi.stubGlobal("fetch", fetchSpy);
+    actionMock.mockResolvedValueOnce({
+      ok: false,
+      source: "review_fixture",
+      error: {
+        code: "timeout",
+        status: 504,
+        message: "Timeout",
+        fieldErrors: null,
+      },
+    });
 
     const user = userEvent.setup();
     render(<VenueApplicationForm locale="en" isReviewMode={true} />);
@@ -155,7 +147,7 @@ describe("M07 P09 VenueApplicationForm (S06)", () => {
         screen.getByText(/Submission outcome could not be confirmed/i)
       ).toBeInTheDocument();
     });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(actionMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/never auto-retry/i)).toBeInTheDocument();
   });
 });

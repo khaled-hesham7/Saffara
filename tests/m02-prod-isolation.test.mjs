@@ -62,6 +62,10 @@ const FORBIDDEN_MARKERS = [
   "m07-review-pending-venue",
   "simulateReviewApplicationSubmission",
   "ApplicationFixtureProvider",
+  // D33 server-only cache tags & revalidation helpers
+  "catalog:public:v1",
+  "catalog:default:v1",
+  "revalidateVenueChange",
 ];
 
 function walkFiles(dir) {

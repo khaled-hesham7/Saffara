@@ -10,6 +10,7 @@ import {
 } from "@/components/suffara";
 import type { Locale } from "@/i18n/config";
 import { localizePath } from "@/features/discovery/utils";
+import { submitVenueApplicationAction } from "@/actions/applications/submit-venue-application";
 import { getApplicationCopy } from "../copy";
 import type {
   ApplicationSimulationMode,
@@ -229,30 +230,10 @@ export function VenueApplicationForm({
         fd.set("review_sim_mode", simMode);
       }
 
-      const res = await fetch("/api/applications/tenant-register", {
-        method: "POST",
-        body: fd,
-        cache: "no-store",
-      });
+      // Real D33 Server Action for A03 (handles text + optional logo within 4.5mb budget; never auto-retries)
+      const payload = await submitVenueApplicationAction(fd);
 
-      let payload: {
-        ok?: boolean;
-        source?: string;
-        data?: TenantApplicationResult;
-        error?: {
-          code?: string;
-          status?: number | null;
-          message?: string;
-          fieldErrors?: Record<string, string[]> | null;
-        };
-      } = {};
-      try {
-        payload = await res.json();
-      } catch {
-        payload = {};
-      }
-
-      if (res.ok && payload.ok && payload.data) {
+      if (payload.ok && payload.data) {
         // Clear password from memory immediately on confirmed pending outcome!
         setFields((prev) => ({ ...prev, ownerPassword: "" }));
         setPendingResult(payload.data);
@@ -262,7 +243,7 @@ export function VenueApplicationForm({
       }
 
       const errCode = payload.error?.code;
-      const errStatus = payload.error?.status ?? res.status;
+      const errStatus = payload.error?.status;
 
       if (errStatus === 413 || errCode === "payload_too_large") {
         setFieldErrors({ logo: copy.payloadTooLargeBody });

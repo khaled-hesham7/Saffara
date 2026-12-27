@@ -3,11 +3,9 @@ import {
   getServerTodayIsoDate,
   validateAvailableSlotsQuery,
 } from "@/features/discovery/adapters/validators";
-import {
-  readPitchAvailableSlots,
-  readPitchDetail,
-  readPitchPlayingDateAvailability,
-} from "@/features/discovery/server/discovery-service";
+import { getOperatingDaySlots } from "@/data/discovery/get-operating-day-slots";
+import { getPitchDetail } from "@/data/discovery/get-pitch-detail";
+import { getPlayingDateAvailability } from "@/data/discovery/get-playing-date-availability";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +44,7 @@ export async function GET(
   const todayIso = getServerTodayIsoDate();
 
   // Fetch verified pitch opening/closing hours & optional timezone for D29 resolution
-  const detail = await readPitchDetail(pitch);
+  const detail = await getPitchDetail(pitch);
 
   // Actual playing-date mode (combines permitted operating days inside A44 UTC window)
   if (playingDate !== null) {
@@ -94,7 +92,7 @@ export async function GET(
       );
     }
 
-    const { payload, source, error } = await readPitchPlayingDateAvailability(
+    const { payload, source, error } = await getPlayingDateAvailability(
       detail.data,
       trimmedPlayingDate,
       {
@@ -140,7 +138,7 @@ export async function GET(
   const openingTime = detail.ok ? detail.data.openingTime : null;
   const closingTime = detail.ok ? detail.data.closingTime : null;
 
-  const outcome = await readPitchAvailableSlots(
+  const outcome = await getOperatingDaySlots(
     pitch,
     { date: operatingDate, openingTime, closingTime },
     {
