@@ -19,13 +19,15 @@ export interface PublicSiteShellProps {
   showReviewBanner?: boolean;
   /** Minimal boolean auth state (never passes email, phone, permissions, or billing to shell!). */
   isAuthenticated?: boolean;
+  /** Renders the header transparently over a dark full-bleed hero band (defaults to true on Home). */
+  transparentHeroHeader?: boolean;
   children: ReactNode;
 }
 
 /**
  * Redesigned Floodlights public shell (S01–S08):
  * - Single compact header row on BOTH desktop and mobile (zero double stacked bars!).
- * - Transparent dusk overlay header on Home; calm solid surface header on inner pages.
+ * - Transparent dusk overlay header on hero pages; calm solid surface header on inner pages.
  * - Direct owner entry ("سجّل ملعبك" / "List venue") stays visible on mobile without opening a menu.
  * - Clean, quiet footer with zero duplicated marketing copy.
  */
@@ -35,6 +37,7 @@ export function PublicSiteShell({
   switchLabel,
   showReviewBanner = false,
   isAuthenticated = false,
+  transparentHeroHeader,
   children,
 }: PublicSiteShellProps) {
   const copy = getDiscoveryCopy(locale);
@@ -42,7 +45,7 @@ export function PublicSiteShell({
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const isHomeHeroHeader = activeRoute === "home";
+  const isHomeHeroHeader = transparentHeroHeader ?? activeRoute === "home";
 
   // Sync cross-tab sign-in / sign-out cleanly without transmitting any account data
   useEffect(() => {
