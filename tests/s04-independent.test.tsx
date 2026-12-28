@@ -158,3 +158,55 @@ it('does not allow reselecting a removed midnight slot from its previous snapsho
         await user.click(gone);
     expect(call()).toBe(false);
 });
+
+it('does not verify a retained midnight slot if its read fails while another price changes', async () => {
+  const s22 = makeSlot({id:4,actualDate:day,startTime:"22:00",endTime:"23:00"});
+  const start = makePayload(day,[s22,s23]);
+  const changed = makePayload(day,[s22,{...s23,onlinePrice:380}]);
+  const f = vi.fn().mockResolvedValueOnce(res(nextNight))
+    .mockResolvedValueOnce(res(changed)).mockRejectedValueOnce(new Error('next day offline'));
+  vi.stubGlobal('fetch',f);
+  const user = mount(start);
+  await midnight(user);
+  await user.click(btn(refresh));
+  await waitFor(()=>expect(f).toHaveBeenCalledTimes(3));
+  expect(call()).toBe(false);
+  await user.click(await screen.findByRole('button',{name:/10:00 PM.*11:00 PM/i}));
+  const accept = screen.queryByRole('button',{name:/Confirm updated price|Accept updated/i});
+  if (accept) await user.click(accept);
+  expect(call()).toBe(false);
+});
+
+it('does not allow a previously loaded but unselected midnight slot to survive a refresh that removes it', async () => {
+  let available = true;
+  vi.stubGlobal('fetch', vi.fn(async (url:string) => {
+    if (String(url).includes('playing_date='+tom)) {
+      return res(available ? nextNight : makePayload(tom,[]));
+    }
+    return res(night);
+  }));
+  const user=mount(night);
+  await user.click(btn(/11:00 PM.*12:00 AM/i));
+  await user.click(btn(/Load times after midnight/i));
+  await screen.findByRole("button",{name:/12:00 AM.*1:00 AM/i});
+  available=false;
+  await user.click(btn(refresh));
+  await screen.findByRole("button",{name:/11:00 PM.*12:00 AM/i});
+  const stale = screen.queryByRole('button',{name:/12:00 AM.*1:00 AM/i});
+  if(stale) await user.click(stale);
+  const selected = document.querySelectorAll('button[aria-pressed="true"]:not([aria-label])');
+  expect(selected.length===2 && call()).toBe(false);
+});
+
+it('keeps the range unverified if a second refresh fails before price acceptance', async () => {
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(res(next)).mockRejectedValueOnce(new Error('offline')));
+  const user=mount();
+  await pair(user);
+  await user.click(btn(refresh));
+  await screen.findByRole('button',{name:/Confirm updated price|Accept updated/i});
+  await user.click(btn(refresh));
+  expect(call()).toBe(false);
+  const accept=screen.queryByRole('button',{name:/Confirm updated price|Accept updated/i});
+  if(accept) await user.click(accept);
+  expect(call()).toBe(false);
+});

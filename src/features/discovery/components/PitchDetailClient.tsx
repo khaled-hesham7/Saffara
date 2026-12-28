@@ -231,6 +231,10 @@ export function PitchDetailClient({
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
   const [verificationState, setVerificationState] =
     useState<VerificationState>("idle");
+  // Availability verification is tracked strictly independently of price acknowledgement.
+  const [availabilityStatus, setAvailabilityStatus] = useState<
+    "idle" | "verifying" | "verified" | "failed"
+  >("idle");
   const [dialNotice, setDialNotice] = useState<string | null>(null);
   const [simulateRefreshChange, setSimulateRefreshChange] = useState(false);
   const [simulatePriorDayFail, setSimulatePriorDayFail] = useState(false);
@@ -289,14 +293,16 @@ export function PitchDetailClient({
     continuationDate !== rangeSummary.midnightContinuationDate;
 
   const hasOnlyPriceChangeIssues =
+    availabilityStatus === "verified" &&
     revalidationIssues.length > 0 &&
     revalidationIssues.every((issue) => issue.kind === "price_changed");
 
-  // Time-specific CTA is ONLY enabled when selection is valid, verified, and has zero pending review issues!
+  // Time-specific CTA is ONLY enabled when availability is verified AND zero pending review issues remain!
   const isSelectionVerifiedAndCallReady =
     selectedRange.length > 0 &&
     rangeSummary !== null &&
     selectedSlots.every((slot) => isSlotSelectable(slot)) &&
+    availabilityStatus === "verified" &&
     verificationState === "verified" &&
     revalidationIssues.length === 0;
 
@@ -337,16 +343,21 @@ export function PitchDetailClient({
       setSlotsError(null);
       const c = getDiscoveryCopy(locale);
       if (isRevalidatingActiveRange) {
+        setAvailabilityStatus("verifying");
         setVerificationState("verifying");
       }
 
       try {
-        // Fetch primary target date plus any additional continuation actualDate present in the selected range.
+        // Fetch primary target date, any continuation date inside activeRange,
+        // and any already-loaded continuation date so unselected stale midnight options are always revalidated.
         const datesToRefresh = new Set<string>([targetDate]);
         if (isRevalidatingActiveRange) {
           for (const item of activeRange) {
             datesToRefresh.add(item.actualDate);
           }
+        }
+        if (continuationDate && !overrideRange) {
+          datesToRefresh.add(continuationDate);
         }
 
         const fetchedByDate = new Map<string, PlayingDateAvailabilityPayload | null>();
@@ -386,6 +397,7 @@ export function PitchDetailClient({
         if (!primaryData) {
           setSlotsError(primaryErrorMessage ?? c.s04TimesErrorBody);
           if (isRevalidatingActiveRange) {
+            setAvailabilityStatus("failed");
             setVerificationState("failed");
           }
           return;
@@ -413,14 +425,27 @@ export function PitchDetailClient({
           setSelectedRange([...reval.nextSnapshot]);
           setRevalidationIssues([...reval.issues]);
 
+          const hasUnverified = reval.issues.some((i) => i.kind === "unverified");
+          const hasInvalidated = reval.issues.some(
+            (i) => i.kind === "gone" || i.kind === "details_changed"
+          );
+
           if (reval.status === "verified") {
+            setAvailabilityStatus("verified");
             setVerificationState("verified");
-          } else if (reval.status === "unverified") {
+          } else if (reval.status === "unverified" || hasUnverified) {
+            setAvailabilityStatus("failed");
             setVerificationState("failed");
+          } else if (hasInvalidated) {
+            setAvailabilityStatus("failed");
+            setVerificationState("needs_review");
           } else {
+            // Pure price change: availability is verified, price review still required.
+            setAvailabilityStatus("verified");
             setVerificationState("needs_review");
           }
         } else {
+          setAvailabilityStatus("idle");
           setVerificationState("idle");
           setRevalidationIssues([]);
         }
@@ -433,6 +458,7 @@ export function PitchDetailClient({
         }
         setSlotsError(c.s04TimesErrorBody);
         if (isRevalidatingActiveRange) {
+          setAvailabilityStatus("failed");
           setVerificationState("failed");
         }
       } finally {
@@ -482,6 +508,7 @@ export function PitchDetailClient({
     setIsLoadingContinuation(false);
     setRangeNotice(null);
     setRevalidationIssues([]);
+    setAvailabilityStatus("idle");
     setVerificationState("idle");
     setDialNotice(null);
     setLiveAnnouncement(copy.s04LiveRangeCleared);
@@ -507,6 +534,7 @@ export function PitchDetailClient({
     setIsLoadingContinuation(false);
     setRangeNotice(null);
     setRevalidationIssues([]);
+    setAvailabilityStatus("idle");
     setVerificationState("idle");
     setDialNotice(null);
     void fetchSlotsForDate(
@@ -603,6 +631,7 @@ export function PitchDetailClient({
       setRevalidationIssues([]);
       setRangeNotice(null);
       setDialNotice(null);
+      setAvailabilityStatus("verified");
       setVerificationState("verified");
       const nextSummary = summarizeSlotRange(
         freshSnapshot.map((s) => s.slot),
@@ -655,19 +684,45 @@ export function PitchDetailClient({
 
     if (nextSnapshot.length === 0) {
       setRevalidationIssues([]);
+      setAvailabilityStatus("idle");
       setVerificationState("idle");
       setLiveAnnouncement(copy.s04LiveRangeCleared);
       return;
     }
 
+    // Preserve ALL non-price issues (unverified / gone / details_changed) for any retained slot,
+    // and never let adding or trimming slots override a failed or in-flight availability verification!
+    const retainedIds = new Set(nextSnapshot.map((s) => s.id));
+    const retainedNonPriceIssues = revalidationIssues.filter(
+      (issue) => issue.kind !== "price_changed" && retainedIds.has(issue.snapshot.id)
+    );
     const pendingPriceIssues = getPendingPriceIssues(
       nextSnapshot,
       pitch.currency ?? "EGP"
     );
-    setRevalidationIssues(pendingPriceIssues);
-    if (pendingPriceIssues.length > 0) {
+    const nextIssues = [...retainedNonPriceIssues, ...pendingPriceIssues];
+    const stillHasUnverified = retainedNonPriceIssues.some((i) => i.kind === "unverified");
+    const stillHasInvalidated = retainedNonPriceIssues.some(
+      (i) => i.kind === "gone" || i.kind === "details_changed"
+    );
+
+    setRevalidationIssues(nextIssues);
+
+    const nextAvailability: "idle" | "verifying" | "verified" | "failed" =
+      stillHasUnverified || stillHasInvalidated
+        ? "failed"
+        : availabilityStatus === "failed" || availabilityStatus === "verifying"
+        ? availabilityStatus
+        : "verified";
+    setAvailabilityStatus(nextAvailability);
+
+    if (stillHasUnverified || nextAvailability === "failed") {
+      setVerificationState("failed");
+    } else if (nextAvailability === "verifying") {
+      setVerificationState("verifying");
+    } else if (nextIssues.length > 0) {
       setVerificationState("needs_review");
-    } else if (verificationState !== "failed") {
+    } else {
       setVerificationState("verified");
     }
 
@@ -690,7 +745,8 @@ export function PitchDetailClient({
   };
 
   const handleConfirmUpdatedPrices = () => {
-    if (!hasOnlyPriceChangeIssues) {
+    // Price acknowledgement must NEVER override a failed, in-flight, or unverified availability state!
+    if (!hasOnlyPriceChangeIssues || availabilityStatus !== "verified") {
       return;
     }
     setSelectedRange((prev) => acceptSnapshotPrices(prev, pitch.currency ?? "EGP"));
@@ -1115,6 +1171,24 @@ export function PitchDetailClient({
                       onClick={handleConfirmUpdatedPrices}
                     >
                       {copy.s04ConfirmUpdatedPrice}
+                    </Button>
+                  ) : null}
+                  {availabilityStatus === "failed" &&
+                  revalidationIssues.some((i) => i.kind === "unverified") ? (
+                    <Button
+                      type="button"
+                      className="min-h-[36px] px-3 text-xs"
+                      isPending={isLoadingSlots}
+                      onClick={() =>
+                        void fetchSlotsForDate(
+                          selectedDate,
+                          simulateRefreshChange,
+                          simulatePriorDayFail,
+                          simulateCurrentDayFail
+                        )
+                      }
+                    >
+                      {copy.s02Retry}
                     </Button>
                   ) : null}
                   <Button

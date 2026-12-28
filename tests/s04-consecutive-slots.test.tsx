@@ -718,4 +718,70 @@ describe("S04 consecutive slot selection — PitchDetailClient regression suite"
     expect(screen.queryByRole("button", { name: /12:00 AM.*1:00 AM/i })).not.toBeInTheDocument();
     expect(document.querySelectorAll("button[aria-pressed=true]").length).toBe(0);
   });
+
+  it("recovers cleanly after mixed price change + failed next-day read, stale unselected midnight reload, and failed refresh before price acceptance", async () => {
+    const day = "2026-12-28";
+    const tom = "2026-12-29";
+    const s22 = makeSlot({ id: 501, actualDate: day, startTime: "22:00", endTime: "23:00", onlinePrice: 300 });
+    const s23 = makeSlot({ id: 502, actualDate: day, endActualDate: tom, endsOnNextCalendarDay: true, startTime: "23:00", endTime: "00:00", onlinePrice: 335 });
+    const s00 = makeSlot({ id: 503, operatingDate: day, actualDate: tom, isOvernightRollover: true, startTime: "00:00", endTime: "01:00", onlinePrice: 335 });
+
+    const startDay = makePayload(day, [s22, s23]);
+    const changedDay = makePayload(day, [s22, { ...s23, onlinePrice: 380 }]);
+    const nextDay = makePayload(tom, [s00]);
+
+    let failNext = true;
+    const fetchSpy = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes(`playing_date=${tom}`)) {
+        if (failNext) {
+          throw new Error("next day offline");
+        }
+        return new Response(JSON.stringify({ ok: true, source: "live", data: nextDay }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ ok: true, source: "live", data: changedDay }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={{ ...PITCH_134_SAMPLE, openingTime: "18:00", closingTime: "03:00" }}
+        initialDate={day}
+        todayIsoDate={day}
+        initialAvailability={startDay}
+        initialSlotsError={null}
+        source="live"
+      />
+    );
+
+    // 1. Load next day successfully, select 23:00 + 00:00, then fail next-day read while 23:00 price changes 335 -> 380
+    failNext = false;
+    await user.click(screen.getByRole("button", { name: /11:00 PM.*12:00 AM/i }));
+    await user.click(screen.getByRole("button", { name: /Load times after midnight/i }));
+    await user.click(await screen.findByRole("button", { name: /12:00 AM.*1:00 AM/i }));
+
+    failNext = true;
+    await user.click(screen.getByRole("button", { name: /Refresh times/i }));
+    await waitFor(() => expect(screen.getByText(/could not be verified right now/i)).toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: /Call to confirm time and price/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirm updated price/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Call for general availability/i })).toBeInTheDocument();
+
+    // Recover via inline Retry once next day is back online -> price review MUST STILL be required before calling!
+    failNext = false;
+    await user.click(screen.getByRole("button", { name: /^Retry$/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Confirm updated price/i })).toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: /Call to confirm time and price/i })).not.toBeInTheDocument();
+
+    // Confirm updated price -> total 380 + 335 = 715 unlocked
+    await user.click(screen.getByRole("button", { name: /Confirm updated price/i }));
+    expect(within(document.getElementById("s04-contact-section")!).getByText(/715/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Call to confirm time and price/i })).toBeInTheDocument();
+
+    // Clear resets everything cleanly and next selection works
+    await user.click(within(document.getElementById("s04-contact-section")!).getByRole("button", { name: /Clear selection/i }));
+    await user.click(screen.getByRole("button", { name: /10:00 PM.*11:00 PM/i }));
+    expect(screen.getByRole("link", { name: /Call to confirm time and price/i })).toBeInTheDocument();
+  });
 });
