@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
-import { LocaleSwitcher } from "@/components/foundation/LocaleSwitcher";
+import { LocaleFlag, LocaleSwitcher } from "@/components/foundation/LocaleSwitcher";
 import { MenuIcon } from "@/components/shells/ShellIcons";
 import { ChevronDownIcon, Sheet, WhistleMark } from "@/components/suffara";
 import { getAuthCopy } from "@/features/identity/copy";
@@ -151,7 +151,8 @@ export function PublicSiteShell({
               : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
           )}
         >
-          {isArabic ? "EN" : "ع"}
+          <LocaleFlag locale={locale} />
+          <span className="hidden sm:inline">{isArabic ? "العربية" : "English"}</span>
         </Link>
       }
     >
@@ -161,8 +162,8 @@ export function PublicSiteShell({
         className={twMerge(
           "min-h-[40px] border-0 bg-transparent px-2 text-xs font-bold shadow-none sm:px-2.5",
           isHomeHeroHeader
-            ? "text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-white"
-            : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+            ? "text-white/95 hover:bg-white/10 hover:text-white focus-visible:outline-white"
+            : "text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
         )}
       />
     </Suspense>
