@@ -90,3 +90,4 @@ export async function getOperatingDaySlots(
 
   return { ok: false, error: unconfiguredError(), source: "unconfigured" };
 }
+

@@ -102,3 +102,4 @@ export async function fetchPlayingDateAvailabilityClient(input: {
   const payload = (await res.json()) as ClientAvailabilityResponse;
   return { status: res.status, ok: res.ok, payload };
 }
+

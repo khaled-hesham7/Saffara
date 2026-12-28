@@ -72,3 +72,4 @@ export async function getPitchDetail(
   }
   return readPitchDetailById(idRes.data);
 }
+
