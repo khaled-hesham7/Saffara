@@ -115,9 +115,14 @@ export function PublicSiteShell({
             : "sticky top-0 border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]/95 backdrop-blur-sm text-[var(--sf-text)]"
         )}
       >
-        <div className="mx-auto flex h-16 max-w-[var(--sf-container-public)] items-center justify-between gap-1.5 px-3 sm:h-[4.5rem] sm:gap-2 sm:px-6 lg:px-8">
-          {/* START: Mobile menu + Brand mark */}
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-5">
+        <div
+          className={twMerge(
+            "mx-auto flex h-[4.25rem] max-w-[var(--sf-container-public)] items-center justify-between gap-1.5 px-3 sm:h-[4.75rem] sm:gap-2 sm:px-6 lg:px-8",
+            isHomeHeroHeader ? "border-b border-white/10" : ""
+          )}
+        >
+          {/* START: Mobile menu + Official stacked Suffara brand lockup */}
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-6">
             <button
               type="button"
               aria-label={copy.navMenuOpen}
@@ -135,28 +140,68 @@ export function PublicSiteShell({
             <Link
               href={homeHref}
               className={twMerge(
-                "inline-flex min-h-[44px] items-center gap-2.5 rounded-[var(--sf-radius-control)] pe-1 transition-opacity hover:opacity-90",
+                "inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius-control)] pe-1 transition-opacity hover:opacity-90 sm:gap-2.5",
                 isHomeHeroHeader ? "focus-visible:outline-white" : ""
               )}
             >
               <span
                 className={twMerge(
-                  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--sf-radius-control)]",
+                  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[28%] sm:h-[42px] sm:w-[42px]",
                   isHomeHeroHeader
-                    ? "bg-[var(--sf-campaign-accent)] text-[var(--sf-campaign-on-accent)]"
-                    : "bg-[var(--sf-call)] text-[var(--sf-accent)]"
+                    ? "bg-[var(--sf-campaign-accent)] text-[#062320]"
+                    : "bg-[#062320] text-[var(--sf-campaign-accent)]"
                 )}
               >
-                <WhistleMark className="h-[18px] w-[18px]" />
+                <WhistleMark className="h-[22px] w-[22px] sm:h-[26px] sm:w-[26px]" />
               </span>
-              <span
-                lang="en"
-                className={twMerge(
-                  "sf-bidi-isolate text-[15px] font-extrabold tracking-tight sm:text-lg",
-                  isHomeHeroHeader ? "text-white" : "text-[var(--sf-text)]"
+              <span className="flex flex-col items-start leading-none">
+                {locale === "ar" ? (
+                  <>
+                    <span
+                      className={twMerge(
+                        "text-[15px] font-extrabold leading-[1.08] tracking-tight sm:text-[18px]",
+                        isHomeHeroHeader ? "text-white" : "text-[#062320]"
+                      )}
+                    >
+                      صفّارة
+                    </span>
+                    <span
+                      lang="en"
+                      className={twMerge(
+                        "sf-bidi-isolate mt-0.5 text-[10px] font-semibold tracking-[0.02em] sm:text-[11px]",
+                        isHomeHeroHeader
+                          ? "text-white/85"
+                          : "text-[#062320]/80"
+                      )}
+                    >
+                      Suffara
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span
+                      lang="en"
+                      className={twMerge(
+                        "sf-bidi-isolate text-[16px] font-extrabold leading-[1.05] tracking-tight sm:text-[19px]",
+                        isHomeHeroHeader ? "text-white" : "text-[#062320]"
+                      )}
+                    >
+                      Suffara
+                    </span>
+                    <span
+                      lang="ar"
+                      dir="rtl"
+                      className={twMerge(
+                        "mt-0.5 text-[10px] font-semibold sm:text-[11px]",
+                        isHomeHeroHeader
+                          ? "text-white/80"
+                          : "text-[#062320]/75"
+                      )}
+                    >
+                      صفّارة
+                    </span>
+                  </>
                 )}
-              >
-                Suffara
               </span>
             </Link>
 
@@ -185,9 +230,9 @@ export function PublicSiteShell({
               href={venuesHref}
               aria-current={activeRoute === "for-venues" ? "page" : undefined}
               className={twMerge(
-                "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-sm",
+                "inline-flex min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:min-h-[42px] sm:px-4 sm:text-sm",
                 isHomeHeroHeader
-                  ? "border border-white/35 bg-white/10 text-white backdrop-blur-[2px] hover:bg-white/20 focus-visible:outline-white"
+                  ? "border border-white/30 bg-white/[0.06] text-white backdrop-blur-[2px] hover:bg-white/15 focus-visible:outline-white"
                   : activeRoute === "for-venues"
                   ? "bg-[var(--sf-action)] text-[var(--sf-on-action)]"
                   : "border border-[var(--sf-action)]/30 bg-[var(--sf-surface-selected)] text-[var(--sf-action)] hover:bg-[var(--sf-action)] hover:text-[var(--sf-on-action)]"
@@ -200,7 +245,7 @@ export function PublicSiteShell({
               href={loginHref}
               aria-current={activeRoute === "login" ? "page" : undefined}
               className={twMerge(
-                "hidden min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] px-3 text-xs font-semibold whitespace-nowrap transition-colors sm:inline-flex sm:text-sm",
+                "hidden min-h-[42px] items-center justify-center rounded-[var(--sf-radius-control)] px-3 text-xs font-semibold whitespace-nowrap transition-colors sm:inline-flex sm:text-sm",
                 isHomeHeroHeader
                   ? "text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-white"
                   : isAuthenticated
@@ -228,11 +273,39 @@ export function PublicSiteShell({
           <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
             <div className="space-y-2.5">
               <div className="inline-flex items-center gap-2.5">
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-accent)] text-[var(--sf-on-accent)]">
-                  <WhistleMark className="h-4 w-4" />
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[28%] bg-[var(--sf-accent)] text-[#062320]">
+                  <WhistleMark className="h-[24px] w-[24px]" />
                 </span>
-                <span lang="en" className="sf-bidi-isolate text-base font-extrabold">
-                  Suffara
+                <span className="flex flex-col items-start leading-none">
+                  {locale === "ar" ? (
+                    <>
+                      <span className="text-[17px] font-extrabold leading-[1.08] text-white">
+                        صفّارة
+                      </span>
+                      <span
+                        lang="en"
+                        className="sf-bidi-isolate mt-0.5 text-[11px] font-semibold text-white/80"
+                      >
+                        Suffara
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        lang="en"
+                        className="sf-bidi-isolate text-[18px] font-extrabold leading-[1.05] text-white"
+                      >
+                        Suffara
+                      </span>
+                      <span
+                        lang="ar"
+                        dir="rtl"
+                        className="mt-0.5 text-[11px] font-semibold text-white/75"
+                      >
+                        صفّارة
+                      </span>
+                    </>
+                  )}
                 </span>
               </div>
               <p className="max-w-[38ch] text-xs leading-relaxed text-[#BED2C9] sm:text-sm">

@@ -20,16 +20,17 @@ export function WhistleMark(props: IconProps) {
       width={24}
       height={24}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="square"
-      strokeLinejoin="miter"
+      fill="currentColor"
+      stroke="none"
       aria-hidden="true"
       {...props}
     >
-      <path d="M4 11h8l2.5-3H20v3l-4 1.5a5 5 0 1 1-4.8-3.5" />
-      <circle cx="9.5" cy="14" r="1.5" fill="currentColor" stroke="none" />
+      {/* Official bold geometric Suffara whistle silhouette (evenodd circular bowl cutout) */}
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M9.6 6.4H20.3C20.8 6.4 21.2 6.8 21.2 7.3V10.6C21.2 11.1 20.8 11.5 20.3 11.5H16.05C15.92 15.86 13.08 19.3 9.6 19.3C5.96 19.3 3 16.41 3 12.85C3 9.29 5.96 6.4 9.6 6.4ZM9.6 10.45A2.4 2.4 0 1 0 9.6 15.25A2.4 2.4 0 1 0 9.6 10.45Z"
+      />
     </svg>
   );
 }

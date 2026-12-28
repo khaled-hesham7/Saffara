@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { WhistleMark } from "@/components/suffara";
 import { getCurrentUser } from "@/data/identity/get-current-user";
+import { HeroSearchBar } from "@/features/discovery/components/HeroSearchBar";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { isDiscoveryFixtureBundleEnabled } from "@/features/discovery/review/DiscoveryFixtureProvider.enabled";
@@ -59,6 +61,17 @@ export default async function HomePage({
     { key: "Alexandria", label: lang === "ar" ? "الإسكندرية" : "Alexandria" },
   ];
 
+  const cityOptions = [
+    { value: "", label: copy.s01QuickAllCities },
+    ...cities.map((c) => ({ value: c.key, label: c.label })),
+  ];
+
+  const sportOptions = [
+    { value: "", label: copy.s01QuickAllSports },
+    { value: "football", label: lang === "ar" ? "كرة قدم" : "Football" },
+    { value: "padel", label: lang === "ar" ? "بادل" : "Padel" },
+  ];
+
   const headlineLines = copy.s01HeroTitle.split("\n");
 
   return (
@@ -69,10 +82,17 @@ export default async function HomePage({
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
     >
-      {/* S01 HERO — Desktop: full-bleed Cairo dusk photo with open shadow behind type.
-          Phone (< lg): unblocked upper photo framing players + ball, fading cleanly into solid #062320
-          behind the headline, subtitle, and compact search card (zero text over faces, ball never cut!). */}
-      <section className="sf-on-dark-band relative flex w-full flex-col justify-end overflow-hidden bg-[#062320] text-white lg:min-h-[38rem]">
+      {/* S01 HERO — Desktop fills the entire first screen (100svh) with full-bleed Cairo dusk photo,
+          calm emerald scrim behind the start-aligned display headline, and wide bottom-anchored
+          white search pill with custom accessible dropdowns opening upward.
+          Phone (< lg): unblocked upper photo framing players + ball fading cleanly into #062320. */}
+      <section
+        className={
+          showReviewBanner
+            ? "sf-on-dark-band relative flex w-full flex-col justify-between overflow-hidden bg-[#062320] text-white lg:min-h-[calc(100svh-2.125rem)]"
+            : "sf-on-dark-band relative flex w-full flex-col justify-between overflow-hidden bg-[#062320] text-white lg:min-h-[100svh]"
+        }
+      >
         {/* Mobile upper photographic frame — clear light separation on players, ball fully visible */}
         <div className="pointer-events-none relative h-[16.5rem] w-full overflow-hidden sm:h-[20rem] lg:hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -89,12 +109,10 @@ export default async function HomePage({
                 : "h-full w-full object-cover object-[34%_56%]"
             }
           />
-          {/* Subtle top scrim for transparent header legibility */}
           <div
             aria-hidden="true"
             className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#062320]/80 to-transparent"
           />
-          {/* Clean bottom fade into solid emerald text zone */}
           <div
             aria-hidden="true"
             className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#062320] via-[#062320]/45 to-transparent"
@@ -113,127 +131,86 @@ export default async function HomePage({
             }
             className={
               isEnglish
-                ? "h-full w-full scale-x-[-1] object-cover object-[25%_48%]"
-                : "h-full w-full object-cover object-[24%_48%]"
+                ? "h-full w-full scale-x-[-1] object-cover object-[42%_42%]"
+                : "h-full w-full object-cover object-[42%_42%]"
             }
           />
           <div
             aria-hidden="true"
             className={
               isEnglish
-                ? "absolute inset-0 bg-gradient-to-r from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15"
-                : "absolute inset-0 bg-gradient-to-l from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15"
+                ? "absolute inset-0 bg-gradient-to-r from-[#062320]/92 via-[#062320]/58 via-52% to-[#062320]/22"
+                : "absolute inset-0 bg-gradient-to-l from-[#062320]/92 via-[#062320]/58 via-52% to-[#062320]/22"
             }
           />
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#062320]/80 to-transparent"
+            className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#062320]/80 via-[#062320]/30 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#062320]/75 via-[#062320]/25 to-transparent"
           />
         </div>
 
-        {/* Hero foreground content inside compact 1280px grid */}
-        <div className="relative z-10 mx-auto -mt-4 flex w-full max-w-[var(--sf-container-public)] flex-col gap-5 px-4 pb-8 sm:gap-6 sm:px-6 sm:pb-12 lg:mt-0 lg:gap-7 lg:px-8 lg:pt-32 lg:pb-14">
-          <div className="max-w-[38rem] space-y-4 sm:space-y-5">
-            {/* Restrained single pitch-line signature */}
-            <div className="flex items-center gap-2.5 text-xs font-semibold text-[#CBE2D8] sm:text-sm">
-              <span
-                aria-hidden="true"
-                className="inline-block h-[2px] w-7 bg-[var(--sf-campaign-accent)]"
-              />
-              <span>{copy.s01HeroEyebrow}</span>
+        {/* Hero foreground content — headline vertically centered, wide search bar anchored bottom */}
+        <div className="relative z-10 mx-auto -mt-4 flex w-full flex-1 max-w-[var(--sf-container-public)] flex-col justify-between gap-7 px-4 pb-8 sm:gap-8 sm:px-6 sm:pb-12 lg:mt-0 lg:px-8 lg:pt-28 lg:pb-12">
+          <div className="flex flex-1 flex-col justify-center">
+            <div className="max-w-[36rem] space-y-4 sm:space-y-5">
+              <h1
+                className={
+                  isEnglish
+                    ? "font-[family-name:var(--font-barlow-condensed)] text-[3.25rem] font-bold leading-[0.96] tracking-[-0.01em] text-white sm:text-[4.5rem] lg:text-[5.25rem]"
+                    : "text-[2.5rem] font-extrabold leading-[1.22] text-white sm:text-[3.75rem] lg:text-[4.5rem]"
+                }
+              >
+                {headlineLines.map((line, i) => (
+                  <span key={i} className="block">
+                    {line}
+                  </span>
+                ))}
+              </h1>
+
+              <p className="max-w-[44ch] text-[15px] leading-relaxed text-[#E3EFE9] sm:text-lg">
+                {copy.s01HeroSubtitle}
+              </p>
             </div>
-
-            <h1
-              className={
-                isEnglish
-                  ? "font-[family-name:var(--font-barlow-condensed)] text-[3rem] font-bold leading-[0.98] tracking-[-0.01em] text-white sm:text-[4rem] lg:text-[4.5rem]"
-                  : "text-[2.375rem] font-extrabold leading-[1.28] text-white sm:text-[3.5rem] lg:text-[4rem]"
-              }
-            >
-              {headlineLines.map((line, i) => (
-                <span key={i} className="block">
-                  {line}
-                </span>
-              ))}
-            </h1>
-
-            <p className="max-w-[40ch] text-base leading-relaxed text-[#E3EFE9] sm:text-lg">
-              {copy.s01HeroSubtitle}
-            </p>
           </div>
 
-          {/* Single flat elevated search surface — City + Sport (optional) + ONE lime action! */}
-          <form
+          <HeroSearchBar
             action={exploreHref}
-            method="get"
-            aria-label={copy.s01QuickSearchLabel}
-            className="grid w-full max-w-[46rem] grid-cols-1 gap-3 rounded-[var(--sf-radius-panel)] bg-white p-3 text-[var(--sf-text)] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end sm:p-3.5"
-            style={{ boxShadow: "var(--sf-shadow-menu)" }}
-          >
-            <div className="space-y-1">
-              <label
-                htmlFor="home-city"
-                className="block px-1 text-[11px] font-bold text-[var(--sf-text-secondary)]"
-              >
-                {copy.s01QuickCityLabel}
-              </label>
-              <select
-                id="home-city"
-                name="city"
-                defaultValue=""
-                className="min-h-[44px] w-full rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 text-sm font-semibold text-[var(--sf-text)] hover:border-[var(--sf-action)] ltr:pe-9 rtl:bg-[position:left_0.65rem_center] rtl:pe-3 rtl:ps-9"
-              >
-                <option value="">{copy.s01QuickAllCities}</option>
-                <option value="Cairo">{lang === "ar" ? "القاهرة" : "Cairo"}</option>
-                <option value="Giza">{lang === "ar" ? "الجيزة" : "Giza"}</option>
-                <option value="Alexandria">{lang === "ar" ? "الإسكندرية" : "Alexandria"}</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="home-sport"
-                className="block px-1 text-[11px] font-bold text-[var(--sf-text-secondary)]"
-              >
-                {copy.s01QuickSportLabel}
-              </label>
-              <select
-                id="home-sport"
-                name="sport_type"
-                defaultValue=""
-                className="min-h-[44px] w-full rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 text-sm font-semibold text-[var(--sf-text)] hover:border-[var(--sf-action)] ltr:pe-9 rtl:bg-[position:left_0.65rem_center] rtl:pe-3 rtl:ps-9"
-              >
-                <option value="">{copy.s01QuickAllSports}</option>
-                <option value="football">{lang === "ar" ? "كرة قدم" : "Football"}</option>
-                <option value="padel">{lang === "ar" ? "بادل" : "Padel"}</option>
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              className="min-h-[48px] rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-7 text-sm font-extrabold text-[var(--sf-campaign-on-accent)] transition-opacity hover:opacity-90 sm:whitespace-nowrap sm:text-[15px]"
-            >
-              {copy.s01QuickSubmit}
-            </button>
-          </form>
+            ariaLabel={copy.s01QuickSearchLabel}
+            cityLabel={copy.s01QuickCityLabel}
+            sportLabel={copy.s01QuickSportLabel}
+            submitLabel={copy.s01QuickSubmit}
+            cityOptions={cityOptions}
+            sportOptions={sportOptions}
+          />
         </div>
       </section>
 
-      {/* ONE quiet discovery section: Football & Padel + simple city links (NO second wall of photos!) */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1.5">
-            <h2 className="text-2xl font-bold text-[var(--sf-text)] sm:text-[1.75rem]">
+      {/* Sports discovery section — editorial framed cards with balanced whitespace */}
+      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+        <div className="mb-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+              <span
+                aria-hidden="true"
+                className="inline-block h-[2px] w-6 bg-[var(--sf-campaign-accent)]"
+              />
+              <span>{copy.s01HeroEyebrow}</span>
+            </div>
+            <h2 className="text-2xl font-extrabold tracking-tight text-[var(--sf-text)] sm:text-[2rem]">
               {copy.s01SportsHeading}
             </h2>
-            <p className="max-w-[56ch] text-sm text-[var(--sf-text-secondary)] sm:text-base">
+            <p className="max-w-[56ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
               {copy.s01SportsSubheading}
             </p>
           </div>
 
           <Link
             href={exploreHref}
-            className="inline-flex min-h-[44px] w-fit items-center gap-1.5 text-sm font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
+            className="inline-flex min-h-[44px] w-fit items-center gap-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] px-4 text-sm font-bold text-[var(--sf-text)] transition-colors hover:border-[var(--sf-action)] hover:text-[var(--sf-action)]"
           >
             <span>{isEnglish ? "Browse all pitches" : "تصفّح كل الملاعب"}</span>
             <span aria-hidden="true" className="rtl:rotate-180">
@@ -242,29 +219,35 @@ export default async function HomePage({
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:gap-8">
           <Link
             href={buildExploreHref(lang, { sportType: "football" })}
-            className="group block space-y-3"
+            className="group overflow-hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] transition-all duration-200 hover:border-[var(--sf-action)]/40 hover:shadow-[var(--sf-shadow-menu)]"
           >
-            <div className="aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-media)] bg-[var(--sf-surface-selected)]">
+            <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--sf-surface-selected)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/suffara/sport-football.jpg"
                 alt={copy.s01FootballTitle}
-                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               />
+              <span className="absolute start-4 top-4 rounded-full bg-[#062320]/85 px-3 py-1 text-xs font-bold text-[var(--sf-campaign-accent)] backdrop-blur-sm">
+                {isEnglish ? "5v5 · 7v7" : "خماسي · سباعي"}
+              </span>
             </div>
-            <div className="flex items-baseline justify-between gap-4 px-0.5">
+            <div className="flex items-center justify-between gap-4 p-5 sm:p-6">
               <div className="space-y-1">
-                <h3 className="text-lg font-bold text-[var(--sf-text)] group-hover:text-[var(--sf-action)]">
+                <h3 className="text-xl font-extrabold text-[var(--sf-text)] transition-colors group-hover:text-[var(--sf-action)]">
                   {copy.s01FootballTitle}
                 </h3>
-                <p className="text-sm text-[var(--sf-text-secondary)]">
+                <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
                   {copy.s01FootballDesc}
                 </p>
               </div>
-              <span aria-hidden="true" className="text-lg font-bold text-[var(--sf-action)] rtl:rotate-180">
+              <span
+                aria-hidden="true"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--sf-surface-selected)] text-base font-bold text-[var(--sf-action)] transition-colors group-hover:bg-[var(--sf-action)] group-hover:text-white rtl:rotate-180"
+              >
                 →
               </span>
             </div>
@@ -272,45 +255,51 @@ export default async function HomePage({
 
           <Link
             href={buildExploreHref(lang, { sportType: "padel" })}
-            className="group block space-y-3"
+            className="group overflow-hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] transition-all duration-200 hover:border-[var(--sf-action)]/40 hover:shadow-[var(--sf-shadow-menu)]"
           >
-            <div className="aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-media)] bg-[var(--sf-surface-selected)]">
+            <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--sf-surface-selected)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/suffara/sport-padel.jpg"
                 alt={copy.s01PadelTitle}
-                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               />
+              <span className="absolute start-4 top-4 rounded-full bg-[#062320]/85 px-3 py-1 text-xs font-bold text-[var(--sf-campaign-accent)] backdrop-blur-sm">
+                {isEnglish ? "Indoor · Outdoor" : "مغطى · مكشوف"}
+              </span>
             </div>
-            <div className="flex items-baseline justify-between gap-4 px-0.5">
+            <div className="flex items-center justify-between gap-4 p-5 sm:p-6">
               <div className="space-y-1">
-                <h3 className="text-lg font-bold text-[var(--sf-text)] group-hover:text-[var(--sf-action)]">
+                <h3 className="text-xl font-extrabold text-[var(--sf-text)] transition-colors group-hover:text-[var(--sf-action)]">
                   {copy.s01PadelTitle}
                 </h3>
-                <p className="text-sm text-[var(--sf-text-secondary)]">
+                <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
                   {copy.s01PadelDesc}
                 </p>
               </div>
-              <span aria-hidden="true" className="text-lg font-bold text-[var(--sf-action)] rtl:rotate-180">
+              <span
+                aria-hidden="true"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--sf-surface-selected)] text-base font-bold text-[var(--sf-action)] transition-colors group-hover:bg-[var(--sf-action)] group-hover:text-white rtl:rotate-180"
+              >
                 →
               </span>
             </div>
           </Link>
         </div>
 
-        {/* Simple, restrained city links below sports (NO bulky photo wall!) */}
-        <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--sf-divider)] pt-6">
-          <span className="text-sm font-bold text-[var(--sf-text-secondary)]">
-            {copy.s01CitiesHeading}:
+        {/* Sleek city discovery pill links */}
+        <div className="mt-10 flex flex-wrap items-center gap-3 border-t border-[var(--sf-divider)] pt-7">
+          <span className="me-2 text-sm font-bold text-[var(--sf-text-secondary)]">
+            {copy.s01CitiesHeading}
           </span>
           {cities.map((c) => (
             <Link
               key={c.key}
               href={buildExploreHref(lang, { city: c.key })}
-              className="inline-flex min-h-[44px] items-center gap-1.5 text-base font-bold text-[var(--sf-text)] underline-offset-4 hover:text-[var(--sf-action)] hover:underline"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--sf-divider)] bg-[var(--sf-surface)] px-5 text-sm font-bold text-[var(--sf-text)] transition-colors hover:border-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-action)]"
             >
               <span>{c.label}</span>
-              <span aria-hidden="true" className="text-sm text-[var(--sf-action)] rtl:rotate-180">
+              <span aria-hidden="true" className="text-xs text-[var(--sf-action)] rtl:rotate-180">
                 →
               </span>
             </Link>
@@ -318,19 +307,19 @@ export default async function HomePage({
         </div>
       </section>
 
-      {/* Hairline-divided 3-step explanation (editorial typography, zero boxy card clutter) */}
+      {/* Clean 3-step editorial band */}
       <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]">
-        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-          <div className="mb-8 space-y-1">
-            <h2 className="text-2xl font-bold text-[var(--sf-text)]">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+          <div className="mb-10 space-y-2">
+            <h2 className="text-2xl font-extrabold tracking-tight text-[var(--sf-text)] sm:text-[2rem]">
               {copy.s01HowHeading}
             </h2>
-            <p className="max-w-[58ch] text-sm text-[var(--sf-text-secondary)]">
+            <p className="max-w-[58ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
               {copy.s01HowSubheading}
             </p>
           </div>
 
-          <ol className="grid grid-cols-1 gap-8 md:grid-cols-3 md:gap-10">
+          <ol className="grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-8">
             {[
               { num: "01", title: copy.s01Step1Title, body: copy.s01Step1Body },
               { num: "02", title: copy.s01Step2Title, body: copy.s01Step2Body },
@@ -338,12 +327,14 @@ export default async function HomePage({
             ].map((step) => (
               <li
                 key={step.num}
-                className="space-y-2 border-t-2 border-[var(--sf-action)]/25 pt-4"
+                className="flex flex-col gap-3 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-6"
               >
-                <span className="sf-tabular text-xs font-bold text-[var(--sf-action)]">
+                <span className="sf-tabular inline-flex h-9 w-9 items-center justify-center rounded-[var(--sf-radius-control)] bg-[#062320] text-xs font-extrabold text-[var(--sf-campaign-accent)]">
                   {step.num}
                 </span>
-                <h3 className="text-base font-bold text-[var(--sf-text)]">{step.title}</h3>
+                <h3 className="text-lg font-extrabold text-[var(--sf-text)]">
+                  {step.title}
+                </h3>
                 <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
                   {step.body}
                 </p>
@@ -353,30 +344,37 @@ export default async function HomePage({
         </div>
       </section>
 
-      {/* Calm owner invitation band (quiet typographic row, no second lime slab!) */}
-      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-canvas)]">
-        <div className="mx-auto flex max-w-[var(--sf-container-public)] flex-col gap-5 px-4 py-12 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-14 lg:px-8">
-          <div className="space-y-1.5">
-            <p className="text-xs font-bold text-[var(--sf-action)]">
-              {copy.s05TrialBadge}
-            </p>
-            <h2 className="text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
-              {copy.s01OwnerBandTitle}
-            </h2>
-            <p className="max-w-[54ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]">
-              {copy.s01OwnerBandBody}
-            </p>
-          </div>
+      {/* Dark emerald owner invitation band matching brand identity */}
+      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+        <div className="relative overflow-hidden rounded-[1.5rem] bg-[#062320] px-6 py-10 text-white sm:px-10 sm:py-12 lg:px-14 lg:py-14">
+          <div className="relative z-10 flex flex-col gap-7 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
+              <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[28%] bg-[var(--sf-campaign-accent)] text-[#062320]">
+                <WhistleMark className="h-7 w-7" />
+              </span>
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-[var(--sf-campaign-accent)]">
+                  {copy.s05TrialBadge}
+                </p>
+                <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-[1.75rem]">
+                  {copy.s01OwnerBandTitle}
+                </h2>
+                <p className="max-w-[54ch] text-sm leading-relaxed text-[#CBE2D8] sm:text-base">
+                  {copy.s01OwnerBandBody}
+                </p>
+              </div>
+            </div>
 
-          <Link
-            href={venuesHref}
-            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-6 text-sm font-bold text-[var(--sf-on-action)] transition-colors hover:bg-[var(--sf-action-hover)]"
-          >
-            <span>{copy.s01OwnerBandCta}</span>
-            <span aria-hidden="true" className="rtl:rotate-180">
-              →
-            </span>
-          </Link>
+            <Link
+              href={venuesHref}
+              className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-7 text-[15px] font-extrabold text-[#062320] transition-all hover:brightness-95"
+            >
+              <span>{copy.s01OwnerBandCta}</span>
+              <span aria-hidden="true" className="rtl:rotate-180">
+                →
+              </span>
+            </Link>
+          </div>
         </div>
       </section>
     </PublicSiteShell>
