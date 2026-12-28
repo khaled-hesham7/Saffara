@@ -109,3 +109,33 @@ describe("Public Landing Step 2 — Contact Suffara", () => {
     }
   });
 });
+
+describe("Public support destinations", () => {
+  for (const lang of ["ar", "en"]) {
+    for (const mode of ["email", "whatsapp", "both"]) {
+      it(`shows only the configured ${mode} links for ${lang}`, async () => {
+        try {
+          vi.stubEnv("SUFFARA_SUPPORT_EMAIL", mode === "whatsapp" ? "" : "help@example.test");
+          vi.stubEnv("SUFFARA_SUPPORT_WHATSAPP", mode === "email" ? "" : "+20 100 000 0000");
+          const { container } = render(await ContactPage({ params: Promise.resolve({ lang }) }));
+          const main = container.querySelector("main")!;
+          expect(main.querySelector('a[href^="mailto:"]')?.getAttribute("href")).toEqual(
+            mode === "whatsapp" ? undefined : "mailto:help@example.test"
+          );
+          expect(main.querySelector('a[href^="https://wa.me/"]')?.getAttribute("href")).toEqual(
+            mode === "email" ? undefined : "https://wa.me/201000000000"
+          );
+          expect(main.querySelector('[role="note"]')).toBeNull();
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+    }
+  }
+  it.each(["000000000000", "invalid201000000000", "01000000000", "+20 100 ext 1", "++201000000000"])(
+    "rejects a malformed or local WhatsApp destination %s",
+    (s) => {
+      expect(getApprovedSupportChannels({ SUFFARA_SUPPORT_WHATSAPP: s }).whatsappHref).toBeNull();
+    }
+  );
+});

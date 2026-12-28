@@ -136,6 +136,7 @@ export default async function SportCityDiscoveryPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
+      userName={userState.status === "authenticated" ? userState.identity.name : null}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 space-y-6">
         {/* Breadcrumb */}

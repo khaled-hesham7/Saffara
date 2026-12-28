@@ -81,6 +81,7 @@ export default async function PitchDetailPage({
     getCurrentUser(),
   ]);
   const isAuthenticated = userState.status === "authenticated";
+  const userName = isAuthenticated ? userState.identity.name : null;
 
   if (!detailOutcome.ok) {
     return (
@@ -90,6 +91,7 @@ export default async function PitchDetailPage({
         switchLabel={dict.common.switchLanguageLabel}
         showReviewBanner={detailOutcome.source === "review_fixture"}
         isAuthenticated={isAuthenticated}
+        userName={userName}
       >
         <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-[36rem] rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-8 text-center">
@@ -129,6 +131,7 @@ export default async function PitchDetailPage({
         switchLabel={dict.common.switchLanguageLabel}
         showReviewBanner={detailOutcome.source === "review_fixture"}
         isAuthenticated={isAuthenticated}
+        userName={userName}
       >
         <PitchDetailClient
           locale={lang}
@@ -162,6 +165,7 @@ export default async function PitchDetailPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={detailOutcome.source === "review_fixture"}
       isAuthenticated={isAuthenticated}
+      userName={userName}
     >
       <PitchDetailClient
         locale={lang}

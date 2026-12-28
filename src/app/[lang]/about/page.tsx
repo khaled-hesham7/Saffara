@@ -72,6 +72,7 @@ export default async function AboutPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={isReviewSurfaceEnabled()}
       isAuthenticated={userState.status === "authenticated"}
+      userName={userState.status === "authenticated" ? userState.identity.name : null}
     >
       {/* Calm editorial header */}
       <section className="border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]">

@@ -187,6 +187,7 @@ export default async function ForVenuesPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
+      userName={userState.status === "authenticated" ? userState.identity.name : null}
       transparentHeroHeader
     >
       {/* S05 HERO — Full-screen dark Floodlights hero seamlessly integrated with transparent header */}

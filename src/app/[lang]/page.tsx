@@ -83,6 +83,7 @@ export default async function HomePage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
+      userName={userState.status === "authenticated" ? userState.identity.name : null}
     >
       {/* S01 HERO — Desktop fills the entire first screen (100svh) with full-bleed Cairo dusk photo,
           calm emerald scrim behind the start-aligned display headline, and wide bottom-anchored

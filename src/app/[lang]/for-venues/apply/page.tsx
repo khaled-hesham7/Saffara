@@ -53,6 +53,7 @@ export default async function VenueApplicationPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={isReviewMode}
       isAuthenticated={userState.status === "authenticated"}
+      userName={userState.status === "authenticated" ? userState.identity.name : null}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <div className="mx-auto max-w-[44rem] space-y-5 pb-6">
