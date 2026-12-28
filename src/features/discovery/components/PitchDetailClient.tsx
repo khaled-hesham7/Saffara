@@ -25,6 +25,7 @@ import { getDiscoveryCopy } from "../copy";
 import {
   clearGuestSelectionDraft,
   isDraftMatchingContext,
+  normalizeDraftClock,
   persistActiveGuestSelection,
   readGuestSelectionDraft,
   registerActiveSelectionProvider,
@@ -45,6 +46,7 @@ import {
   evaluateRangeToggle,
   filterExactContinuationSlots,
   getPendingPriceIssues,
+  getSlotInstantBounds,
   revalidateSlotRange,
   sortSlotsChronologically,
   summarizeSlotRange,
@@ -309,12 +311,20 @@ export function PitchDetailClient({
       orderedSlotIds: selectedRange.map((item) => item.id),
       operatingDates: selectedRange.map((item) => item.operatingDate),
       slotActualDates: selectedRange.map((item) => item.actualDate),
+      slotEndActualDates: selectedRange.map((item) => item.endActualDate),
+      slotStartTimes: selectedRange.map((item) => item.startTime),
+      slotEndTimes: selectedRange.map((item) => item.endTime),
+      // Persist the last EXPLICITLY accepted baseline (not an unaccepted display price!)
+      // while preserving 0 and null accurately.
       expectedPriceHints: selectedRange.map((item) =>
-        typeof item.onlinePrice === "number" && Number.isFinite(item.onlinePrice)
-          ? item.onlinePrice
+        typeof item.lastAcceptedPrice === "number" &&
+        Number.isFinite(item.lastAcceptedPrice)
+          ? item.lastAcceptedPrice
           : null
       ),
-      expectedCurrencyHints: selectedRange.map((item) => item.currency ?? pitch.currency ?? "EGP"),
+      expectedCurrencyHints: selectedRange.map(
+        (item) => item.lastAcceptedCurrency ?? pitch.currency ?? "EGP"
+      ),
     });
     return registerActiveSelectionProvider(provider);
   }, [authRole, pitch.currency, pitch.id, selectedDate, selectedRange]);
@@ -363,7 +373,7 @@ export function PitchDetailClient({
     rangeSummary !== null &&
     rangeSummary.midnightContinuationDate !== null &&
     rangeSummary.midnightContinuationDate <= maxDate &&
-    continuationDate !== rangeSummary.midnightContinuationDate;
+    (continuationDate !== rangeSummary.midnightContinuationDate || continuationFailed);
 
   const hasOnlyPriceChangeIssues =
     availabilityStatus === "verified" &&
@@ -670,7 +680,13 @@ export function PitchDetailClient({
       return;
     }
     const draft = readGuestSelectionDraft();
-    if (!draft || !isDraftMatchingContext(draft, pitch.id, initialDate)) {
+    if (!draft) {
+      return;
+    }
+    if (!isDraftMatchingContext(draft, pitch.id, initialDate)) {
+      // Discard unrelated drafts when arriving at a different pitch or date
+      // so revisiting the old URL can never replay a stale selection.
+      clearGuestSelectionDraft();
       return;
     }
 
@@ -760,16 +776,26 @@ export function PitchDetailClient({
         const expectedId = draft.orderedSlotIds[i];
         const expectedOp = draft.operatingDates[i];
         const expectedAct = draft.slotActualDates[i];
+        const expectedEndAct = draft.slotEndActualDates[i];
+        const expectedStart = normalizeDraftClock(draft.slotStartTimes[i]);
+        const expectedEnd = normalizeDraftClock(draft.slotEndTimes[i]);
         const payload = fetchedByDate.get(expectedAct) ?? null;
         if (!payload) {
           continue;
         }
         const fresh = payload.slots.find((s) => s.id === expectedId) ?? null;
+        const freshBounds = fresh ? getSlotInstantBounds(fresh) : null;
+        const freshStart = fresh ? normalizeDraftClock(fresh.startTime) : null;
+        const freshEnd = fresh ? normalizeDraftClock(fresh.endTime) : null;
+        const freshEndAct = freshBounds?.endActualDate ?? fresh?.endActualDate ?? null;
         if (
           !fresh ||
           !isSlotSelectable(fresh) ||
           (fresh.operatingDate ?? expectedAct) !== expectedOp ||
-          (fresh.actualDate ?? expectedAct) !== expectedAct
+          (fresh.actualDate ?? expectedAct) !== expectedAct ||
+          freshStart !== expectedStart ||
+          freshEnd !== expectedEnd ||
+          freshEndAct !== expectedEndAct
         ) {
           invalidated = true;
           continue;
@@ -1007,7 +1033,10 @@ export function PitchDetailClient({
     }
 
     // Preserve ALL non-price issues (unverified / gone / details_changed) for any retained slot,
-    // and never let adding or trimming slots override a failed or in-flight availability verification!
+    // and never let adding or trimming a retained range override a failed or in-flight verification!
+    // When starting a brand-new selection from scratch (selectedSlots.length === 0) with no primary
+    // day error, evaluate the fresh verified selection on its own rather than inheriting an abandoned
+    // recovery failure.
     const retainedIds = new Set(nextSnapshot.map((s) => s.id));
     const retainedNonPriceIssues = revalidationIssues.filter(
       (issue) => issue.kind !== "price_changed" && retainedIds.has(issue.snapshot.id)
@@ -1027,8 +1056,12 @@ export function PitchDetailClient({
     const nextAvailability: "idle" | "verifying" | "verified" | "failed" =
       stillHasUnverified || stillHasInvalidated
         ? "failed"
-        : availabilityStatus === "failed" || availabilityStatus === "verifying"
-        ? availabilityStatus
+        : availabilityStatus === "verifying"
+        ? "verifying"
+        : selectedSlots.length === 0 && !slotsError
+        ? "verified"
+        : availabilityStatus === "failed"
+        ? "failed"
         : "verified";
     setAvailabilityStatus(nextAvailability);
 
@@ -1701,7 +1734,7 @@ export function PitchDetailClient({
                       {copy.s04AfterMidnightError}
                     </p>
                   ) : null}
-                  {continuationSlots.length === 0 ? (
+                  {continuationSlots.length === 0 && !continuationFailed ? (
                     <p className="text-[11px] text-[var(--sf-text-secondary)]">
                       {copy.s04AfterMidnightEmpty}
                     </p>

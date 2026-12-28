@@ -11,7 +11,9 @@ import { buildPublicNavigation } from "@/features/public/config/navigation";
 import { PitchDetailClient } from "@/features/discovery/components/PitchDetailClient";
 import {
   GUEST_SELECTION_DRAFT_KEY,
+  GUEST_SELECTION_DRAFT_VERSION,
   clearGuestSelectionDraft,
+  persistActiveGuestSelection,
   readGuestSelectionDraft,
   saveGuestSelectionDraft,
 } from "@/features/discovery/selection-draft";
@@ -228,6 +230,9 @@ describe("M08 Round A — Return destination policy & auth links", () => {
       orderedSlotIds: [11, 12],
       operatingDates: ["2026-12-29", "2026-12-29"],
       slotActualDates: ["2026-12-29", "2026-12-29"],
+      slotEndActualDates: ["2026-12-29", "2026-12-29"],
+      slotStartTimes: ["19:00", "20:00"],
+      slotEndTimes: ["20:00", "21:00"],
       expectedPriceHints: [335, 335],
       expectedCurrencyHints: ["EGP", "EGP"],
     });
@@ -331,7 +336,10 @@ describe("M08 Round A — Selection draft storage safety", () => {
         orderedSlotIds: [101, 102],
         operatingDates: ["2026-12-29", "2026-12-29"],
         slotActualDates: ["2026-12-29", "2026-12-29"],
-        expectedPriceHints: [335, 335],
+        slotEndActualDates: ["2026-12-29", "2026-12-29"],
+        slotStartTimes: ["19:00", "20:00"],
+        slotEndTimes: ["20:00", "21:00"],
+        expectedPriceHints: [0, null],
         expectedCurrencyHints: ["EGP", "EGP"],
       },
       undefined,
@@ -339,10 +347,30 @@ describe("M08 Round A — Selection draft storage safety", () => {
     );
     expect(saved).toBe(true);
     const raw = JSON.parse(window.sessionStorage.getItem(GUEST_SELECTION_DRAFT_KEY)!);
+    expect(raw.v).toBe(GUEST_SELECTION_DRAFT_VERSION);
+    expect(raw.expectedPriceHints).toEqual([0, null]);
     expect(raw.token).toBeUndefined();
     expect(raw.email).toBeUndefined();
     expect(raw.phone).toBeUndefined();
     expect(readGuestSelectionDraft(undefined, 1_000_000 + 31 * 60_000)).toBeNull();
+
+    // Legacy v1 draft lacking time comparison fields is cleanly discarded
+    window.sessionStorage.setItem(
+      GUEST_SELECTION_DRAFT_KEY,
+      JSON.stringify({
+        v: 1,
+        pitchId: 134,
+        playingDate: "2026-12-29",
+        orderedSlotIds: [101],
+        operatingDates: ["2026-12-29"],
+        slotActualDates: ["2026-12-29"],
+        expectedPriceHints: [335],
+        expectedCurrencyHints: ["EGP"],
+        savedAtMs: Date.now(),
+      })
+    );
+    expect(readGuestSelectionDraft()).toBeNull();
+    expect(window.sessionStorage.getItem(GUEST_SELECTION_DRAFT_KEY)).toBeNull();
 
     // Malformed payload is discarded cleanly
     window.sessionStorage.setItem(GUEST_SELECTION_DRAFT_KEY, "{broken");
@@ -366,6 +394,9 @@ describe("M08 Round A — Selection draft storage safety", () => {
           orderedSlotIds: [1],
           operatingDates: ["2026-12-29"],
           slotActualDates: ["2026-12-29"],
+          slotEndActualDates: ["2026-12-29"],
+          slotStartTimes: ["19:00"],
+          slotEndTimes: ["20:00"],
           expectedPriceHints: [200],
           expectedCurrencyHints: ["EGP"],
         },
@@ -449,6 +480,9 @@ describe("M08 Round A — PitchDetailClient URL sync & post-auth S04 recovery", 
       orderedSlotIds: [901, 902],
       operatingDates: ["2026-12-29", "2026-12-29"],
       slotActualDates: ["2026-12-29", "2026-12-30"],
+      slotEndActualDates: ["2026-12-30", "2026-12-30"],
+      slotStartTimes: ["23:00", "00:00"],
+      slotEndTimes: ["00:00", "01:00"],
       expectedPriceHints: [260, 260],
       expectedCurrencyHints: ["EGP", "EGP"],
     });
@@ -505,6 +539,9 @@ describe("M08 Round A — PitchDetailClient URL sync & post-auth S04 recovery", 
       orderedSlotIds: [201, 202],
       operatingDates: ["2026-12-29", "2026-12-29"],
       slotActualDates: ["2026-12-29", "2026-12-29"],
+      slotEndActualDates: ["2026-12-29", "2026-12-29"],
+      slotStartTimes: ["19:00", "20:00"],
+      slotEndTimes: ["20:00", "21:00"],
       expectedPriceHints: [335, 335],
       expectedCurrencyHints: ["EGP", "EGP"],
     });
@@ -549,6 +586,9 @@ describe("M08 Round A — PitchDetailClient URL sync & post-auth S04 recovery", 
       orderedSlotIds: [911, 912],
       operatingDates: ["2026-12-29", "2026-12-29"],
       slotActualDates: ["2026-12-29", "2026-12-30"],
+      slotEndActualDates: ["2026-12-30", "2026-12-30"],
+      slotStartTimes: ["23:00", "00:00"],
+      slotEndTimes: ["00:00", "01:00"],
       expectedPriceHints: [260, 260],
       expectedCurrencyHints: ["EGP", "EGP"],
     });
@@ -587,6 +627,9 @@ describe("M08 Round A — PitchDetailClient URL sync & post-auth S04 recovery", 
       orderedSlotIds: [301],
       operatingDates: ["2026-12-29"],
       slotActualDates: ["2026-12-29"],
+      slotEndActualDates: ["2026-12-29"],
+      slotStartTimes: ["19:00"],
+      slotEndTimes: ["20:00"],
       expectedPriceHints: [335],
       expectedCurrencyHints: ["EGP"],
     });
@@ -627,5 +670,148 @@ describe("M08 Round A — PitchDetailClient URL sync & post-auth S04 recovery", 
     });
     const contact = document.getElementById("s04-contact-section")!;
     expect(contact.textContent).not.toMatch(/60\s*min/i);
+  });
+});
+
+describe("Independent Round A review", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/en/pitches/134?date=2026-12-29");
+  });
+  const date = "2026-12-29";
+  const op = date;
+  const slot = makeSlot({ id: 201, actualDate: date, startTime: "19:00", endTime: "20:00", onlinePrice: 335 });
+  const later = makeSlot({ id: 202, actualDate: date, startTime: "20:00", endTime: "21:00", onlinePrice: 335 });
+  const show = (role: "guest" | "player", items = [slot, later], pitch = PITCH_134) =>
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={pitch}
+        initialDate={date}
+        todayIsoDate="2026-12-28"
+        initialAvailability={makeAvailability(pitch.id, date, items)}
+        initialSlotsError={null}
+        source="live"
+        authRole={role}
+      />
+    );
+  const fresh = (items: ResolvedPlayingSlot[]) =>
+    fetchAvailabilityMock.mockResolvedValueOnce({
+      ok: true,
+      payload: { ok: true, data: makeAvailability(134, date, items) },
+    });
+  const pick = () => fireEvent.click(document.querySelector("button[aria-pressed]:not([aria-label])")!);
+  const ready = () => !!screen.queryByRole("link", { name: /Call to confirm time and price/i });
+  const review = () => !!screen.queryByRole("button", { name: /Confirm updated price|Accept updated price/i });
+  function start() {
+    const guest = show("guest");
+    pick();
+    expect(ready()).toBe(true);
+    return guest;
+  }
+  function saveAndLeave(guest: ReturnType<typeof render>) {
+    expect(persistActiveGuestSelection()).toBe(true);
+    guest.unmount();
+    expect(readGuestSelectionDraft()?.orderedSlotIds).toEqual([201]);
+  }
+
+  it("A1 retains an unaccepted price review after authentication", async () => {
+    const guest = start();
+    const updated = { ...slot, onlinePrice: 400 };
+    fresh([updated, later]);
+    fireEvent.click(screen.getByRole("button", { name: /Refresh times/i }));
+    await waitFor(() => expect(review()).toBe(true));
+    expect(ready()).toBe(false);
+    saveAndLeave(guest);
+    fresh([updated, later]);
+    show("player", [updated, later]);
+    await waitFor(() => expect(readGuestSelectionDraft()).toBeNull());
+    expect({ review: review(), ready: ready() }).toEqual({ review: true, ready: false });
+  });
+
+  it("A1b avoids a redundant price prompt when updated price was explicitly accepted before auth", async () => {
+    const guest = start();
+    const updated = { ...slot, onlinePrice: 400 };
+    fresh([updated, later]);
+    fireEvent.click(screen.getByRole("button", { name: /Refresh times/i }));
+    await waitFor(() => expect(review()).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm updated price|Accept updated price/i }));
+    expect(ready()).toBe(true);
+    saveAndLeave(guest);
+    fresh([updated, later]);
+    show("player", [updated, later]);
+    await waitFor(() => expect(readGuestSelectionDraft()).toBeNull());
+    expect({ review: review(), ready: ready() }).toEqual({ review: false, ready: true });
+  });
+
+  it("A2 does not restore a different time for the same ID and price", async () => {
+    saveAndLeave(start());
+    const moved = { ...slot, startTime: "17:00", endTime: "18:00" };
+    fresh([moved, later]);
+    show("player", [moved, later]);
+    await waitFor(() => expect(readGuestSelectionDraft()).toBeNull());
+    expect(ready()).toBe(false);
+  });
+
+  it("A3 supports an explicit fresh selection when the original slot disappeared", async () => {
+    saveAndLeave(start());
+    fresh([later]);
+    show("player", [later]);
+    await screen.findByText(/Availability or details changed/i);
+    expect(ready()).toBe(false);
+    pick();
+    expect(document.querySelector("button[aria-pressed=true]:not([aria-label])")).toBeTruthy();
+    expect(ready()).toBe(true);
+  });
+
+  it("A4 discards a guest draft for another pitch and never replays it on revisit", async () => {
+    saveAndLeave(start());
+    window.history.replaceState(null, "", "/en/pitches/1?date=2026-12-29");
+    const other = show("player", [later], PITCH_1);
+    expect(fetchAvailabilityMock).not.toHaveBeenCalled();
+    expect(readGuestSelectionDraft()).toBeNull();
+    other.unmount();
+
+    window.history.replaceState(null, "", "/en/pitches/134?date=2026-12-29");
+    show("player", [slot, later], PITCH_134);
+    expect(fetchAvailabilityMock).not.toHaveBeenCalled();
+    expect(ready()).toBe(false);
+  });
+
+  it("A5 allows explicit reselection on day one and retry continuation after a day two read error", async () => {
+    window.history.replaceState(null, "", "/en/pitches/1?date=2026-12-29");
+    const night = makeSlot({
+      id: 911,
+      operatingDate: op,
+      actualDate: date,
+      endActualDate: "2026-12-30",
+      startTime: "23:00",
+      endTime: "00:00",
+      onlinePrice: 260,
+    });
+    saveGuestSelectionDraft({
+      pitchId: 1,
+      playingDate: date,
+      orderedSlotIds: [911, 912],
+      operatingDates: [op, op],
+      slotActualDates: [date, "2026-12-30"],
+      slotEndActualDates: ["2026-12-30", "2026-12-30"],
+      slotStartTimes: ["23:00", "00:00"],
+      slotEndTimes: ["00:00", "01:00"],
+      expectedPriceHints: [260, 260],
+      expectedCurrencyHints: ["EGP", "EGP"],
+    });
+    fetchAvailabilityMock.mockImplementation(async ({ playingDate }: { playingDate: string }) =>
+      playingDate === date
+        ? { ok: true, payload: { ok: true, data: makeAvailability(1, date, [night]) } }
+        : { ok: false, payload: { ok: false, error: { message: "Network error" } } }
+    );
+    show("player", [night], PITCH_1);
+    await screen.findByText(/couldn't re-verify/i);
+    expect(screen.queryByText(/No slot starts right at midnight/i)).not.toBeInTheDocument();
+    expect(ready()).toBe(false);
+    pick();
+    expect(document.querySelector("button[aria-pressed=true]:not([aria-label])")).toBeTruthy();
+    expect(ready()).toBe(true);
+    expect(screen.getByRole("button", { name: /Load times after midnight/i })).toBeInTheDocument();
   });
 });

@@ -1,16 +1,21 @@
 import { isValidIsoCalendarDate } from "./utils";
 
 /**
- * Short-lived, tab-scoped guest selection draft (M08 Round A).
+ * Short-lived, tab-scoped guest selection draft (M08 Round A, v2).
  *
  * Strictly stores ONLY minimal untrusted comparison fields in sessionStorage:
  * - No tokens, credentials, personal info, eligibility flags, or raw responses.
  * - Never placed in URLs.
- * - Discarded automatically when expired (>30 min), malformed, consumed, cleared,
- *   or invalidated by incompatible identity/pitch/date changes.
+ * - Includes start/end clock times and end calendar dates so same-ID time moves
+ *   (including midnight end-date changes) are rejected instead of restored.
+ * - Discarded automatically when expired (>30 min), older/incomplete (e.g. v1),
+ *   malformed, unrelated, consumed, cleared, or invalidated by incompatible identity.
  */
 export const GUEST_SELECTION_DRAFT_KEY = "suffara_s04_selection_draft_v1";
 export const GUEST_SELECTION_DRAFT_TTL_MS = 30 * 60 * 1000; // 30 minutes
+export const GUEST_SELECTION_DRAFT_VERSION = 2;
+
+const DRAFT_CLOCK_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
 
 export interface GuestSelectionDraftInput {
   readonly pitchId: number;
@@ -18,13 +23,16 @@ export interface GuestSelectionDraftInput {
   readonly orderedSlotIds: readonly number[];
   readonly operatingDates: readonly string[];
   readonly slotActualDates: readonly string[];
-  /** Untrusted baseline values used strictly to flag price changes for explicit review on return. */
+  readonly slotEndActualDates: readonly string[];
+  readonly slotStartTimes: readonly string[];
+  readonly slotEndTimes: readonly string[];
+  /** Last explicitly accepted untrusted baseline values used strictly to flag price changes on return. */
   readonly expectedPriceHints: readonly (number | null)[];
   readonly expectedCurrencyHints: readonly (string | null)[];
 }
 
 export interface GuestSelectionDraft extends GuestSelectionDraftInput {
-  readonly v: 1;
+  readonly v: typeof GUEST_SELECTION_DRAFT_VERSION;
   readonly savedAtMs: number;
 }
 
@@ -56,6 +64,16 @@ export function persistActiveGuestSelection(
   const payload = activeProvider();
   if (!payload || payload.orderedSlotIds.length === 0) return false;
   return saveGuestSelectionDraft(payload, storage, nowMs);
+}
+
+/**
+ * Normalizes HH:MM or HH:MM:SS into comparable HH:MM:SS without timezone conversion.
+ */
+export function normalizeDraftClock(clock: string | null | undefined): string | null {
+  if (typeof clock !== "string") return null;
+  const match = clock.trim().match(DRAFT_CLOCK_RE);
+  if (!match) return null;
+  return `${match[1]}:${match[2]}:${match[3] ?? "00"}`;
 }
 
 function getDefaultStorage(): Storage | null {
@@ -92,17 +110,20 @@ function isValidDraftInput(value: unknown): value is GuestSelectionDraftInput {
     seenIds.add(id);
   }
 
-  if (!Array.isArray(obj.operatingDates) || obj.operatingDates.length !== len) {
-    return false;
+  const dateArrays = [obj.operatingDates, obj.slotActualDates, obj.slotEndActualDates];
+  for (const arr of dateArrays) {
+    if (!Array.isArray(arr) || arr.length !== len) return false;
+    for (const d of arr) {
+      if (typeof d !== "string" || !isValidIsoCalendarDate(d)) return false;
+    }
   }
-  if (!Array.isArray(obj.slotActualDates) || obj.slotActualDates.length !== len) {
-    return false;
-  }
-  for (let i = 0; i < len; i++) {
-    const op = obj.operatingDates[i];
-    const act = obj.slotActualDates[i];
-    if (typeof op !== "string" || !isValidIsoCalendarDate(op)) return false;
-    if (typeof act !== "string" || !isValidIsoCalendarDate(act)) return false;
+
+  const timeArrays = [obj.slotStartTimes, obj.slotEndTimes];
+  for (const arr of timeArrays) {
+    if (!Array.isArray(arr) || arr.length !== len) return false;
+    for (const t of arr) {
+      if (typeof t !== "string" || normalizeDraftClock(t) === null) return false;
+    }
   }
 
   if (!Array.isArray(obj.expectedPriceHints) || obj.expectedPriceHints.length !== len) {
@@ -139,13 +160,16 @@ export function saveGuestSelectionDraft(
   if (!target) return false;
 
   const record: GuestSelectionDraft = {
-    v: 1,
+    v: GUEST_SELECTION_DRAFT_VERSION,
     pitchId: input.pitchId,
     playingDate: input.playingDate,
     orderedSlotIds: [...input.orderedSlotIds],
     operatingDates: [...input.operatingDates],
     slotActualDates: [...input.slotActualDates],
-    expectedPriceHints: [...input.expectedPriceHints],
+    slotEndActualDates: [...input.slotEndActualDates],
+    slotStartTimes: input.slotStartTimes.map((t) => normalizeDraftClock(t)!),
+    slotEndTimes: input.slotEndTimes.map((t) => normalizeDraftClock(t)!),
+    expectedPriceHints: input.expectedPriceHints.map((p) => (p === null ? null : p)),
     expectedCurrencyHints: input.expectedCurrencyHints.map((c) =>
       c ? c.trim().toUpperCase() : null
     ),
@@ -199,7 +223,7 @@ export function readGuestSelectionDraft(
   }
   const obj = parsed as Record<string, unknown>;
   if (
-    obj.v !== 1 ||
+    obj.v !== GUEST_SELECTION_DRAFT_VERSION ||
     typeof obj.savedAtMs !== "number" ||
     !Number.isFinite(obj.savedAtMs) ||
     nowMs < obj.savedAtMs ||
@@ -211,12 +235,15 @@ export function readGuestSelectionDraft(
   }
 
   return {
-    v: 1,
+    v: GUEST_SELECTION_DRAFT_VERSION,
     pitchId: obj.pitchId,
     playingDate: obj.playingDate,
     orderedSlotIds: [...obj.orderedSlotIds],
     operatingDates: [...obj.operatingDates],
     slotActualDates: [...obj.slotActualDates],
+    slotEndActualDates: [...obj.slotEndActualDates],
+    slotStartTimes: [...obj.slotStartTimes],
+    slotEndTimes: [...obj.slotEndTimes],
     expectedPriceHints: [...obj.expectedPriceHints],
     expectedCurrencyHints: [...obj.expectedCurrencyHints],
     savedAtMs: obj.savedAtMs,
