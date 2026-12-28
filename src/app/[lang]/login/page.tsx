@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import { getRestrictedCheckoutState } from "@/data/identity/get-restricted-checkout";
-import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
+import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { AuthSplitShell } from "@/features/identity/components/AuthSplitShell";
 import { LoginForm } from "@/features/identity/components/LoginForm";
 import { getAuthCopy } from "@/features/identity/copy";
@@ -55,6 +55,7 @@ export default async function LoginPage({
 
   const dict = getDictionary(lang);
   const copy = getAuthCopy(lang);
+  const discoveryCopy = getDiscoveryCopy(lang);
   const isReviewMode = isAuthFixtureBundleEnabled() && isReviewSurfaceEnabled();
   const userState = await getCurrentUser();
 
@@ -109,26 +110,24 @@ export default async function LoginPage({
   }
 
   return (
-    <PublicSiteShell
+    <AuthSplitShell
       locale={lang}
-      activeRoute="login"
-      switchLabel={dict.common.switchLanguageLabel}
+      mode="login"
+      switchLanguageLabel={dict.common.switchLanguageLabel}
       showReviewBanner={isReviewMode}
-      // Strictly FALSE for restricted_checkout sessions!
-      isAuthenticated={userState.status === "authenticated"}
+      reviewBannerTitle={discoveryCopy.reviewBannerTitle}
+      reviewBannerBody={discoveryCopy.reviewBannerBody}
     >
-      <AuthSplitShell locale={lang} mode="login">
-        <LoginForm
-          locale={lang}
-          returnTo={safeReturnTo}
-          isReviewMode={isReviewMode}
-          embedded
-          initialExpired={initialExpired}
-          initialInvalidReason={initialInvalidReason}
-          initialNotice={initialNotice}
-          initialSignedIn={initialSignedIn}
-        />
-      </AuthSplitShell>
-    </PublicSiteShell>
+      <LoginForm
+        locale={lang}
+        returnTo={safeReturnTo}
+        isReviewMode={isReviewMode}
+        embedded
+        initialExpired={initialExpired}
+        initialInvalidReason={initialInvalidReason}
+        initialNotice={initialNotice}
+        initialSignedIn={initialSignedIn}
+      />
+    </AuthSplitShell>
   );
 }

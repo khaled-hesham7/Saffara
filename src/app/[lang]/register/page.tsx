@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/data/identity/get-current-user";
-import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
+import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { AuthSplitShell } from "@/features/identity/components/AuthSplitShell";
 import { RegisterPlayerForm } from "@/features/identity/components/RegisterPlayerForm";
 import { getAuthCopy } from "@/features/identity/copy";
@@ -49,6 +49,7 @@ export default async function RegisterPage({
   const safeReturnTo = sanitizeReturnTo(rawReturnTo, lang);
 
   const dict = getDictionary(lang);
+  const discoveryCopy = getDiscoveryCopy(lang);
   const isReviewMode = isAuthFixtureBundleEnabled() && isReviewSurfaceEnabled();
   const userState = await getCurrentUser();
 
@@ -61,22 +62,21 @@ export default async function RegisterPage({
       : null;
 
   return (
-    <PublicSiteShell
+    <AuthSplitShell
       locale={lang}
-      activeRoute="register"
-      switchLabel={dict.common.switchLanguageLabel}
+      mode="register"
+      switchLanguageLabel={dict.common.switchLanguageLabel}
       showReviewBanner={isReviewMode}
-      isAuthenticated={userState.status === "authenticated"}
+      reviewBannerTitle={discoveryCopy.reviewBannerTitle}
+      reviewBannerBody={discoveryCopy.reviewBannerBody}
     >
-      <AuthSplitShell locale={lang} mode="register">
-        <RegisterPlayerForm
-          locale={lang}
-          returnTo={safeReturnTo}
-          isReviewMode={isReviewMode}
-          embedded
-          initialSignedIn={initialSignedIn}
-        />
-      </AuthSplitShell>
-    </PublicSiteShell>
+      <RegisterPlayerForm
+        locale={lang}
+        returnTo={safeReturnTo}
+        isReviewMode={isReviewMode}
+        embedded
+        initialSignedIn={initialSignedIn}
+      />
+    </AuthSplitShell>
   );
 }
