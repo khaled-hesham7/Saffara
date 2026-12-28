@@ -296,8 +296,8 @@ export function ExploreClient({
   const hasInvalidTimeRange =
     Boolean(draft.timeFrom && draft.timeTo) && draft.timeTo! <= draft.timeFrom!;
 
-  const filtersForm = (
-    <form onSubmit={handleApply} className="flex flex-col gap-4">
+  const filtersFields = (
+    <div className="flex flex-col gap-4">
       <TextField
         label={copy.s02SearchLabel}
         placeholder={copy.s02SearchPlaceholder}
@@ -469,21 +469,30 @@ export function ExploreClient({
           {locationNotice ?? copy.s02LocationNote}
         </p>
       </div>
+    </div>
+  );
 
-      <div className="flex flex-col gap-2 pt-2">
-        <Button
-          type="submit"
-          variant="primary"
-          fullWidth
-          disabled={hasInvalidTimeRange}
-          isPending={isLoading}
-        >
-          {copy.s02ApplyFilters}
-        </Button>
-        <Button type="button" variant="quiet" fullWidth onClick={handleReset}>
-          {copy.s02ResetFilters}
-        </Button>
-      </div>
+  const filterActionButtons = (
+    <>
+      <Button
+        type="submit"
+        variant="primary"
+        fullWidth
+        disabled={hasInvalidTimeRange}
+        isPending={isLoading}
+      >
+        {copy.s02ApplyFilters}
+      </Button>
+      <Button type="button" variant="quiet" fullWidth onClick={handleReset}>
+        {copy.s02ResetFilters}
+      </Button>
+    </>
+  );
+
+  const filtersForm = (
+    <form onSubmit={handleApply} className="flex flex-col gap-4">
+      {filtersFields}
+      <div className="flex flex-col gap-2 pt-2">{filterActionButtons}</div>
     </form>
   );
 
@@ -580,12 +589,12 @@ export function ExploreClient({
 
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:items-start lg:gap-8">
-          {/* Crisp white sticky filter card */}
+          {/* Crisp white sticky filter card with internal scroll & pinned actions */}
           <aside
             aria-label={copy.s02FiltersHeading}
-            className="hidden rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 shadow-[0_6px_24px_rgba(6,35,32,0.04)] lg:sticky lg:top-[5.75rem] lg:block"
+            className="hidden rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 shadow-[0_6px_24px_rgba(6,35,32,0.04)] lg:sticky lg:top-[5.75rem] lg:flex lg:max-h-[calc(100svh-6.75rem)] lg:flex-col lg:overflow-hidden"
           >
-            <div className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--sf-divider)] pb-3">
+            <div className="mb-4 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--sf-divider)] pb-3">
               <h2 className="text-sm font-extrabold text-[var(--sf-text)]">
                 {copy.s02FiltersHeading}
               </h2>
@@ -599,7 +608,14 @@ export function ExploreClient({
                 </button>
               ) : null}
             </div>
-            {filtersForm}
+            <form onSubmit={handleApply} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pe-2 pb-4 [scrollbar-width:thin] [scrollbar-color:rgba(12,74,66,0.25)_transparent]">
+                {filtersFields}
+              </div>
+              <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)] pt-3">
+                {filterActionButtons}
+              </div>
+            </form>
           </aside>
 
           {/* Results column */}
