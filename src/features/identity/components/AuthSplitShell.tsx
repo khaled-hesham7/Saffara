@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CheckIcon, WhistleMark } from "@/components/suffara";
+import { WhistleMark } from "@/components/suffara";
 import type { Locale } from "@/i18n/config";
 
 export interface AuthSplitShellProps {
@@ -9,16 +9,27 @@ export interface AuthSplitShellProps {
 }
 
 /**
- * Shared Floodlights split-screen layout for S07 (/login) and S08 (/register).
- * Keeps the form front-and-center on mobile while giving desktop a balanced
- * dark-emerald brand panel alongside the form card.
- * Contains zero fabricated stats, fake testimonials, or unapproved claims.
+ * Full-bleed edge-to-edge split-screen shell for S07 (/login) and S08 (/register).
+ * Desktop fills the full viewport width (vivid sports photograph on one half,
+ * clean white form surface on the other) with zero boxed margins or heavy dark overlay.
  */
 export function AuthSplitShell({ locale, mode, children }: AuthSplitShellProps) {
   const isArabic = locale === "ar";
   const isLogin = mode === "login";
 
-  const headline = isLogin
+  const imageSrc = isLogin
+    ? "/images/suffara/hero-floodlights.jpg"
+    : "/images/suffara/sport-padel.jpg";
+
+  const imageAlt = isLogin
+    ? isArabic
+      ? "لاعبون يدخلون ملعب كرة قدم مضاء بالكشافات في القاهرة عند الغروب"
+      : "Players walking onto a floodlit football pitch in Cairo at dusk"
+    : isArabic
+    ? "ملعب بادل زجاجي مضاء بالكشافات في المساء"
+    : "Glass padel court illuminated under evening floodlights";
+
+  const captionTitle = isLogin
     ? isArabic
       ? "ملعبك ومواعيدك في مكان واحد"
       : "Your pitches and times in one place"
@@ -26,143 +37,99 @@ export function AuthSplitShell({ locale, mode, children }: AuthSplitShellProps) 
     ? "خلّي مكانك جاهز دايماً"
     : "Your next match starts here";
 
-  const lead = isLogin
+  const captionBody = isLogin
     ? isArabic
-      ? "راجع حسابك، وتابع مواعيد كرة القدم والبادل المتاحة في مصر واتصل بالملعب مباشرة."
-      : "Check your account, browse open football and padel times across Egypt, and call the venue directly."
+      ? "ملاعب كرة قدم وبادل في مصر · اتصال مباشر لتأكيد الميعاد والسعر."
+      : "Football & padel courts in Egypt · Call directly to confirm time and price."
     : isArabic
-    ? "اعمل حساب لاعب مجاني في ثواني — والتصفح ومشاهدة المواعيد متاحين للجميع بدون حساب."
-    : "Create a free player account in seconds — browsing pitches and open times is always open to guests.";
-
-  const points = isArabic
-    ? [
-        "شوف مواعيد كرة القدم والبادل المتاحة بوضوح",
-        "تواريخ فعلية دقيقة لمواعيد ما بعد منتصف الليل",
-        "اتصال مباشر بالملعب لتأكيد الميعاد والسعر النهائي",
-      ]
-    : [
-        "Clear football and padel availability across Egypt",
-        "Accurate actual calendar dates past midnight",
-        "Call the venue directly to confirm time and price",
-      ];
-
-  const badgeText = isLogin
-    ? isArabic
-      ? "تسجيل الدخول"
-      : "Sign in"
-    : isArabic
-    ? "حساب لاعب مجاني"
-    : "Free player account";
+    ? "حساب لاعب مجاني · والتصفح ومشاهدة المواعيد متاحان دائماً بدون حساب."
+    : "Free player account · Browsing open times is always available as a guest.";
 
   return (
-    <div className="mx-auto flex w-full max-w-[var(--sf-container-public)] items-center justify-center px-4 py-6 sm:px-6 sm:py-10 lg:px-8 lg:py-12">
-      <div
-        className="grid w-full max-w-[66rem] grid-cols-1 overflow-hidden rounded-[1.5rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]"
-        style={{ boxShadow: "0 24px 64px rgba(6, 35, 32, 0.09)" }}
-      >
-        {/* Dark Floodlights brand column — compact header on mobile, full panel on desktop */}
-        <aside className="sf-on-dark-band relative flex flex-col justify-between overflow-hidden bg-[#062320] p-6 text-white sm:p-8 lg:p-10">
-          {/* Subtle atmospheric Cairo dusk photograph */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/suffara/hero-floodlights.jpg"
-              alt=""
-              aria-hidden="true"
-              className="h-full w-full scale-105 object-cover object-center opacity-[0.22]"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-b from-[#062320]/85 via-[#062320]/80 to-[#062320]/96"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute -bottom-24 end-[-4rem] h-72 w-72 rounded-full bg-[#CBFA53]/[0.09] blur-3xl"
-            />
-          </div>
+    <div className="grid w-full flex-1 grid-cols-1 bg-[var(--sf-surface)] lg:min-h-[calc(100svh-4.75rem)] lg:grid-cols-2">
+      {/* Vivid full-bleed photographic panel — crisp compact banner on mobile, edge-to-edge half on desktop */}
+      <aside className="sf-on-dark-band relative min-h-[11rem] w-full overflow-hidden bg-[#062320] sm:min-h-[13.5rem] lg:min-h-full">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={imageSrc}
+          alt={imageAlt}
+          className={
+            isLogin
+              ? "absolute inset-0 h-full w-full object-cover object-[28%_45%]"
+              : "absolute inset-0 h-full w-full object-cover object-center"
+          }
+        />
 
-          <div className="relative z-10 flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2.5">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[28%] bg-[#CBFA53] text-[#062320]">
-                <WhistleMark className="h-6 w-6" />
-              </span>
-              <span className="flex flex-col items-start leading-none">
-                {isArabic ? (
-                  <>
-                    <span className="text-[17px] font-extrabold leading-[1.08] text-white">
-                      صفّارة
-                    </span>
-                    <span
-                      lang="en"
-                      className="sf-bidi-isolate mt-0.5 text-[11px] font-semibold text-white/80"
-                    >
-                      Suffara
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span
-                      lang="en"
-                      className="sf-bidi-isolate text-[18px] font-extrabold leading-[1.05] text-white"
-                    >
-                      Suffara
-                    </span>
-                    <span
-                      lang="ar"
-                      dir="rtl"
-                      className="mt-0.5 text-[11px] font-semibold text-white/75"
-                    >
-                      صفّارة
-                    </span>
-                  </>
-                )}
-              </span>
-            </div>
+        {/* Gentle top & bottom edge scrims so logo & caption read crisply WITHOUT dimming the photo */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#062320]/75 via-[#062320]/25 to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#062320]/90 via-[#062320]/45 to-transparent lg:h-60"
+        />
 
-            <span className="inline-flex items-center rounded-full border border-[#CBFA53]/30 bg-[#CBFA53]/10 px-3 py-1 text-[11px] font-bold text-[#CBFA53]">
-              {badgeText}
+        {/* Top brand mark */}
+        <div className="relative z-10 flex h-full flex-col justify-between p-5 sm:p-7 lg:p-10">
+          <div className="inline-flex w-fit items-center gap-2.5">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[28%] bg-[#CBFA53] text-[#062320] shadow-md">
+              <WhistleMark className="h-6 w-6" />
+            </span>
+            <span className="flex flex-col items-start leading-none drop-shadow-sm">
+              {isArabic ? (
+                <>
+                  <span className="text-[18px] font-extrabold leading-[1.08] text-white">
+                    صفّارة
+                  </span>
+                  <span
+                    lang="en"
+                    className="sf-bidi-isolate mt-0.5 text-[11px] font-semibold text-white/90"
+                  >
+                    Suffara
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span
+                    lang="en"
+                    className="sf-bidi-isolate text-[19px] font-extrabold leading-[1.05] text-white"
+                  >
+                    Suffara
+                  </span>
+                  <span
+                    lang="ar"
+                    dir="rtl"
+                    className="mt-0.5 text-[11px] font-semibold text-white/85"
+                  >
+                    صفّارة
+                  </span>
+                </>
+              )}
             </span>
           </div>
 
-          <div className="relative z-10 mt-6 space-y-5 lg:mt-0 lg:py-8">
-            <div className="space-y-2.5">
-              <h2
-                className={
-                  isArabic
-                    ? "text-2xl font-extrabold leading-[1.32] text-white lg:text-[2rem]"
-                    : "font-[family-name:var(--font-barlow-condensed)] text-[2rem] font-bold leading-[1.02] tracking-[-0.01em] text-white lg:text-[2.625rem]"
-                }
-              >
-                {headline}
-              </h2>
-              <p className="max-w-[38ch] text-sm leading-relaxed text-[#D4E6DF] lg:text-[15px]">
-                {lead}
-              </p>
-            </div>
-
-            <ul className="hidden space-y-3 border-t border-white/10 pt-5 text-sm font-medium text-[#E6F2EC] lg:block">
-              {points.map((pt) => (
-                <li key={pt} className="flex items-start gap-2.5">
-                  <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#CBFA53]/15 text-[#CBFA53]">
-                    <CheckIcon className="h-3.5 w-3.5" />
-                  </span>
-                  <span>{pt}</span>
-                </li>
-              ))}
-            </ul>
+          {/* Short minimal caption anchored cleanly at the bottom of the photograph */}
+          <div className="mt-auto max-w-[30rem] space-y-1.5 pt-8">
+            <h2
+              className={
+                isArabic
+                  ? "text-xl font-extrabold leading-[1.3] text-white drop-shadow-sm sm:text-2xl lg:text-[2.125rem]"
+                  : "font-[family-name:var(--font-barlow-condensed)] text-[1.75rem] font-bold leading-[1.02] tracking-[-0.01em] text-white drop-shadow-sm sm:text-[2.25rem] lg:text-[3rem]"
+              }
+            >
+              {captionTitle}
+            </h2>
+            <p className="text-xs font-medium leading-relaxed text-white/90 drop-shadow-sm sm:text-sm lg:text-[15px]">
+              {captionBody}
+            </p>
           </div>
-
-          <p className="relative z-10 hidden border-t border-white/10 pt-4 text-xs leading-relaxed text-[#A8C4B9] lg:block">
-            {isArabic
-              ? "ملاعب كرة قدم وبادل في مصر · تأكيد الميعاد والسعر النهائي يتم مباشرة مع الملعب."
-              : "Football & padel courts in Egypt · Final time and price are confirmed directly with the venue."}
-          </p>
-        </aside>
-
-        {/* Form column */}
-        <div className="flex flex-col justify-center bg-[var(--sf-surface)] p-6 sm:p-8 lg:p-10">
-          {children}
         </div>
+      </aside>
+
+      {/* Full-height pure white form panel */}
+      <div className="flex w-full items-center justify-center bg-[var(--sf-surface)] px-5 py-7 sm:px-8 sm:py-10 lg:px-14 lg:py-10">
+        <div className="w-full max-w-[29rem]">{children}</div>
       </div>
     </div>
   );
