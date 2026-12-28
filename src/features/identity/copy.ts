@@ -102,7 +102,7 @@ const AR: AuthCopy = {
   identifierLabel: "رقم الهاتف أو البريد الإلكتروني",
   identifierPlaceholder: "هاتف أو بريد إلكتروني",
   passwordLabel: "كلمة المرور",
-  passwordHintLogin: "نُبقي بيانات الدخول في جلسة خادم محمية ولا نحفظها في المتصفح.",
+  passwordHintLogin: "بيانات دخولك محمية ولا تُحفظ في المتصفح.",
   passwordHintRegister: "8 أحرف على الأقل.",
   showPassword: "إظهار كلمة المرور",
   hidePassword: "إخفاء كلمة المرور",
@@ -126,7 +126,7 @@ const AR: AuthCopy = {
   errorSummaryTitle: "يُرجى مراجعة بيانات الدخول",
   reviewBannerTitle: "وضع المعاينة البصرية · حسابات تجريبية معزولة",
   reviewBannerBody:
-    "تسجيل الدخول هنا محلي للمعاينة فقط ولا يتصل بخادم فعلي. الجلسات محمية بملف تعريف ارتباط مشفّر على الخادم.",
+    "معاينة محلية بحسابات تجريبية فقط — غير متصلة بخادم فعلي.",
   fieldErrors: {
     required: "هذا الحقل مطلوب.",
     max_length: "النص أطول من الحد المسموح.",
@@ -255,9 +255,9 @@ const EN: AuthCopy = {
   registerTitle: "Create a player account",
   registerSubtitle: "Registration is completely optional — you can browse pitches and call venues directly as a guest.",
   identifierLabel: "Phone number or email",
-  identifierPlaceholder: "01001234567 or name@example.com",
+  identifierPlaceholder: "Phone or email",
   passwordLabel: "Password",
-  passwordHintLogin: "Credentials are exchanged strictly on the server into an encrypted session cookie.",
+  passwordHintLogin: "Your sign-in stays protected and is never saved in your browser.",
   passwordHintRegister: "At least 8 characters.",
   showPassword: "Show password",
   hidePassword: "Hide password",
@@ -281,7 +281,7 @@ const EN: AuthCopy = {
   errorSummaryTitle: "Please review your sign-in details",
   reviewBannerTitle: "Visual Review Mode · Isolated Synthetic Accounts",
   reviewBannerBody:
-    "Sign-in runs locally for visual review only without hitting a live server. Sessions use an encrypted server-managed cookie.",
+    "Local preview using sample accounts — not connected to a live server.",
   fieldErrors: {
     required: "This field is required.",
     max_length: "Value exceeds the maximum allowed length.",

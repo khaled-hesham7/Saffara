@@ -440,7 +440,7 @@ const AR: DiscoveryCopy = {
   s05MetaDesc:
     "نظّم جدول ملعبك وحجوزات التليفون والأسبوعيات وصلاحيات فريقك على صفّارة — تجربة مجانية 30 يوماً تبدأ من التفعيل.",
   s05HeroEyebrow: "لأصحاب الملاعب والمجمّعات الرياضية",
-  s05HeroTitle: "ملعبك واضح لكل لاعب، وجدولك منظم بدون لخبطة.",
+  s05HeroTitle: "خلّي جدول كل ملعب دايماً واضح ومنظّم.",
   s05HeroSubtitle:
     "استقبل حجوزات التليفون، فرّق بين المدفوع والعربون والحجز الأسبوعي، وامنح كل موظف صلاحياته الدقيقة في واجهة عربية سريعة ومصممة للعمل اليومي.",
   s05HeroPrimaryNote: "بوابة التقديم الإلكتروني للملاعب الجديدة ستُتاح قريباً.",
@@ -449,7 +449,7 @@ const AR: DiscoveryCopy = {
   s05TrialTitle: "مدة المراجعة لا تُحسب من فترتك المجانية",
   s05TrialBody:
     "بعد مراجعة طلب ملعبك وتفعيله رسمياً، تبدأ تجربتك المجانية لمدة 30 يوماً كاملة لتنظيم الملاعب والتشغيل اليومي قبل أي التزام مالي.",
-  s05TermsTitle: "اشتراك متفق عليه بدون أسعار مفاجئة",
+  s05TermsTitle: "اشتراك مناسب لحجم ملعبك",
   s05TermsBody:
     "لا ننشر باقات سعرية جامدة أو عمولات غير متفق عليها. بعد انتهاء الفترة التجريبية يتم الاتفاق مباشرة مع إدارة المنشأة على شروط الاشتراك المناسبة لعدد الملاعب وطبيعة التشغيل.",
   s05BenefitsHeading: "ما الذي تحصل عليه في لوحة ملعبك؟",
@@ -474,7 +474,7 @@ const AR: DiscoveryCopy = {
   s05Faq2Q: "هل يتاح الحجز الإلكتروني والدفع أونلاين حالياً؟",
   s05Faq2A: "في مرحلة الإطلاق الحالية يصل اللاعب لملعبك ويتصل بك مباشرة لتأكيد الميعاد والسعر النهائي، وتسجّل أنت الحجز في جدولك.",
   s05Faq3Q: "كم تكلفة الاشتراك بعد التجربة؟",
-  s05Faq3A: "تُحدَّد الشروط والباقة بالتواصل المباشر مع كل منشأة حسب عدد الملاعب وطريقة العمل — بدون نشر أسعار افتراضية.",
+  s05Faq3A: "تُحدَّد الشروط والباقة بالتواصل المباشر مع كل منشأة حسب عدد الملاعب وطريقة العمل.",
   s05AvailabilityNoticeTitle: "بوابة تقديم الطلبات قريباً",
   s05AvailabilityNoticeBody:
     "هذه الصفحة تعرّفك بمزايا صفّارة وشروط الانضمام لأصحاب الملاعب. نموذج تقديم الطلب الإلكتروني سيُتاح قريباً.",
@@ -696,7 +696,7 @@ const EN: DiscoveryCopy = {
   s05MetaDesc:
     "Organize your pitch schedule, phone bookings, weekly groups, and staff access on Suffara — 30-day free trial from activation.",
   s05HeroEyebrow: "For venue owners & sports complexes",
-  s05HeroTitle: "Clear discovery for players, calm operations for your desk.",
+  s05HeroTitle: "Keep every pitch on schedule.",
   s05HeroSubtitle:
     "Track phone bookings, separate unpaid, deposit, and weekly groups cleanly, and delegate exact capabilities to every staff member in a fast Arabic-first workspace.",
   s05HeroPrimaryNote: "Online venue applications are opening soon.",
@@ -705,7 +705,7 @@ const EN: DiscoveryCopy = {
   s05TrialTitle: "Review time never counts against your trial",
   s05TrialBody:
     "Once your venue application is reviewed and officially activated, your full 30-day free trial begins so your team can run real daily shifts before any paid agreement.",
-  s05TermsTitle: "Negotiated subscription terms — no invented prices",
+  s05TermsTitle: "Pricing tailored to your venue",
   s05TermsBody:
     "Suffara does not publish rigid public pricing tiers. After the trial, subscription terms are agreed directly with your venue based on court count and operational needs.",
   s05BenefitsHeading: "What your venue desk gets",
@@ -730,7 +730,7 @@ const EN: DiscoveryCopy = {
   s05Faq2Q: "Are online checkout bookings live right now?",
   s05Faq2A: "At launch, players discover your pitch and call directly to confirm time and final price, while your desk records bookings in the schedule.",
   s05Faq3Q: "How much does a subscription cost after the trial?",
-  s05Faq3A: "Terms are agreed individually with each venue based on courts and workflow — we never publish placeholder prices.",
+  s05Faq3A: "Terms are agreed individually with each venue based on courts and workflow.",
   s05AvailabilityNoticeTitle: "Venue applications opening soon",
   s05AvailabilityNoticeBody:
     "Learn how Suffara works for sports venues and our onboarding terms. The online venue application form will open soon.",

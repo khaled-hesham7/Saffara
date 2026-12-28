@@ -7,6 +7,8 @@ import type {
   ExplorePitchesResult,
   PlayerPitchDetail,
 } from "@/features/discovery/adapters/types";
+import { getDiscoveryCopy } from "@/features/discovery/copy";
+import { getAuthCopy } from "@/features/identity/copy";
 import type { PlayingDateAvailabilityPayload } from "@/features/discovery/playing-date";
 
 vi.mock("next/navigation", () => ({
@@ -379,5 +381,49 @@ describe("M06 follow-up UI regression tests (items 2 & 3)", () => {
       />
     );
     expect(screen.getByRole("status")).not.toHaveTextContent(/تم العثور على/);
+  });
+
+  it("4. hides mobile bottom bar until a valid slot is selected, keeps a single tel: CTA, and uses customer-facing copy", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_901}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-26"
+        initialAvailability={FRI_COMPLETE}
+        initialSlotsError={null}
+        source="review_fixture"
+      />
+    );
+
+    // Before selecting a slot: no fixed bottom bar to obscure #s04-shift-date during keyboard Tab!
+    expect(container.querySelector('[data-mobile-selection-bar="true"]')).toBeNull();
+    expect(document.getElementById("s04-shift-date")?.className).toContain("scroll-mb-28");
+
+    // Select a valid slot -> compact jump bar appears, keeping ONE authoritative tel: link
+    await user.click(screen.getByRole("button", { name: /1:00 AM.*2:00 AM/i }));
+    const bar = container.querySelector('[data-mobile-selection-bar="true"]');
+    expect(bar).not.toBeNull();
+    expect(bar?.querySelector('a[href="#s04-contact-section"]')).not.toBeNull();
+    expect(screen.getAllByRole("link", { name: /Call to confirm time and price/i })).toHaveLength(1);
+
+    // Clear selection -> mobile bar disappears again
+    await user.click(screen.getByRole("button", { name: /Clear selection/i }));
+    expect(container.querySelector('[data-mobile-selection-bar="true"]')).toBeNull();
+
+    // Customer-facing copy checks (zero dev jargon or clipped example email placeholder)
+    const discEn = getDiscoveryCopy("en");
+    const discAr = getDiscoveryCopy("ar");
+    const authEn = getAuthCopy("en");
+    const authAr = getAuthCopy("ar");
+    expect(discEn.s05HeroTitle).toBe("Keep every pitch on schedule.");
+    expect(discEn.s05TermsTitle).toBe("Pricing tailored to your venue");
+    expect(discEn.s05Faq3A).not.toMatch(/placeholder prices/i);
+    expect(discAr.s05Faq3A).not.toMatch(/أسعار افتراضية/);
+    expect(authEn.identifierPlaceholder).toBe("Phone or email");
+    expect(authEn.passwordHintLogin).not.toMatch(/cookie/i);
+    expect(authEn.reviewBannerBody).not.toMatch(/cookie/i);
+    expect(authAr.passwordHintLogin).not.toMatch(/خادم|كوكي/);
   });
 });

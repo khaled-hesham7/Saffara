@@ -477,8 +477,19 @@ export function PitchDetailClient({
     }
   };
 
+  const showMobileSelectionBar =
+    dialable &&
+    Boolean(pitch.venue.phone) &&
+    isSelectionVerifiedAndCallReady &&
+    Boolean(selectedSlot);
+
   return (
-    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 pt-5 pb-28 sm:px-6 sm:pt-7 lg:px-8 lg:py-8">
+    <div
+      className={twMerge(
+        "mx-auto max-w-[var(--sf-container-public)] px-4 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:py-8",
+        showMobileSelectionBar ? "pb-28" : "pb-10"
+      )}
+    >
       {/* Back navigation restoring validated Explore filters & pagination */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
         <Link
@@ -651,7 +662,7 @@ export function PitchDetailClient({
                 aria-label={copy.s04PrevDay}
                 disabled={selectedDate <= todayIsoDate || isLoadingSlots}
                 onClick={() => handleDateChange(addDaysIso(selectedDate, -1))}
-                className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] disabled:border-dashed disabled:opacity-50"
+                className="sf-touch-target inline-flex shrink-0 scroll-mt-24 scroll-mb-28 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] disabled:border-dashed disabled:opacity-50 lg:scroll-mb-6"
               >
                 <span aria-hidden="true" className="rtl:rotate-180">
                   ‹
@@ -664,14 +675,14 @@ export function PitchDetailClient({
                 max={maxDate}
                 value={selectedDate}
                 onChange={(e) => handleDateChange(e.target.value)}
-                className="min-h-[44px] min-w-0 flex-1 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-2.5 text-sm font-medium text-[var(--sf-text)]"
+                className="min-h-[44px] min-w-0 flex-1 scroll-mt-24 scroll-mb-28 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-2.5 text-sm font-medium text-[var(--sf-text)] lg:scroll-mb-6"
               />
               <button
                 type="button"
                 aria-label={copy.s04NextDay}
                 disabled={selectedDate >= maxDate || isLoadingSlots}
                 onClick={() => handleDateChange(addDaysIso(selectedDate, 1))}
-                className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] disabled:border-dashed disabled:opacity-50"
+                className="sf-touch-target inline-flex shrink-0 scroll-mt-24 scroll-mb-28 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] disabled:border-dashed disabled:opacity-50 lg:scroll-mb-6"
               >
                 <span aria-hidden="true" className="rtl:rotate-180">
                   ›
@@ -683,6 +694,7 @@ export function PitchDetailClient({
               <Button
                 type="button"
                 variant="outline"
+                className="scroll-mt-24 scroll-mb-28 lg:scroll-mb-6"
                 isPending={isLoadingSlots}
                 onClick={() =>
                   void fetchSlotsForDate(
@@ -823,7 +835,7 @@ export function PitchDetailClient({
                       aria-pressed={isSelected}
                       onClick={() => handleSelectSlot(slot)}
                       className={twMerge(
-                        "flex w-full items-center justify-between gap-3 rounded-[var(--sf-radius-control)] border px-3.5 py-3 text-start transition-colors duration-[var(--sf-duration-select)]",
+                        "flex w-full scroll-mt-24 scroll-mb-28 items-center justify-between gap-3 rounded-[var(--sf-radius-control)] border px-3.5 py-3 text-start transition-colors duration-[var(--sf-duration-select)] lg:scroll-mb-6",
                         !selectable
                           ? "cursor-not-allowed border-dashed border-[var(--sf-divider)] bg-[var(--sf-canvas)] text-[var(--sf-text-secondary)] opacity-80"
                           : isSelected
@@ -1005,7 +1017,7 @@ export function PitchDetailClient({
                 <a
                   href={toTelHref(pitch.venue.phone)}
                   onClick={handleSafeDialClick}
-                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-call)] px-4 text-sm font-bold text-[var(--sf-on-call)] transition-opacity hover:opacity-95"
+                  className="flex min-h-[48px] w-full scroll-mt-24 scroll-mb-28 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-call)] px-4 text-sm font-bold text-[var(--sf-on-call)] transition-opacity hover:opacity-95 lg:scroll-mb-6"
                 >
                   <span>
                     {isSelectionVerifiedAndCallReady
@@ -1172,49 +1184,37 @@ export function PitchDetailClient({
         </div>
       </div>
 
-      {/* Compact safe-area mobile sticky summary & jump bar — visible below lg only.
+      {/* Compact safe-area mobile sticky summary & jump bar — shown ONLY after a valid slot is selected
+          so focused date/filter controls are never covered before selection.
           Keeps a SINGLE authoritative tel: CTA next to the venue-confirms disclaimer in #s04-contact-section! */}
-      {dialable && pitch.venue.phone ? (
+      {showMobileSelectionBar && selectedSlot ? (
         <div
+          data-mobile-selection-bar="true"
           className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-sm lg:hidden"
           style={{ boxShadow: "0 -4px 16px rgba(9,44,41,0.08)" }}
         >
           <div className="mx-auto flex max-w-[var(--sf-container-public)] items-center justify-between gap-3">
             <div className="min-w-0">
-              {isSelectionVerifiedAndCallReady && selectedSlot ? (
-                <>
-                  <p className="truncate text-xs font-bold text-[var(--sf-text)]">
-                    <bdi dir="ltr" className="sf-tabular">
-                      {formatTime(selectedSlot.startTime, locale, "player")} –{" "}
-                      {formatTime(selectedSlot.endTime, locale, "player")}
-                    </bdi>
-                  </p>
-                  <p className="sf-bidi-isolate sf-tabular text-[11px] font-bold text-[var(--sf-action)]">
-                    {formatOnlineRate(
-                      selectedSlot.onlinePrice,
-                      locale,
-                      copy.freePriceLabel,
-                      copy.unavailableValue
-                    )}
-                  </p>
-                </>
-              ) : (
-                <p className="truncate text-xs font-semibold text-[var(--sf-text-secondary)]">
-                  {copy.s04CallGeneralCta}
-                </p>
-              )}
+              <p className="truncate text-xs font-bold text-[var(--sf-text)]">
+                <bdi dir="ltr" className="sf-tabular">
+                  {formatTime(selectedSlot.startTime, locale, "player")} –{" "}
+                  {formatTime(selectedSlot.endTime, locale, "player")}
+                </bdi>
+              </p>
+              <p className="sf-bidi-isolate sf-tabular text-[11px] font-bold text-[var(--sf-action)]">
+                {formatOnlineRate(
+                  selectedSlot.onlinePrice,
+                  locale,
+                  copy.freePriceLabel,
+                  copy.unavailableValue
+                )}
+              </p>
             </div>
             <a
-              href={isSelectionVerifiedAndCallReady ? "#s04-contact-section" : "#s04-times-heading"}
+              href="#s04-contact-section"
               className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--sf-radius-control)] bg-[var(--sf-call)] px-4 text-xs font-bold text-[var(--sf-on-call)] whitespace-nowrap hover:opacity-95"
             >
-              <span>
-                {isSelectionVerifiedAndCallReady
-                  ? locale === "ar"
-                    ? "كمّل للاتصال"
-                    : "Continue to call"
-                  : copy.s04JumpToTimes}
-              </span>
+              <span>{locale === "ar" ? "كمّل للاتصال" : "Continue to call"}</span>
               <span aria-hidden="true" className="text-[var(--sf-accent)] rtl:rotate-180">
                 →
               </span>

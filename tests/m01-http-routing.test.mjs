@@ -66,11 +66,27 @@ test("HTTP routing canonicalizes /ar, preserves queries, excludes assets/legacy,
     assert.match(html, /<html lang="en">/, `Expected isolated TailAdmin root for ${legacyPath}`);
   }
 
-  // Invalid locale / missing route returns real 404
+  // Invalid locale / missing route returns real branded localized 404 (no redirect to home, no 200 fallback)
   const invalid = await followRedirectsWithLimit("/fr");
   assert.equal(invalid.res.status, 404);
-  const enMissing = await fetch(`${ORIGIN}/en/missing`, { redirect: "manual" });
-  assert.equal(enMissing.status, 404);
+  for (const [checkPath, expectedLang, expectedDir, expectedHeading] of [
+    ["/nonexistent-public-check", "ar", "rtl", /الصفحة غير موجودة/],
+    ["/en/nonexistent-public-check", "en", "ltr", /Page not found/],
+    ["/sports/unknown/unknown", "ar", "rtl", /الصفحة غير موجودة/],
+    ["/en/sports/unknown/unknown", "en", "ltr", /Page not found/],
+  ]) {
+    const res = await fetch(`${ORIGIN}${checkPath}`, { redirect: "manual" });
+    assert.equal(res.status, 404, `Expected HTTP 404 for ${checkPath}`);
+    const html = await res.text();
+    // Next.js 16 streams 404 shells with `<html id="__next_error__">` and embeds the authoritative
+    // `[lang]` layout + `LocaleNotFound` boundary inside the RSC payload (verified live in Chromium too).
+    const hasSsrHtmlLang = new RegExp(`<html lang="${expectedLang}" dir="${expectedDir}"`).test(html);
+    const hasRscHtmlLang = new RegExp(`\\\\"lang\\\\":\\\\"${expectedLang}\\\\",\\\\"dir\\\\":\\\\"${expectedDir}\\\\"`).test(html);
+    assert.ok(hasSsrHtmlLang || hasRscHtmlLang, `Expected ${expectedLang}/${expectedDir} on ${checkPath}`);
+    assert.match(html, /noindex/, `Expected noindex on ${checkPath}`);
+    assert.match(html, expectedHeading, `Expected localized 404 copy on ${checkPath}`);
+    assert.match(html, /app\/%5Blang%5D\/not-found/, `Expected branded [lang]/not-found boundary on ${checkPath}`);
+  }
 
   // Malformed double-slash path redirects safely without open redirect
   const doubleSlash = await fetch(`${ORIGIN}//ar`, { redirect: "manual" });

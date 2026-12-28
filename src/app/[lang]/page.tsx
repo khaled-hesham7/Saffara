@@ -69,11 +69,12 @@ export default async function HomePage({
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
     >
-      {/* S01 HERO — Single quiet full-bleed Cairo dusk photograph with open shadow behind type.
-          No scribbles, no duplicate CTAs, no brush underlines, one lime accent on Search only! */}
-      <section className="sf-on-dark-band relative flex min-h-[34rem] w-full flex-col justify-end overflow-hidden bg-[var(--sf-campaign-bg)] text-white sm:min-h-[36rem] lg:min-h-[38rem]">
-        {/* Full-bleed edge-to-edge photograph even at 1920px */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {/* S01 HERO — Desktop: full-bleed Cairo dusk photo with open shadow behind type.
+          Phone (< lg): unblocked upper photo framing players + ball, fading cleanly into solid #062320
+          behind the headline, subtitle, and compact search card (zero text over faces, ball never cut!). */}
+      <section className="sf-on-dark-band relative flex w-full flex-col justify-end overflow-hidden bg-[#062320] text-white lg:min-h-[38rem]">
+        {/* Mobile upper photographic frame — clear light separation on players, ball fully visible */}
+        <div className="pointer-events-none relative h-[16.5rem] w-full overflow-hidden sm:h-[20rem] lg:hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/images/suffara/hero-floodlights.jpg"
@@ -84,21 +85,44 @@ export default async function HomePage({
             }
             className={
               isEnglish
-                ? "h-full w-full scale-x-[-1] object-cover object-[28%_45%] sm:object-[25%_48%]"
-                : "h-full w-full object-cover object-[28%_45%] sm:object-[24%_48%]"
+                ? "h-full w-full scale-x-[-1] object-cover object-[66%_56%]"
+                : "h-full w-full object-cover object-[34%_56%]"
             }
           />
-          {/* Smooth atmospheric deep-emerald dusk gradient: rich dark shadow behind type, open over players */}
+          {/* Subtle top scrim for transparent header legibility */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#062320] via-[#062320]/70 to-[#062320]/45 lg:hidden"
+            className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#062320]/80 to-transparent"
+          />
+          {/* Clean bottom fade into solid emerald text zone */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#062320] via-[#062320]/45 to-transparent"
+          />
+        </div>
+
+        {/* Desktop full-bleed edge-to-edge photograph even at 1920px */}
+        <div className="pointer-events-none absolute inset-0 hidden overflow-hidden lg:block">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/suffara/hero-floodlights.jpg"
+            alt={
+              isEnglish
+                ? "Players walking onto a floodlit football pitch in Cairo at dusk"
+                : "لاعبون يدخلون ملعب كرة قدم مضاء بالكشافات في القاهرة عند الغروب"
+            }
+            className={
+              isEnglish
+                ? "h-full w-full scale-x-[-1] object-cover object-[25%_48%]"
+                : "h-full w-full object-cover object-[24%_48%]"
+            }
           />
           <div
             aria-hidden="true"
             className={
               isEnglish
-                ? "absolute inset-0 hidden bg-gradient-to-r from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15 lg:block"
-                : "absolute inset-0 hidden bg-gradient-to-l from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15 lg:block"
+                ? "absolute inset-0 bg-gradient-to-r from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15"
+                : "absolute inset-0 bg-gradient-to-l from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15"
             }
           />
           <div
@@ -108,7 +132,7 @@ export default async function HomePage({
         </div>
 
         {/* Hero foreground content inside compact 1280px grid */}
-        <div className="relative z-10 mx-auto flex w-full max-w-[var(--sf-container-public)] flex-col gap-6 px-4 pt-24 pb-8 sm:gap-7 sm:px-6 sm:pt-28 sm:pb-12 lg:px-8 lg:pt-32 lg:pb-14">
+        <div className="relative z-10 mx-auto -mt-4 flex w-full max-w-[var(--sf-container-public)] flex-col gap-5 px-4 pb-8 sm:gap-6 sm:px-6 sm:pb-12 lg:mt-0 lg:gap-7 lg:px-8 lg:pt-32 lg:pb-14">
           <div className="max-w-[38rem] space-y-4 sm:space-y-5">
             {/* Restrained single pitch-line signature */}
             <div className="flex items-center gap-2.5 text-xs font-semibold text-[#CBE2D8] sm:text-sm">
