@@ -568,4 +568,154 @@ describe("S04 consecutive slot selection — PitchDetailClient regression suite"
     expect(screen.queryByText(/999/)).not.toBeInTheDocument();
     expect(within(document.getElementById("s04-contact-section")!).getByText(/670/)).toBeInTheDocument();
   });
+
+  it("extends through 23:00–00:00 → 00:00–01:00 → 01:00–02:00 (180 min) while excluding a gap slot (03:00–04:00)", async () => {
+    const night = makePayload("2026-12-28", [
+      makeSlot({ id: 301, actualDate: "2026-12-28", endActualDate: "2026-12-29", endsOnNextCalendarDay: true, startTime: "23:00", endTime: "00:00", onlinePrice: 300 }),
+    ]);
+    const nextNight = makePayload("2026-12-29", [
+      makeSlot({ id: 302, operatingDate: "2026-12-28", actualDate: "2026-12-29", isOvernightRollover: true, startTime: "00:00", endTime: "01:00", onlinePrice: 320 }),
+      makeSlot({ id: 303, operatingDate: "2026-12-28", actualDate: "2026-12-29", isOvernightRollover: true, startTime: "01:00", endTime: "02:00", onlinePrice: 340 }),
+      // Gap at 02:00–03:00
+      makeSlot({ id: 304, operatingDate: "2026-12-28", actualDate: "2026-12-29", isOvernightRollover: true, startTime: "03:00", endTime: "04:00", onlinePrice: 340 }),
+    ]);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true, source: "live", data: nextNight }), { status: 200, headers: { "Content-Type": "application/json" } })));
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={{ ...PITCH_134_SAMPLE, openingTime: "18:00", closingTime: "04:00" }}
+        initialDate="2026-12-28"
+        todayIsoDate="2026-12-28"
+        initialAvailability={night}
+        initialSlotsError={null}
+        source="live"
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /11:00 PM.*12:00 AM/i }));
+    await user.click(screen.getByRole("button", { name: /Load times after midnight/i }));
+    await user.click(await screen.findByRole("button", { name: /12:00 AM.*1:00 AM/i }));
+    const slot01 = await screen.findByRole("button", { name: /1:00 AM.*2:00 AM/i });
+    expect(screen.queryByRole("button", { name: /3:00 AM.*4:00 AM/i })).not.toBeInTheDocument();
+
+    await user.click(slot01);
+    const summary = document.getElementById("s04-contact-section")!;
+    expect(within(summary).getByText(/180\s*min/i)).toBeInTheDocument();
+    expect(within(summary).getByText(/960/)).toBeInTheDocument();
+    expect(summary.textContent).toMatch(/Dec 28/i);
+    expect(summary.textContent).toMatch(/Dec 29/i);
+    expect(screen.queryByRole("button", { name: /3:00 AM.*4:00 AM/i })).not.toBeInTheDocument();
+  });
+
+  it("tracks repeated price changes (335→380→400) against last accepted price and distinguishes failed continuation reads from removal", async () => {
+    const p380 = makePayload("2026-12-28", DEC_28_LIVE_LIKE.slots.map((s) => (s.id === 146743 ? { ...s, onlinePrice: 380 } : s)));
+    const p400 = makePayload("2026-12-28", DEC_28_LIVE_LIKE.slots.map((s) => (s.id === 146743 ? { ...s, onlinePrice: 400 } : s)));
+
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, source: "live", data: p380 }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, source: "live", data: p400 }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_134_SAMPLE}
+        initialDate="2026-12-28"
+        todayIsoDate="2026-12-28"
+        initialAvailability={DEC_28_LIVE_LIKE}
+        initialSlotsError={null}
+        source="live"
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /7:00 PM.*8:00 PM/i }));
+    await user.click(screen.getByRole("button", { name: /8:00 PM.*9:00 PM/i }));
+
+    // Refresh #1: 335 -> 380 (latest total 715, pending review)
+    await user.click(screen.getByRole("button", { name: /Refresh times/i }));
+    await waitFor(() => expect(screen.getByText(/335.*380/)).toBeInTheDocument());
+    expect(within(document.getElementById("s04-contact-section")!).getByText(/715/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Call to confirm time and price/i })).not.toBeInTheDocument();
+
+    // Refresh #2: 380 -> 400 (still compared against last accepted 335 -> 400, latest total 735)
+    await user.click(screen.getByRole("button", { name: /Refresh times/i }));
+    await waitFor(() => expect(screen.getByText(/335.*400/)).toBeInTheDocument());
+    expect(within(document.getElementById("s04-contact-section")!).getByText(/735/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Call to confirm time and price/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Call for general availability/i })).toBeInTheDocument();
+
+    // Accept updated price -> total 735 confirmed and call link unlocked
+    await user.click(screen.getByRole("button", { name: /Confirm updated price/i }));
+    expect(screen.getByRole("link", { name: /Call to confirm time and price/i })).toBeInTheDocument();
+  });
+
+  it("distinguishes failed continuation refresh from confirmed removal and ignores late continuation load after clear", async () => {
+    const night = makePayload("2026-12-28", [
+      makeSlot({ id: 401, actualDate: "2026-12-28", endActualDate: "2026-12-29", endsOnNextCalendarDay: true, startTime: "23:00", endTime: "00:00", onlinePrice: 300 }),
+    ]);
+    const nextNight = makePayload("2026-12-29", [
+      makeSlot({ id: 402, operatingDate: "2026-12-28", actualDate: "2026-12-29", isOvernightRollover: true, startTime: "00:00", endTime: "01:00", onlinePrice: 320 }),
+    ]);
+
+    let resolveLateCont!: (value: Response) => void;
+    const fetchSpy = vi
+      .fn()
+      // 1st: explicit load next day succeeds
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, source: "live", data: nextNight }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      // 2nd & 3rd: refresh fetches dec28 (ok) and dec29 (502 failure)
+      .mockImplementationOnce(async (url: string | URL | Request) =>
+        String(url).includes("2026-12-29")
+          ? new Response("Bad Gateway", { status: 502 })
+          : new Response(JSON.stringify({ ok: true, source: "live", data: night }), { status: 200, headers: { "Content-Type": "application/json" } })
+      )
+      .mockImplementationOnce(async (url: string | URL | Request) =>
+        String(url).includes("2026-12-29")
+          ? new Response("Bad Gateway", { status: 502 })
+          : new Response(JSON.stringify({ ok: true, source: "live", data: night }), { status: 200, headers: { "Content-Type": "application/json" } })
+      )
+      // 4th: late continuation load after clear
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveLateCont = resolve; }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={{ ...PITCH_134_SAMPLE, openingTime: "18:00", closingTime: "03:00" }}
+        initialDate="2026-12-28"
+        todayIsoDate="2026-12-28"
+        initialAvailability={night}
+        initialSlotsError={null}
+        source="live"
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /11:00 PM.*12:00 AM/i }));
+    await user.click(screen.getByRole("button", { name: /Load times after midnight/i }));
+    await user.click(await screen.findByRole("button", { name: /12:00 AM.*1:00 AM/i }));
+
+    // Refresh where next-day fails -> button disabled & unverified (NOT "no longer in the online list")
+    await user.click(screen.getByRole("button", { name: /Refresh times/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/could not be verified right now/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/no longer in the online list/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /12:00 AM.*1:00 AM/i })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: /Call to confirm time and price/i })).not.toBeInTheDocument();
+
+    // Clear, re-select 23:00, start continuation load, clear again before it resolves
+    await user.click(within(document.getElementById("s04-contact-section")!).getByRole("button", { name: /Clear selection/i }));
+    await user.click(screen.getByRole("button", { name: /11:00 PM.*12:00 AM/i }));
+    await user.click(screen.getByRole("button", { name: /Load times after midnight/i }));
+    await user.click(within(document.getElementById("s04-contact-section")!).getByRole("button", { name: /Clear selection/i }));
+
+    resolveLateCont(new Response(JSON.stringify({ ok: true, source: "live", data: nextNight }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: /12:00 AM.*1:00 AM/i })).not.toBeInTheDocument();
+    expect(document.querySelectorAll("button[aria-pressed=true]").length).toBe(0);
+  });
 });

@@ -66,6 +66,10 @@ export interface SlotRangeSnapshotItem {
   readonly endTime: string;
   readonly onlinePrice: number | null | undefined;
   readonly currency: string | null;
+  /** Last price explicitly selected or confirmed by the player (preserved across refreshes/edits until accepted). */
+  readonly lastAcceptedPrice: number | null | undefined;
+  /** Last currency explicitly selected or confirmed by the player. */
+  readonly lastAcceptedCurrency: string | null;
   readonly slot: ResolvedPlayingSlot;
 }
 
@@ -367,15 +371,15 @@ export function summarizeSlotRange(
 }
 
 /**
- * Filters next-day continuation candidates to ONLY slots whose actual start instant
- * matches the selected range's exact end instant (e.g. Day D+1 00:00).
+ * Filters already-loaded next-day continuation candidates to ONLY slots whose
+ * actual start instant matches the selected range's exact end instant
+ * (supports 00:00, 01:00, 02:00, ... without stopping after the first post-midnight slot).
  */
 export function filterExactContinuationSlots(
   range: readonly ResolvedPlayingSlot[],
   nextDaySlots: readonly ResolvedPlayingSlot[]
 ): ResolvedPlayingSlot[] {
-  const summary = summarizeSlotRange(range);
-  if (!summary || !summary.midnightContinuationDate) {
+  if (range.length === 0) {
     return [];
   }
   const last = sortSlotsChronologically(range).at(-1);
@@ -398,12 +402,21 @@ export function filterExactContinuationSlots(
 export function createSnapshotFromRange(
   range: readonly ResolvedPlayingSlot[],
   fallbackDate: string,
-  fallbackCurrency = "EGP"
+  fallbackCurrency = "EGP",
+  priorSnapshot?: readonly SlotRangeSnapshotItem[]
 ): SlotRangeSnapshotItem[] {
+  const priorById = new Map<number, SlotRangeSnapshotItem>();
+  if (priorSnapshot) {
+    for (const item of priorSnapshot) {
+      priorById.set(item.id, item);
+    }
+  }
   return sortSlotsChronologically(range).map((slot) => {
     const b = getSlotInstantBounds(slot);
     const actualDate = slot.actualDate ?? fallbackDate;
     const endActualDate = b?.endActualDate ?? slot.endActualDate ?? actualDate;
+    const normalizedCurrency = normalizeCurrencyCode(slot.currency, fallbackCurrency);
+    const prior = priorById.get(slot.id);
     return {
       id: slot.id,
       operatingDate: slot.operatingDate ?? actualDate,
@@ -414,10 +427,59 @@ export function createSnapshotFromRange(
       startTime: slot.startTime,
       endTime: slot.endTime,
       onlinePrice: slot.onlinePrice,
-      currency: normalizeCurrencyCode(slot.currency, fallbackCurrency),
+      currency: normalizedCurrency,
+      lastAcceptedPrice: prior ? prior.lastAcceptedPrice : slot.onlinePrice,
+      lastAcceptedCurrency: prior ? prior.lastAcceptedCurrency : normalizedCurrency,
       slot,
     };
   });
+}
+
+/**
+ * Derives pending price-change review issues from any retained snapshot item
+ * whose latest server price/currency differs from what the player last accepted.
+ */
+export function getPendingPriceIssues(
+  snapshot: readonly SlotRangeSnapshotItem[],
+  fallbackCurrency = "EGP"
+): RevalidatedSlotIssue[] {
+  const issues: RevalidatedSlotIssue[] = [];
+  for (const item of snapshot) {
+    const currentCurrency = normalizeCurrencyCode(item.currency, fallbackCurrency);
+    const acceptedCurrency = normalizeCurrencyCode(
+      item.lastAcceptedCurrency,
+      fallbackCurrency
+    );
+    if (
+      item.onlinePrice !== item.lastAcceptedPrice ||
+      currentCurrency !== acceptedCurrency
+    ) {
+      issues.push({
+        kind: "price_changed",
+        snapshot: item,
+        freshSlot: item.slot,
+        oldPrice: item.lastAcceptedPrice,
+        newPrice: item.onlinePrice,
+        oldCurrency: acceptedCurrency,
+        newCurrency: currentCurrency,
+      });
+    }
+  }
+  return issues;
+}
+
+/**
+ * Commits each retained item's latest verified server price as accepted by the player.
+ */
+export function acceptSnapshotPrices(
+  snapshot: readonly SlotRangeSnapshotItem[],
+  fallbackCurrency = "EGP"
+): SlotRangeSnapshotItem[] {
+  return snapshot.map((item) => ({
+    ...item,
+    lastAcceptedPrice: item.onlinePrice,
+    lastAcceptedCurrency: normalizeCurrencyCode(item.currency, fallbackCurrency),
+  }));
 }
 
 /**
@@ -511,9 +573,14 @@ export function revalidateSlotRange(
       continue;
     }
 
+    const acceptedCurrency = normalizeCurrencyCode(
+      item.lastAcceptedCurrency,
+      fallbackCurrency
+    );
+
     if (
-      fresh.onlinePrice !== item.onlinePrice ||
-      freshCurrency !== item.currency
+      fresh.onlinePrice !== item.lastAcceptedPrice ||
+      freshCurrency !== acceptedCurrency
     ) {
       hasReviewIssue = true;
       const b = getSlotInstantBounds(fresh);
@@ -521,12 +588,13 @@ export function revalidateSlotRange(
         kind: "price_changed",
         snapshot: item,
         freshSlot: fresh,
-        oldPrice: item.onlinePrice,
+        oldPrice: item.lastAcceptedPrice,
         newPrice: fresh.onlinePrice,
-        oldCurrency: item.currency,
+        oldCurrency: acceptedCurrency,
         newCurrency: freshCurrency,
       });
-      // Advance displayed snapshot to the fresh server price so stale prices are never shown as verified.
+      // Advance displayed snapshot to the fresh server price while keeping lastAcceptedPrice
+      // unchanged so subsequent refreshes/edits preserve the pending review requirement.
       nextSnapshot.push({
         ...item,
         endActualDate: b?.endActualDate ?? fresh.endActualDate ?? item.endActualDate,
@@ -546,6 +614,8 @@ export function revalidateSlotRange(
       isOvernightRollover: fresh.isOvernightRollover,
       onlinePrice: fresh.onlinePrice,
       currency: freshCurrency,
+      lastAcceptedPrice: fresh.onlinePrice,
+      lastAcceptedCurrency: freshCurrency,
       slot: fresh,
     });
   }

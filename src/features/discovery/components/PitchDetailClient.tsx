@@ -31,10 +31,13 @@ import {
   type SlotEligibility,
 } from "../playing-date";
 import {
+  acceptSnapshotPrices,
   createSnapshotFromRange,
   evaluateRangeToggle,
   filterExactContinuationSlots,
+  getPendingPriceIssues,
   revalidateSlotRange,
+  sortSlotsChronologically,
   summarizeSlotRange,
   type RevalidatedSlotIssue,
   type SlotRangeSnapshotItem,
@@ -217,6 +220,7 @@ export function PitchDetailClient({
   const [continuationDate, setContinuationDate] = useState<string | null>(null);
   const [continuationPayload, setContinuationPayload] =
     useState<PlayingDateAvailabilityPayload | null>(null);
+  const [continuationFailed, setContinuationFailed] = useState(false);
   const [isLoadingContinuation, setIsLoadingContinuation] = useState(false);
   const [continuationError, setContinuationError] = useState<string | null>(null);
   const [rangeNotice, setRangeNotice] = useState<{
@@ -257,23 +261,25 @@ export function PitchDetailClient({
     if (!continuationPayload || !continuationDate) {
       return [] as ResolvedPlayingSlot[];
     }
-    // Keep continuation slots that are already inside selectedRange visible so users can trim them,
-    // plus any exact midnight end-to-start matches for the currently selected range.
-    const alreadySelectedFromNext = selectedRange
-      .filter((item) => item.actualDate === continuationDate)
-      .map((item) => {
-        const fresh = continuationPayload.slots.find((s) => s.id === item.id);
-        return fresh ?? item.slot;
-      });
+    // Only render FRESH slots actually present in continuationPayload.slots.
+    // Never fall back to a stale selectedRange snapshot item after confirmed removal.
+    const selectedIdsFromNext = new Set(
+      selectedRange
+        .filter((item) => item.actualDate === continuationDate)
+        .map((item) => item.id)
+    );
+    const freshAlreadySelected = continuationPayload.slots.filter((s) =>
+      selectedIdsFromNext.has(s.id)
+    );
     const exactNewMatches = filterExactContinuationSlots(
       selectedSlots,
       continuationPayload.slots
     );
     const byId = new Map<number, ResolvedPlayingSlot>();
-    for (const s of [...alreadySelectedFromNext, ...exactNewMatches]) {
+    for (const s of [...freshAlreadySelected, ...exactNewMatches]) {
       byId.set(s.id, s);
     }
-    return Array.from(byId.values()).sort((a, b) => a.startTime.localeCompare(b.startTime));
+    return sortSlotsChronologically(Array.from(byId.values()));
   }, [continuationPayload, continuationDate, selectedRange, selectedSlots]);
 
   const canOfferMidnightContinuation =
@@ -391,6 +397,10 @@ export function PitchDetailClient({
           const updatedCont = fetchedByDate.get(continuationDate);
           if (updatedCont) {
             setContinuationPayload(updatedCont);
+            setContinuationFailed(false);
+          } else {
+            // Distinguish failed continuation read from confirmed removal.
+            setContinuationFailed(true);
           }
         }
 
@@ -459,11 +469,15 @@ export function PitchDetailClient({
   ]);
 
   const handleClearSelection = () => {
+    abortRef.current?.abort();
+    guardRef.current.nextToken();
     continuationAbortRef.current?.abort();
     continuationGuardRef.current.nextToken();
+    setIsLoadingSlots(false);
     setSelectedRange([]);
     setContinuationDate(null);
     setContinuationPayload(null);
+    setContinuationFailed(false);
     setContinuationError(null);
     setIsLoadingContinuation(false);
     setRangeNotice(null);
@@ -488,6 +502,7 @@ export function PitchDetailClient({
     setSelectedRange([]);
     setContinuationDate(null);
     setContinuationPayload(null);
+    setContinuationFailed(false);
     setContinuationError(null);
     setIsLoadingContinuation(false);
     setRangeNotice(null);
@@ -532,6 +547,7 @@ export function PitchDetailClient({
       }
       setContinuationDate(targetNextDate);
       setContinuationPayload(payload.data);
+      setContinuationFailed(false);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         return;
@@ -547,18 +563,39 @@ export function PitchDetailClient({
     }
   };
 
+  const resolveFreshSlot = (slot: ResolvedPlayingSlot): ResolvedPlayingSlot | null => {
+    const primaryMatch = availability?.slots.find((s) => s.id === slot.id) ?? null;
+    if (primaryMatch) {
+      return isSlotSelectable(primaryMatch) && primaryMatch.actualDate !== null
+        ? primaryMatch
+        : null;
+    }
+    if (!continuationFailed && continuationPayload) {
+      const contMatch = continuationPayload.slots.find((s) => s.id === slot.id) ?? null;
+      if (contMatch) {
+        return isSlotSelectable(contMatch) && contMatch.actualDate !== null
+          ? contMatch
+          : null;
+      }
+    }
+    return null;
+  };
+
   const handleSelectSlot = (slot: ResolvedPlayingSlot) => {
+    // Only fresh, currently eligible data may start or extend a verified selection.
+    const freshSlot = resolveFreshSlot(slot);
+
     // If the previous snapshot has invalidated slots (gone / details_changed),
-    // clicking any fresh selectable slot starts a clean new selection.
+    // clicking a genuinely fresh eligible slot starts a clean new selection.
     const hasInvalidatedSnapshot = revalidationIssues.some(
       (issue) => issue.kind === "gone" || issue.kind === "details_changed"
     );
     if (hasInvalidatedSnapshot) {
-      if (!isSlotSelectable(slot) || slot.actualDate === null) {
+      if (!freshSlot) {
         return;
       }
       const freshSnapshot = createSnapshotFromRange(
-        [slot],
+        [freshSlot],
         selectedDate,
         pitch.currency ?? "EGP"
       );
@@ -581,7 +618,14 @@ export function PitchDetailClient({
       return;
     }
 
-    const outcome = evaluateRangeToggle(selectedSlots, slot);
+    if (!freshSlot) {
+      const msg = copy.s04RangeRejectUnavailable;
+      setRangeNotice({ tone: "warning", text: msg });
+      setLiveAnnouncement("");
+      return;
+    }
+
+    const outcome = evaluateRangeToggle(selectedSlots, freshSlot);
     if (outcome.action === "rejected") {
       const msg =
         outcome.reason === "gap"
@@ -597,27 +641,40 @@ export function PitchDetailClient({
       return;
     }
 
+    // Preserve lastAcceptedPrice / lastAcceptedCurrency for all retained slots
+    // so adding or trimming unchanged slots never silently accepts a pending price change.
     const nextSnapshot = createSnapshotFromRange(
       outcome.range,
       selectedDate,
-      pitch.currency ?? "EGP"
+      pitch.currency ?? "EGP",
+      selectedRange
     );
     setSelectedRange(nextSnapshot);
     setRangeNotice(null);
-    setRevalidationIssues([]);
     setDialNotice(null);
 
     if (nextSnapshot.length === 0) {
+      setRevalidationIssues([]);
       setVerificationState("idle");
       setLiveAnnouncement(copy.s04LiveRangeCleared);
       return;
+    }
+
+    const pendingPriceIssues = getPendingPriceIssues(
+      nextSnapshot,
+      pitch.currency ?? "EGP"
+    );
+    setRevalidationIssues(pendingPriceIssues);
+    if (pendingPriceIssues.length > 0) {
+      setVerificationState("needs_review");
+    } else if (verificationState !== "failed") {
+      setVerificationState("verified");
     }
 
     const nextSummary = summarizeSlotRange(
       nextSnapshot.map((s) => s.slot),
       pitch.currency ?? "EGP"
     );
-    setVerificationState("verified");
     if (nextSummary) {
       const formattedRange = formatSlotWindow(nextSummary.startTime, nextSummary.endTime);
       const template =
@@ -636,6 +693,7 @@ export function PitchDetailClient({
     if (!hasOnlyPriceChangeIssues) {
       return;
     }
+    setSelectedRange((prev) => acceptSnapshotPrices(prev, pitch.currency ?? "EGP"));
     setRevalidationIssues([]);
     setVerificationState("verified");
     setRangeNotice(null);
@@ -1248,13 +1306,18 @@ export function PitchDetailClient({
                       })
                     )}
                   </p>
+                  {continuationFailed ? (
+                    <p className="text-[11px] font-semibold text-[var(--sf-warning)]">
+                      {copy.s04AfterMidnightError}
+                    </p>
+                  ) : null}
                   {continuationSlots.length === 0 ? (
                     <p className="text-[11px] text-[var(--sf-text-secondary)]">
                       {copy.s04AfterMidnightEmpty}
                     </p>
                   ) : (
                     continuationSlots.map((slot) => {
-                      const selectable = isSlotSelectable(slot);
+                      const selectable = isSlotSelectable(slot) && !continuationFailed;
                       const selIdx = selectedIndexById.get(slot.id);
                       const isSelected = selIdx !== undefined && selectable;
                       const badgeLabel = isSelected
