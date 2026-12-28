@@ -308,7 +308,10 @@ export default async function HomePage({
       </section>
 
       {/* Clean 3-step editorial band */}
-      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]">
+      <section
+        id="how-it-works"
+        className="scroll-mt-20 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]"
+      >
         <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
           <div className="mb-10 space-y-2">
             <h2 className="text-2xl font-extrabold tracking-tight text-[var(--sf-text)] sm:text-[2rem]">
