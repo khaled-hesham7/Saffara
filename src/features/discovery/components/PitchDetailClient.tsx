@@ -31,6 +31,15 @@ import {
   type SlotEligibility,
 } from "../playing-date";
 import {
+  createSnapshotFromRange,
+  evaluateRangeToggle,
+  filterExactContinuationSlots,
+  revalidateSlotRange,
+  summarizeSlotRange,
+  type RevalidatedSlotIssue,
+  type SlotRangeSnapshotItem,
+} from "../slot-range";
+import {
   addDaysIso,
   formatAmenityLabel,
   formatCityLabel,
@@ -61,7 +70,7 @@ export interface PitchDetailClientProps {
   source: "live" | "review_fixture" | "unconfigured";
 }
 
-type VerificationState = "idle" | "verifying" | "verified" | "failed";
+type VerificationState = "idle" | "verifying" | "verified" | "failed" | "needs_review";
 
 function formatOnlineRate(
   value: number | null | undefined,
@@ -204,39 +213,86 @@ export function PitchDetailClient({
   const [slotsError, setSlotsError] = useState<string | null>(initialSlotsError);
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
 
-  const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
-  const [selectedSnapshot, setSelectedSnapshot] = useState<{
-    id: number;
-    operatingDate: string;
-    actualDate: string;
-    startTime: string;
-    endTime: string;
-    onlinePrice: number | null | undefined;
+  const [selectedRange, setSelectedRange] = useState<SlotRangeSnapshotItem[]>([]);
+  const [continuationDate, setContinuationDate] = useState<string | null>(null);
+  const [continuationPayload, setContinuationPayload] =
+    useState<PlayingDateAvailabilityPayload | null>(null);
+  const [isLoadingContinuation, setIsLoadingContinuation] = useState(false);
+  const [continuationError, setContinuationError] = useState<string | null>(null);
+  const [rangeNotice, setRangeNotice] = useState<{
+    readonly tone: "info" | "warning";
+    readonly text: string;
   } | null>(null);
+  const [revalidationIssues, setRevalidationIssues] = useState<RevalidatedSlotIssue[]>([]);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
   const [verificationState, setVerificationState] =
     useState<VerificationState>("idle");
-  const [changeNotice, setChangeNotice] = useState<string | null>(null);
   const [dialNotice, setDialNotice] = useState<string | null>(null);
   const [simulateRefreshChange, setSimulateRefreshChange] = useState(false);
   const [simulatePriorDayFail, setSimulatePriorDayFail] = useState(false);
   const [simulateCurrentDayFail, setSimulateCurrentDayFail] = useState(false);
 
   const guardRef = useRef(createStaleResponseGuard());
+  const continuationGuardRef = useRef(createStaleResponseGuard());
   const abortRef = useRef<AbortController | null>(null);
+  const continuationAbortRef = useRef<AbortController | null>(null);
   const hasReturnedOnceRef = useRef(false);
 
   const visibleSlots = availability ? availability.slots : [];
-  const selectedSlot: ResolvedPlayingSlot | null =
-    selectedSlotId !== null
-      ? visibleSlots.find((s) => s.id === selectedSlotId) ?? null
-      : null;
+  const selectedSlots = useMemo(
+    () => selectedRange.map((item) => item.slot),
+    [selectedRange]
+  );
+  const rangeSummary = useMemo(
+    () => summarizeSlotRange(selectedSlots, pitch.currency ?? "EGP"),
+    [selectedSlots, pitch.currency]
+  );
+  const selectedIndexById = useMemo(() => {
+    const map = new Map<number, number>();
+    selectedRange.forEach((item, idx) => map.set(item.id, idx));
+    return map;
+  }, [selectedRange]);
 
-  // Time-specific CTA is ONLY enabled when selection is valid AND NOT pending/failed verification!
+  const continuationSlots = useMemo(() => {
+    if (!continuationPayload || !continuationDate) {
+      return [] as ResolvedPlayingSlot[];
+    }
+    // Keep continuation slots that are already inside selectedRange visible so users can trim them,
+    // plus any exact midnight end-to-start matches for the currently selected range.
+    const alreadySelectedFromNext = selectedRange
+      .filter((item) => item.actualDate === continuationDate)
+      .map((item) => {
+        const fresh = continuationPayload.slots.find((s) => s.id === item.id);
+        return fresh ?? item.slot;
+      });
+    const exactNewMatches = filterExactContinuationSlots(
+      selectedSlots,
+      continuationPayload.slots
+    );
+    const byId = new Map<number, ResolvedPlayingSlot>();
+    for (const s of [...alreadySelectedFromNext, ...exactNewMatches]) {
+      byId.set(s.id, s);
+    }
+    return Array.from(byId.values()).sort((a, b) => a.startTime.localeCompare(b.startTime));
+  }, [continuationPayload, continuationDate, selectedRange, selectedSlots]);
+
+  const canOfferMidnightContinuation =
+    rangeSummary !== null &&
+    rangeSummary.midnightContinuationDate !== null &&
+    rangeSummary.midnightContinuationDate <= maxDate &&
+    continuationDate !== rangeSummary.midnightContinuationDate;
+
+  const hasOnlyPriceChangeIssues =
+    revalidationIssues.length > 0 &&
+    revalidationIssues.every((issue) => issue.kind === "price_changed");
+
+  // Time-specific CTA is ONLY enabled when selection is valid, verified, and has zero pending review issues!
   const isSelectionVerifiedAndCallReady =
-    selectedSlot !== null &&
-    isSlotSelectable(selectedSlot) &&
-    verificationState !== "verifying" &&
-    verificationState !== "failed";
+    selectedRange.length > 0 &&
+    rangeSummary !== null &&
+    selectedSlots.every((slot) => isSlotSelectable(slot)) &&
+    verificationState === "verified" &&
+    revalidationIssues.length === 0;
 
   const dialable = isDialablePhone(pitch.venue.phone);
   const images = pitch.images;
@@ -247,130 +303,116 @@ export function PitchDetailClient({
       ? getPartialReasonText(availability.partialReasons, copy)
       : "";
 
+  const formatSlotWindow = useCallback(
+    (startTime: string, endTime: string) =>
+      `${formatTime(startTime, locale, "player")} – ${formatTime(endTime, locale, "player")}`,
+    [locale]
+  );
+
   const fetchSlotsForDate = useCallback(
     async (
       targetDate: string,
       useSimulatedChange = false,
       useSimulatedPriorFail = false,
-      useSimulatedCurrentFail = false
+      useSimulatedCurrentFail = false,
+      overrideRange?: SlotRangeSnapshotItem[]
     ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       const token = guardRef.current.nextToken();
 
+      const activeRange = overrideRange ?? selectedRange;
+      const isRevalidatingActiveRange =
+        activeRange.length > 0 &&
+        (targetDate === selectedDate || activeRange.some((item) => item.actualDate === targetDate));
+
       setIsLoadingSlots(true);
       setSlotsError(null);
       const c = getDiscoveryCopy(locale);
-      if (selectedSnapshot) {
+      if (isRevalidatingActiveRange) {
         setVerificationState("verifying");
       }
 
       try {
-        const { ok, payload } = await fetchPlayingDateAvailabilityClient({
-          pitchId: pitch.id,
-          playingDate: targetDate,
-          signal: controller.signal,
-          simulateRefreshChange: useSimulatedChange,
-          simulatePriorDayFail: useSimulatedPriorFail,
-          simulateCurrentDayFail: useSimulatedCurrentFail,
-          isReviewFixture: source === "review_fixture",
-        });
+        // Fetch primary target date plus any additional continuation actualDate present in the selected range.
+        const datesToRefresh = new Set<string>([targetDate]);
+        if (isRevalidatingActiveRange) {
+          for (const item of activeRange) {
+            datesToRefresh.add(item.actualDate);
+          }
+        }
+
+        const fetchedByDate = new Map<string, PlayingDateAvailabilityPayload | null>();
+        let primaryErrorMessage: string | null = null;
+
+        await Promise.all(
+          Array.from(datesToRefresh).map(async (d) => {
+            try {
+              const res = await fetchPlayingDateAvailabilityClient({
+                pitchId: pitch.id,
+                playingDate: d,
+                signal: controller.signal,
+                simulateRefreshChange: useSimulatedChange,
+                simulatePriorDayFail: useSimulatedPriorFail,
+                simulateCurrentDayFail: useSimulatedCurrentFail,
+                isReviewFixture: source === "review_fixture",
+              });
+              if (res.ok && res.payload.ok && res.payload.data) {
+                fetchedByDate.set(d, res.payload.data);
+              } else {
+                if (d === targetDate) {
+                  primaryErrorMessage = res.payload?.error?.message ?? null;
+                }
+                fetchedByDate.set(d, null);
+              }
+            } catch {
+              fetchedByDate.set(d, null);
+            }
+          })
+        );
 
         if (!guardRef.current.isCurrent(token)) {
           return;
         }
 
-        if (!ok || !payload.ok || !payload.data) {
-          setSlotsError(payload?.error?.message ?? c.s04TimesErrorBody);
-          if (selectedSnapshot) {
+        const primaryData = fetchedByDate.get(targetDate) ?? null;
+        if (!primaryData) {
+          setSlotsError(primaryErrorMessage ?? c.s04TimesErrorBody);
+          if (isRevalidatingActiveRange) {
             setVerificationState("failed");
           }
           return;
         }
 
-        const nextData = payload.data;
-        setAvailability(nextData);
+        setAvailability(primaryData);
 
-        if (selectedSnapshot && targetDate === selectedDate) {
-          const sourceDayUnavailable =
-            nextData.failedOperatingDates.includes(selectedSnapshot.operatingDate) ||
-            nextData.skippedOperatingDates.includes(selectedSnapshot.operatingDate);
-          const match = nextData.slots.find((s) => s.id === selectedSnapshot.id);
+        if (continuationDate && fetchedByDate.has(continuationDate)) {
+          const updatedCont = fetchedByDate.get(continuationDate);
+          if (updatedCont) {
+            setContinuationPayload(updatedCont);
+          }
+        }
 
-          if (!match) {
-            if (sourceDayUnavailable) {
-              // Source operating day failed/skipped: retain snapshot as unverified, NEVER report gone!
-              setChangeNotice(null);
-              setVerificationState("failed");
-            } else {
-              // Source operating day succeeded and genuinely excluded the slot -> confirmed gone
-              setChangeNotice(c.s04SelectionChangedGone);
-              setSelectedSlotId(null);
-              setSelectedSnapshot(null);
-              setVerificationState("idle");
-            }
-          } else if (!isSlotSelectable(match)) {
-            if (sourceDayUnavailable) {
-              setVerificationState("failed");
-            } else {
-              setChangeNotice(c.s04SelectionChangedGone);
-              setSelectedSlotId(null);
-              setSelectedSnapshot(null);
-              setVerificationState("idle");
-            }
-          } else if (
-            match.operatingDate !== selectedSnapshot.operatingDate ||
-            match.actualDate !== selectedSnapshot.actualDate ||
-            match.startTime !== selectedSnapshot.startTime ||
-            match.endTime !== selectedSnapshot.endTime
-          ) {
-            // Identity/date/time changed under the same slot ID -> clear selection & ask for a fresh pick!
-            setChangeNotice(c.s04SelectionDetailsChanged);
-            setSelectedSlotId(null);
-            setSelectedSnapshot(null);
-            setVerificationState("idle");
-          } else if (match.onlinePrice !== selectedSnapshot.onlinePrice) {
-            // True price change on identical slot identity/time/date
-            setChangeNotice(
-              c.s04SelectionChangedPrice
-                .replace(
-                  "{oldPrice}",
-                  formatOnlineRate(
-                    selectedSnapshot.onlinePrice,
-                    locale,
-                    c.freePriceLabel,
-                    c.unavailableValue
-                  )
-                )
-                .replace(
-                  "{newPrice}",
-                  formatOnlineRate(
-                    match.onlinePrice,
-                    locale,
-                    c.freePriceLabel,
-                    c.unavailableValue
-                  )
-                )
-            );
-            setSelectedSlotId(match.id);
-            setSelectedSnapshot({
-              id: match.id,
-              operatingDate: match.operatingDate,
-              actualDate: match.actualDate as string,
-              startTime: match.startTime,
-              endTime: match.endTime,
-              onlinePrice: match.onlinePrice,
-            });
+        if (isRevalidatingActiveRange) {
+          const reval = revalidateSlotRange(
+            activeRange,
+            fetchedByDate,
+            pitch.currency ?? "EGP"
+          );
+          setSelectedRange([...reval.nextSnapshot]);
+          setRevalidationIssues([...reval.issues]);
+
+          if (reval.status === "verified") {
             setVerificationState("verified");
+          } else if (reval.status === "unverified") {
+            setVerificationState("failed");
           } else {
-            // Fully revalidated (including recovery after prior source-day failure!)
-            setSelectedSlotId(match.id);
-            setChangeNotice(null);
-            setVerificationState("verified");
+            setVerificationState("needs_review");
           }
         } else {
           setVerificationState("idle");
+          setRevalidationIssues([]);
         }
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
@@ -380,7 +422,7 @@ export function PitchDetailClient({
           return;
         }
         setSlotsError(c.s04TimesErrorBody);
-        if (selectedSnapshot) {
+        if (isRevalidatingActiveRange) {
           setVerificationState("failed");
         }
       } finally {
@@ -389,7 +431,7 @@ export function PitchDetailClient({
         }
       }
     },
-    [locale, pitch.id, selectedDate, selectedSnapshot, source]
+    [continuationDate, locale, pitch.currency, pitch.id, selectedDate, selectedRange, source]
   );
 
   // Refresh availability when returning to the tab after a phone call
@@ -416,6 +458,21 @@ export function PitchDetailClient({
     simulateCurrentDayFail,
   ]);
 
+  const handleClearSelection = () => {
+    continuationAbortRef.current?.abort();
+    continuationGuardRef.current.nextToken();
+    setSelectedRange([]);
+    setContinuationDate(null);
+    setContinuationPayload(null);
+    setContinuationError(null);
+    setIsLoadingContinuation(false);
+    setRangeNotice(null);
+    setRevalidationIssues([]);
+    setVerificationState("idle");
+    setDialNotice(null);
+    setLiveAnnouncement(copy.s04LiveRangeCleared);
+  };
+
   const handleDateChange = (nextDate: string) => {
     if (
       !nextDate ||
@@ -425,44 +482,163 @@ export function PitchDetailClient({
     ) {
       return;
     }
+    continuationAbortRef.current?.abort();
+    continuationGuardRef.current.nextToken();
     setSelectedDate(nextDate);
-    setSelectedSlotId(null);
-    setSelectedSnapshot(null);
+    setSelectedRange([]);
+    setContinuationDate(null);
+    setContinuationPayload(null);
+    setContinuationError(null);
+    setIsLoadingContinuation(false);
+    setRangeNotice(null);
+    setRevalidationIssues([]);
     setVerificationState("idle");
-    setChangeNotice(null);
     setDialNotice(null);
     void fetchSlotsForDate(
       nextDate,
       simulateRefreshChange,
       simulatePriorDayFail,
-      simulateCurrentDayFail
+      simulateCurrentDayFail,
+      []
     );
   };
 
+  const handleLoadAfterMidnight = async () => {
+    const targetNextDate = rangeSummary?.midnightContinuationDate;
+    if (!targetNextDate || targetNextDate > maxDate) {
+      return;
+    }
+    continuationAbortRef.current?.abort();
+    const controller = new AbortController();
+    continuationAbortRef.current = controller;
+    const token = continuationGuardRef.current.nextToken();
+
+    setIsLoadingContinuation(true);
+    setContinuationError(null);
+    setRangeNotice(null);
+    try {
+      const { ok, payload } = await fetchPlayingDateAvailabilityClient({
+        pitchId: pitch.id,
+        playingDate: targetNextDate,
+        signal: controller.signal,
+        isReviewFixture: source === "review_fixture",
+      });
+      if (!continuationGuardRef.current.isCurrent(token)) {
+        return;
+      }
+      if (!ok || !payload.ok || !payload.data) {
+        setContinuationError(payload?.error?.message ?? copy.s04AfterMidnightError);
+        return;
+      }
+      setContinuationDate(targetNextDate);
+      setContinuationPayload(payload.data);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      if (!continuationGuardRef.current.isCurrent(token)) {
+        return;
+      }
+      setContinuationError(copy.s04AfterMidnightError);
+    } finally {
+      if (continuationGuardRef.current.isCurrent(token)) {
+        setIsLoadingContinuation(false);
+      }
+    }
+  };
+
   const handleSelectSlot = (slot: ResolvedPlayingSlot) => {
-    // Handler-level guard: block unreliable / unresolved / elapsed selections!
-    if (!isSlotSelectable(slot) || slot.actualDate === null) {
+    // If the previous snapshot has invalidated slots (gone / details_changed),
+    // clicking any fresh selectable slot starts a clean new selection.
+    const hasInvalidatedSnapshot = revalidationIssues.some(
+      (issue) => issue.kind === "gone" || issue.kind === "details_changed"
+    );
+    if (hasInvalidatedSnapshot) {
+      if (!isSlotSelectable(slot) || slot.actualDate === null) {
+        return;
+      }
+      const freshSnapshot = createSnapshotFromRange(
+        [slot],
+        selectedDate,
+        pitch.currency ?? "EGP"
+      );
+      setSelectedRange(freshSnapshot);
+      setRevalidationIssues([]);
+      setRangeNotice(null);
+      setDialNotice(null);
+      setVerificationState("verified");
+      const nextSummary = summarizeSlotRange(
+        freshSnapshot.map((s) => s.slot),
+        pitch.currency ?? "EGP"
+      );
+      if (nextSummary) {
+        setLiveAnnouncement(
+          copy.s04LiveRangeSelected
+            .replace("{range}", formatSlotWindow(nextSummary.startTime, nextSummary.endTime))
+            .replace("{duration}", String(nextSummary.totalDurationMinutes))
+        );
+      }
       return;
     }
-    if (selectedSlotId === slot.id && verificationState === "verified") {
-      setSelectedSlotId(null);
-      setSelectedSnapshot(null);
-      setVerificationState("idle");
-      setChangeNotice(null);
+
+    const outcome = evaluateRangeToggle(selectedSlots, slot);
+    if (outcome.action === "rejected") {
+      const msg =
+        outcome.reason === "gap"
+          ? copy.s04RangeRejectGap
+          : outcome.reason === "overlap"
+          ? copy.s04RangeRejectOverlap
+          : outcome.reason === "middle_split"
+          ? copy.s04RangeRejectMiddleSplit
+          : copy.s04RangeRejectUnavailable;
+      setRangeNotice({ tone: "warning", text: msg });
+      // InlineAlert already renders role="status" / "alert"; clear sr-only live region to avoid double announcements.
+      setLiveAnnouncement("");
       return;
     }
-    setSelectedSlotId(slot.id);
-    setSelectedSnapshot({
-      id: slot.id,
-      operatingDate: slot.operatingDate ?? selectedDate,
-      actualDate: slot.actualDate,
-      startTime: slot.startTime,
-      endTime: slot.endTime,
-      onlinePrice: slot.onlinePrice,
-    });
-    setVerificationState("verified");
-    setChangeNotice(null);
+
+    const nextSnapshot = createSnapshotFromRange(
+      outcome.range,
+      selectedDate,
+      pitch.currency ?? "EGP"
+    );
+    setSelectedRange(nextSnapshot);
+    setRangeNotice(null);
+    setRevalidationIssues([]);
     setDialNotice(null);
+
+    if (nextSnapshot.length === 0) {
+      setVerificationState("idle");
+      setLiveAnnouncement(copy.s04LiveRangeCleared);
+      return;
+    }
+
+    const nextSummary = summarizeSlotRange(
+      nextSnapshot.map((s) => s.slot),
+      pitch.currency ?? "EGP"
+    );
+    setVerificationState("verified");
+    if (nextSummary) {
+      const formattedRange = formatSlotWindow(nextSummary.startTime, nextSummary.endTime);
+      const template =
+        outcome.action === "trimmed_start" || outcome.action === "trimmed_end"
+          ? copy.s04LiveRangeTrimmed
+          : copy.s04LiveRangeSelected;
+      setLiveAnnouncement(
+        template
+          .replace("{range}", formattedRange)
+          .replace("{duration}", String(nextSummary.totalDurationMinutes))
+      );
+    }
+  };
+
+  const handleConfirmUpdatedPrices = () => {
+    if (!hasOnlyPriceChangeIssues) {
+      return;
+    }
+    setRevalidationIssues([]);
+    setVerificationState("verified");
+    setRangeNotice(null);
   };
 
   const handleSafeDialClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -483,7 +659,23 @@ export function PitchDetailClient({
     dialable &&
     Boolean(pitch.venue.phone) &&
     isSelectionVerifiedAndCallReady &&
-    Boolean(selectedSlot);
+    rangeSummary !== null;
+
+  const formatRangeTotalText = (summary: NonNullable<typeof rangeSummary>) => {
+    if (summary.totalPriceState === "mixed_currency") {
+      return copy.s04RangeTotalMixedCurrency;
+    }
+    if (summary.totalPriceState !== "exact" || summary.totalOnlinePrice === null) {
+      return copy.s04RangeTotalUnavailable;
+    }
+    return formatOnlineRate(
+      summary.totalOnlinePrice,
+      locale,
+      copy.freePriceLabel,
+      copy.unavailableValue,
+      summary.currency ?? pitch.currency ?? "EGP"
+    );
+  };
 
   return (
     <div
@@ -664,7 +856,7 @@ export function PitchDetailClient({
                 {copy.s04AvailabilityHeading}
               </h2>
               <p className="text-[11px] leading-relaxed text-[var(--sf-text-secondary)]">
-                {copy.s04ReturnHint}
+                {copy.s04RangeHint} {copy.s04ReturnHint}
               </p>
             </div>
 
@@ -778,7 +970,7 @@ export function PitchDetailClient({
               />
             ) : null}
 
-            {verificationState === "verifying" && selectedSnapshot ? (
+            {verificationState === "verifying" && selectedRange.length > 0 ? (
               <InlineAlert
                 tone="info"
                 title={copy.s04UnverifiedTitle}
@@ -786,7 +978,7 @@ export function PitchDetailClient({
               />
             ) : null}
 
-            {verificationState === "failed" && selectedSnapshot ? (
+            {verificationState === "failed" && selectedRange.length > 0 ? (
               <InlineAlert
                 tone="danger"
                 title={copy.s04UnverifiedTitle}
@@ -794,13 +986,95 @@ export function PitchDetailClient({
               />
             ) : null}
 
-            {changeNotice ? (
-              <InlineAlert
-                tone="warning"
-                title={copy.s04SelectionChangedTitle}
-                description={changeNotice}
-              />
+            {revalidationIssues.length > 0 ? (
+              <div className="space-y-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-warning)]/40 bg-[#FFF8EB] p-3 text-xs text-[var(--sf-text)]">
+                <p className="font-extrabold text-[var(--sf-text)]">
+                  {copy.s04SelectionChangedTitle}
+                </p>
+                <p className="text-[11px] text-[var(--sf-text-secondary)]">
+                  {copy.s04ReviewRequiredTitle}
+                </p>
+                <ul className="list-disc space-y-1 ps-4">
+                  {revalidationIssues.map((issue) => {
+                    const timeStr = formatSlotWindow(
+                      issue.snapshot.startTime,
+                      issue.snapshot.endTime
+                    );
+                    if (issue.kind === "price_changed") {
+                      return (
+                        <li key={`${issue.kind}-${issue.snapshot.id}`}>
+                          {copy.s04SlotPriceChangedItem
+                            .replace("{time}", timeStr)
+                            .replace(
+                              "{oldPrice}",
+                              formatOnlineRate(
+                                issue.oldPrice,
+                                locale,
+                                copy.freePriceLabel,
+                                copy.unavailableValue,
+                                issue.oldCurrency ?? pitch.currency ?? "EGP"
+                              )
+                            )
+                            .replace(
+                              "{newPrice}",
+                              formatOnlineRate(
+                                issue.newPrice,
+                                locale,
+                                copy.freePriceLabel,
+                                copy.unavailableValue,
+                                issue.newCurrency ?? pitch.currency ?? "EGP"
+                              )
+                            )}
+                        </li>
+                      );
+                    }
+                    if (issue.kind === "gone") {
+                      return (
+                        <li key={`${issue.kind}-${issue.snapshot.id}`}>
+                          {copy.s04SlotGoneItem.replace("{time}", timeStr)}
+                        </li>
+                      );
+                    }
+                    if (issue.kind === "details_changed") {
+                      return (
+                        <li key={`${issue.kind}-${issue.snapshot.id}`}>
+                          {copy.s04SlotDetailsChangedItem.replace("{time}", timeStr)}
+                        </li>
+                      );
+                    }
+                    return (
+                      <li key={`${issue.kind}-${issue.snapshot.id}`}>
+                        {copy.s04SlotUnverifiedItem.replace("{time}", timeStr)}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {hasOnlyPriceChangeIssues ? (
+                    <Button
+                      type="button"
+                      className="min-h-[36px] px-3 text-xs"
+                      onClick={handleConfirmUpdatedPrices}
+                    >
+                      {copy.s04ConfirmUpdatedPrice}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-[36px] px-3 text-xs"
+                    onClick={handleClearSelection}
+                  >
+                    {copy.s04ClearSelection}
+                  </Button>
+                </div>
+              </div>
             ) : null}
+
+            {/* Screen-reader live region for consecutive range updates & rejections */}
+            <p aria-live="polite" className="sr-only">
+              {liveAnnouncement}
+            </p>
 
             {/* Slots selector — strictly confirmed starts on selected local calendar date */}
             <div className="space-y-2">
@@ -832,7 +1106,17 @@ export function PitchDetailClient({
                   <legend className="sr-only">{copy.s04AvailabilityHeading}</legend>
                   {visibleSlots.map((slot) => {
                     const selectable = isSlotSelectable(slot);
-                    const isSelected = slot.id === selectedSlotId && selectable;
+                    const selIdx = selectedIndexById.get(slot.id);
+                    const isSelected = selIdx !== undefined && selectable;
+                    const badgeLabel = isSelected
+                      ? selectedRange.length === 1
+                        ? copy.s04SelectedBadge
+                        : selIdx === 0
+                        ? copy.s04SlotStartBadge
+                        : selIdx === selectedRange.length - 1
+                        ? copy.s04SlotEndBadge
+                        : copy.s04SlotIncludedBadge
+                      : null;
                     const disabledReason = getDisabledReasonLabel(
                       slot.eligibility,
                       copy
@@ -879,9 +1163,9 @@ export function PitchDetailClient({
                                 {formatTime(slot.endTime, locale, "player")}
                               </bdi>
                             </span>
-                            {isSelected ? (
+                            {badgeLabel ? (
                               <span className="rounded-full bg-[#CBFA53] px-2 py-0.5 text-[10px] font-extrabold text-[#062320]">
-                                ✓ {copy.s04SelectedBadge}
+                                ✓ {badgeLabel}
                               </span>
                             ) : null}
                           </div>
@@ -931,87 +1215,225 @@ export function PitchDetailClient({
                   })}
                 </fieldset>
               )}
+
+              {/* Explicit user-triggered next-day continuation for ranges ending at midnight (zero auto-prefetch!) */}
+              {canOfferMidnightContinuation ? (
+                <div className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-[40px] w-full text-xs"
+                    isPending={isLoadingContinuation}
+                    onClick={() => void handleLoadAfterMidnight()}
+                  >
+                    {copy.s04LoadAfterMidnight}
+                  </Button>
+                </div>
+              ) : null}
+
+              {isLoadingContinuation ? (
+                <LoadingRegion label={copy.s04LoadingAfterMidnight} />
+              ) : continuationError ? (
+                <InlineAlert tone="warning" title={continuationError} />
+              ) : continuationDate ? (
+                <div className="space-y-2 rounded-[0.75rem] border border-[var(--sf-divider)] bg-[#F4F8F6] p-3">
+                  <p className="text-[11px] font-bold text-[var(--sf-text)]">
+                    {copy.s04AfterMidnightHeading.replace(
+                      "{date}",
+                      formatDate(continuationDate, locale, {
+                        weekday: "short",
+                        day: "numeric",
+                        month: "short",
+                        numberingSystem: "latn",
+                      })
+                    )}
+                  </p>
+                  {continuationSlots.length === 0 ? (
+                    <p className="text-[11px] text-[var(--sf-text-secondary)]">
+                      {copy.s04AfterMidnightEmpty}
+                    </p>
+                  ) : (
+                    continuationSlots.map((slot) => {
+                      const selectable = isSlotSelectable(slot);
+                      const selIdx = selectedIndexById.get(slot.id);
+                      const isSelected = selIdx !== undefined && selectable;
+                      const badgeLabel = isSelected
+                        ? selIdx === selectedRange.length - 1
+                          ? copy.s04SlotEndBadge
+                          : copy.s04SlotIncludedBadge
+                        : null;
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          disabled={!selectable}
+                          aria-pressed={isSelected}
+                          onClick={() => handleSelectSlot(slot)}
+                          className={twMerge(
+                            "flex w-full items-center justify-between gap-3 rounded-[0.75rem] border px-3 py-2 text-start transition-all",
+                            isSelected
+                              ? "border-[#062320] bg-[#062320] text-white"
+                              : "border-[var(--sf-divider)] bg-white text-[var(--sf-text)] hover:border-[var(--sf-action)]/45"
+                          )}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[13px] font-bold">
+                                <bdi dir="ltr" className="sf-tabular">
+                                  {formatTime(slot.startTime, locale, "player")} –{" "}
+                                  {formatTime(slot.endTime, locale, "player")}
+                                </bdi>
+                              </span>
+                              {badgeLabel ? (
+                                <span className="rounded-full bg-[#CBFA53] px-2 py-0.5 text-[10px] font-extrabold text-[#062320]">
+                                  ✓ {badgeLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                            <span
+                              className={twMerge(
+                                "block text-[11px]",
+                                isSelected ? "text-[#CBE2D8]" : "text-[var(--sf-text-secondary)]"
+                              )}
+                            >
+                              {formatDate(slot.actualDate, locale, {
+                                weekday: "short",
+                                day: "numeric",
+                                month: "short",
+                                numberingSystem: "latn",
+                              })}
+                            </span>
+                          </div>
+                          <span
+                            className={twMerge(
+                              "sf-bidi-isolate sf-tabular shrink-0 rounded-md px-2 py-1 text-xs font-extrabold",
+                              isSelected
+                                ? "bg-white/15 text-[#CBFA53]"
+                                : "border border-[var(--sf-divider)] bg-[#F4F8F6] text-[var(--sf-action)]"
+                            )}
+                          >
+                            {formatOnlineRate(
+                              slot.onlinePrice,
+                              locale,
+                              copy.freePriceLabel,
+                              copy.unavailableValue,
+                              slot.currency ?? pitch.currency ?? "EGP"
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              ) : null}
             </div>
           </div>
 
-          {/* Pinned bottom: Selected Slot Summary + Call CTA */}
+          {/* Pinned bottom: Selected Range Summary + Call CTA */}
           <div
             id="s04-contact-section"
             className="shrink-0 scroll-mt-36 space-y-2.5 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)] pt-3.5 lg:scroll-mt-24"
           >
-            {isSelectionVerifiedAndCallReady && selectedSlot ? (
+            {rangeNotice ? (
+              <div className="shrink-0">
+                <InlineAlert
+                  tone={rangeNotice.tone}
+                  title={rangeNotice.text}
+                />
+              </div>
+            ) : null}
+
+            {isSelectionVerifiedAndCallReady && rangeSummary ? (
               <div className="rounded-[0.75rem] border border-[var(--sf-action)]/40 bg-[var(--sf-surface-selected)] px-3 py-2.5 text-xs space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-extrabold text-[var(--sf-text)]">
                     <bdi dir="ltr" className="sf-tabular">
-                      {formatTime(selectedSlot.startTime, locale, "player")} –{" "}
-                      {formatTime(selectedSlot.endTime, locale, "player")}
+                      {formatTime(rangeSummary.startTime, locale, "player")} –{" "}
+                      {formatTime(rangeSummary.endTime, locale, "player")}
                     </bdi>
-                    {pitch.slotDurationMinutes ? (
-                      <span className="font-semibold text-[var(--sf-text-secondary)]">
-                        {" · "}
-                        <span className="sf-tabular">
-                          {pitch.slotDurationMinutes} {copy.s04MinutesUnit}
-                        </span>
+                    <span className="font-semibold text-[var(--sf-text-secondary)]">
+                      {" · "}
+                      <span className="sf-tabular">
+                        {rangeSummary.totalDurationMinutes} {copy.s04MinutesUnit}
                       </span>
-                    ) : null}
+                    </span>
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleSelectSlot(selectedSlot)}
+                    onClick={handleClearSelection}
                     className="shrink-0 font-bold text-[var(--sf-action)] underline"
                   >
                     {copy.s04ClearSelection}
                   </button>
                 </div>
+
+                {rangeSummary.count > 1 ? (
+                  <p className="text-[11px] font-semibold text-[var(--sf-action)]">
+                    {locale === "ar"
+                      ? rangeSummary.count === 2
+                        ? "فترتين متتاليتين"
+                        : rangeSummary.count <= 10
+                        ? `${rangeSummary.count} فترات متتالية`
+                        : `${rangeSummary.count} فترة متتالية`
+                      : copy.s04RangeCountLabel.replace(
+                          "{count}",
+                          String(rangeSummary.count)
+                        )}
+                  </p>
+                ) : null}
+
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                  {selectedSlot.actualDate ? (
-                    <span className="text-[var(--sf-text)]">
-                      <strong>{copy.s04ActualDateLabel}:</strong>{" "}
-                      {formatDate(selectedSlot.actualDate, locale, {
-                        weekday: "short",
-                        day: "numeric",
-                        month: "short",
-                        numberingSystem: "latn",
-                      })}
-                      {selectedSlot.endsOnNextCalendarDay && selectedSlot.endActualDate
-                        ? ` (${copy.s04EndsNextDayPrefix} ${formatDate(
-                            selectedSlot.endActualDate,
-                            locale,
-                            {
-                              weekday: "short",
-                              day: "numeric",
-                              month: "short",
-                              numberingSystem: "latn",
-                            }
-                          )})`
-                        : ""}
-                    </span>
-                  ) : null}
-                  <span className="sf-bidi-isolate sf-tabular font-extrabold text-[var(--sf-action)]">
-                    {formatOnlineRate(
-                      selectedSlot.onlinePrice,
-                      locale,
-                      copy.freePriceLabel,
-                      copy.unavailableValue,
-                      selectedSlot.currency ?? pitch.currency ?? "EGP"
-                    )}
-                  </span>
-                </div>
-                {selectedSlot.isOvernightRollover && selectedSlot.operatingDate ? (
-                  <p className="text-[11px] text-[var(--sf-text-secondary)]">
-                    {copy.s04OperatingDateLabel}:{" "}
-                    {formatDate(selectedSlot.operatingDate, locale, {
+                  <span className="text-[var(--sf-text)]">
+                    <strong>{copy.s04ActualDateLabel}:</strong>{" "}
+                    {formatDate(rangeSummary.startActualDate, locale, {
                       weekday: "short",
                       day: "numeric",
                       month: "short",
                       numberingSystem: "latn",
                     })}
+                    {rangeSummary.crossesCalendarDates
+                      ? ` (${copy.s04EndsNextDayPrefix} ${formatDate(
+                          rangeSummary.endActualDate,
+                          locale,
+                          {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                            numberingSystem: "latn",
+                          }
+                        )})`
+                      : ""}
+                  </span>
+                  <span
+                    className={twMerge(
+                      "sf-bidi-isolate sf-tabular font-extrabold",
+                      rangeSummary.totalPriceState === "exact"
+                        ? "text-[var(--sf-action)]"
+                        : "text-[var(--sf-warning)]"
+                    )}
+                  >
+                    {formatRangeTotalText(rangeSummary)}
+                  </span>
+                </div>
+
+                {selectedSlots.some((s) => s.isOvernightRollover) &&
+                rangeSummary.distinctOperatingDates.length > 0 ? (
+                  <p className="text-[11px] text-[var(--sf-text-secondary)]">
+                    {copy.s04OperatingDateLabel}:{" "}
+                    {rangeSummary.distinctOperatingDates
+                      .map((opDate) =>
+                        formatDate(opDate, locale, {
+                          weekday: "short",
+                          day: "numeric",
+                          month: "short",
+                          numberingSystem: "latn",
+                        })
+                      )
+                      .join(" · ")}
                   </p>
                 ) : null}
               </div>
-            ) : selectedSnapshot &&
-              (verificationState === "failed" || verificationState === "verifying") ? (
+            ) : selectedRange.length > 0 && rangeSummary ? (
               <div className="rounded-[var(--sf-radius-control)] border border-dashed border-[var(--sf-warning)] bg-[var(--sf-canvas)] p-3 text-xs space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-[var(--sf-warning)]">
@@ -1019,11 +1441,7 @@ export function PitchDetailClient({
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedSlotId(null);
-                      setSelectedSnapshot(null);
-                      setVerificationState("idle");
-                    }}
+                    onClick={handleClearSelection}
                     className="font-semibold text-[var(--sf-action)] underline"
                   >
                     {copy.s04ClearSelection}
@@ -1031,11 +1449,15 @@ export function PitchDetailClient({
                 </div>
                 <p className="text-[var(--sf-text)]">
                   <bdi dir="ltr" className="sf-tabular font-bold">
-                    {formatTime(selectedSnapshot.startTime, locale, "player")} –{" "}
-                    {formatTime(selectedSnapshot.endTime, locale, "player")}
+                    {formatTime(rangeSummary.startTime, locale, "player")} –{" "}
+                    {formatTime(rangeSummary.endTime, locale, "player")}
                   </bdi>{" "}
                   ·{" "}
-                  {formatDate(selectedSnapshot.actualDate, locale, {
+                  <span className="sf-tabular">
+                    {rangeSummary.totalDurationMinutes} {copy.s04MinutesUnit}
+                  </span>{" "}
+                  ·{" "}
+                  {formatDate(rangeSummary.startActualDate, locale, {
                     weekday: "short",
                     day: "numeric",
                     month: "short",
@@ -1043,7 +1465,11 @@ export function PitchDetailClient({
                   })}
                 </p>
                 <p className="text-[var(--sf-text-secondary)]">
-                  {copy.s04OperatingDateLabel}: {selectedSnapshot.operatingDate}
+                  {formatRangeTotalText(rangeSummary)}
+                </p>
+                <p className="text-[var(--sf-text-secondary)]">
+                  {copy.s04OperatingDateLabel}:{" "}
+                  {rangeSummary.distinctOperatingDates.join(" · ")}
                 </p>
               </div>
             ) : (
@@ -1238,7 +1664,7 @@ export function PitchDetailClient({
       {/* Compact safe-area mobile sticky summary & jump bar — shown ONLY after a valid slot is selected
           so focused date/filter controls are never covered before selection.
           Keeps a SINGLE authoritative tel: CTA next to the venue-confirms disclaimer in #s04-contact-section! */}
-      {showMobileSelectionBar && selectedSlot ? (
+      {showMobileSelectionBar && rangeSummary ? (
         <div
           data-mobile-selection-bar="true"
           className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-sm lg:hidden"
@@ -1248,17 +1674,18 @@ export function PitchDetailClient({
             <div className="min-w-0">
               <p className="truncate text-xs font-bold text-[var(--sf-text)]">
                 <bdi dir="ltr" className="sf-tabular">
-                  {formatTime(selectedSlot.startTime, locale, "player")} –{" "}
-                  {formatTime(selectedSlot.endTime, locale, "player")}
+                  {formatTime(rangeSummary.startTime, locale, "player")} –{" "}
+                  {formatTime(rangeSummary.endTime, locale, "player")}
                 </bdi>
+                <span className="font-semibold text-[var(--sf-text-secondary)]">
+                  {" · "}
+                  <span className="sf-tabular">
+                    {rangeSummary.totalDurationMinutes} {copy.s04MinutesUnit}
+                  </span>
+                </span>
               </p>
-              <p className="sf-bidi-isolate sf-tabular text-[11px] font-bold text-[var(--sf-action)]">
-                {formatOnlineRate(
-                  selectedSlot.onlinePrice,
-                  locale,
-                  copy.freePriceLabel,
-                  copy.unavailableValue
-                )}
+              <p className="truncate sf-bidi-isolate sf-tabular text-[11px] font-bold text-[var(--sf-action)]">
+                {formatRangeTotalText(rangeSummary)}
               </p>
             </div>
             <a

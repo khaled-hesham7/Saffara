@@ -184,6 +184,32 @@ export interface DiscoveryCopy {
   readonly s04JumpToContact: string;
   readonly s04DurationLabel: string;
   readonly s04TestDialNotice: string;
+  readonly s04RangeCountLabel: string;
+  readonly s04RangeEstimatedTotalLabel: string;
+  readonly s04RangeTotalUnavailable: string;
+  readonly s04RangeTotalMixedCurrency: string;
+  readonly s04RangeRejectGap: string;
+  readonly s04RangeRejectOverlap: string;
+  readonly s04RangeRejectMiddleSplit: string;
+  readonly s04RangeRejectUnavailable: string;
+  readonly s04RangeHint: string;
+  readonly s04SlotStartBadge: string;
+  readonly s04SlotEndBadge: string;
+  readonly s04SlotIncludedBadge: string;
+  readonly s04LoadAfterMidnight: string;
+  readonly s04LoadingAfterMidnight: string;
+  readonly s04AfterMidnightHeading: string;
+  readonly s04AfterMidnightEmpty: string;
+  readonly s04AfterMidnightError: string;
+  readonly s04ConfirmUpdatedPrice: string;
+  readonly s04ReviewRequiredTitle: string;
+  readonly s04SlotPriceChangedItem: string;
+  readonly s04SlotGoneItem: string;
+  readonly s04SlotDetailsChangedItem: string;
+  readonly s04SlotUnverifiedItem: string;
+  readonly s04LiveRangeSelected: string;
+  readonly s04LiveRangeCleared: string;
+  readonly s04LiveRangeTrimmed: string;
   // S05 For venues
   readonly s05MetaTitle: string;
   readonly s05MetaDesc: string;
@@ -435,6 +461,36 @@ const AR: DiscoveryCopy = {
   s04JumpToContact: "الاتصال",
   s04DurationLabel: "المدة",
   s04TestDialNotice: "معاينة آمنة: تم اعتراض رابط الاتصال {tel} بدون إجراء مكالمة فعلية.",
+  s04RangeCountLabel: "{count} فترات متتالية",
+  s04RangeEstimatedTotalLabel: "الإجمالي التقديري (أونلاين)",
+  s04RangeTotalUnavailable: "الإجمالي غير متاح — أكّد السعر مع الملعب",
+  s04RangeTotalMixedCurrency: "تتضمن عملات مختلفة — أكّد الإجمالي مع الملعب",
+  s04RangeRejectGap:
+    "يمكن جمع الفترات المتتالية فقط بدون فاصل زمني. احتفظنا باختيارك الحالي — امسح الاختيار لبدء فترة جديدة.",
+  s04RangeRejectOverlap:
+    "هذه الفترة تتداخل مع اختيارك الحالي. احتفظنا باختيارك — امسح الاختيار لبدء فترة جديدة.",
+  s04RangeRejectMiddleSplit:
+    "لا يمكن إزالة فترة من المنتصف حتى لا ينقسم الوقت. اضغط على البداية أو النهاية للتقصير، أو امسح الاختيار.",
+  s04RangeRejectUnavailable:
+    "هذه الفترة غير متاحة للجمع حالياً. احتفظنا باختيارك الحالي.",
+  s04RangeHint: "يمكنك اختيار أكثر من فترة متتالية بالضغط عليها بالترتيب أو بالعكس.",
+  s04SlotStartBadge: "بداية",
+  s04SlotEndBadge: "نهاية",
+  s04SlotIncludedBadge: "ضمن الفترة",
+  s04LoadAfterMidnight: "عرض مواعيد بعد منتصف الليل",
+  s04LoadingAfterMidnight: "جاري جلب مواعيد بعد منتصف الليل...",
+  s04AfterMidnightHeading: "تكملة بعد منتصف الليل ({date})",
+  s04AfterMidnightEmpty: "لا يوجد ميعاد متاح يبدأ منتصف الليل مباشرة في اليوم التالي.",
+  s04AfterMidnightError: "تعذّر جلب مواعيد اليوم التالي — احتفظنا باختيارك الحالي.",
+  s04ConfirmUpdatedPrice: "تأكيد مراجعة السعر المحدّث",
+  s04ReviewRequiredTitle: "يُرجى مراجعة التغيير قبل الاتصال بالملعب",
+  s04SlotPriceChangedItem: "الفترة {time}: تغيّر السعر الأونلاين من {oldPrice} إلى {newPrice}.",
+  s04SlotGoneItem: "الفترة {time}: لم تعد متاحة في قائمة الأونلاين.",
+  s04SlotDetailsChangedItem: "الفترة {time}: تغيّر موعدها أو تاريخها منذ آخر تحديث.",
+  s04SlotUnverifiedItem: "الفترة {time}: تعذّر التحقق منها حالياً — يُرجى إعادة التحديث.",
+  s04LiveRangeSelected: "تم اختيار {range} بإجمالي {duration} دقيقة.",
+  s04LiveRangeCleared: "تم مسح اختيار المواعيد.",
+  s04LiveRangeTrimmed: "تم تعديل الاختيار إلى {range} بإجمالي {duration} دقيقة.",
   // S05
   s05MetaTitle: "لأصحاب الملاعب | صفّارة",
   s05MetaDesc:
@@ -691,6 +747,36 @@ const EN: DiscoveryCopy = {
   s04JumpToContact: "Contact",
   s04DurationLabel: "Duration",
   s04TestDialNotice: "Safe preview handler: intercepted {tel} without placing a real call.",
+  s04RangeCountLabel: "{count} consecutive slots",
+  s04RangeEstimatedTotalLabel: "Estimated total (online)",
+  s04RangeTotalUnavailable: "Total unavailable — confirm final price with the venue",
+  s04RangeTotalMixedCurrency: "Mixed currencies — confirm final total with the venue",
+  s04RangeRejectGap:
+    "Only back-to-back consecutive slots can be combined. Your current selection was kept — clear selection to start over.",
+  s04RangeRejectOverlap:
+    "This slot overlaps your current selection. Your current selection was kept — clear selection to start over.",
+  s04RangeRejectMiddleSplit:
+    "Cannot remove a middle slot and split the range. Trim from the start or end, or clear selection.",
+  s04RangeRejectUnavailable:
+    "This slot cannot be added right now. Your current selection was kept.",
+  s04RangeHint: "Tap consecutive slots in either order to combine them.",
+  s04SlotStartBadge: "Start",
+  s04SlotEndBadge: "End",
+  s04SlotIncludedBadge: "Selected",
+  s04LoadAfterMidnight: "Load times after midnight",
+  s04LoadingAfterMidnight: "Loading times after midnight...",
+  s04AfterMidnightHeading: "After-midnight continuation ({date})",
+  s04AfterMidnightEmpty: "No slot starts right at midnight on the next day.",
+  s04AfterMidnightError: "Could not load the next day — your current selection was kept.",
+  s04ConfirmUpdatedPrice: "Confirm updated price",
+  s04ReviewRequiredTitle: "Review required before calling",
+  s04SlotPriceChangedItem: "Slot {time}: online price changed from {oldPrice} to {newPrice}.",
+  s04SlotGoneItem: "Slot {time}: is no longer in the online list.",
+  s04SlotDetailsChangedItem: "Slot {time}: time or date changed since your last check.",
+  s04SlotUnverifiedItem: "Slot {time}: could not be verified right now — please refresh.",
+  s04LiveRangeSelected: "Selected {range}, {duration} minutes total.",
+  s04LiveRangeCleared: "Slot selection cleared.",
+  s04LiveRangeTrimmed: "Updated selection to {range}, {duration} minutes total.",
   // S05
   s05MetaTitle: "For venues | Suffara",
   s05MetaDesc:

@@ -342,6 +342,11 @@ describe("M06 follow-up UI regression tests (items 2 & 3)", () => {
     await waitFor(() => {
       expect(screen.getByText(/changed from.*420.*to.*450/i)).toBeInTheDocument();
     });
+    // Per S04 consecutive-slot contract, require explicit review before re-enabling time-specific call CTA
+    expect(
+      screen.queryByRole("link", { name: /Call to confirm time and price/i })
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Confirm updated price/i }));
     expect(screen.getByRole("link", { name: /Call to confirm time and price/i })).toBeInTheDocument();
   });
 
