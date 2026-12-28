@@ -21,6 +21,7 @@ export interface PublicSiteShellProps {
     | "pitch"
     | "for-venues"
     | "about"
+    | "contact"
     | "login"
     | "register";
   switchLabel: string;
@@ -114,6 +115,7 @@ export function PublicSiteShell({
   const padelHref = buildExploreHref(locale, { sportType: "padel" });
   const howItWorksHref = `${homeHref}#how-it-works`;
   const aboutHref = localizePath(locale, "/about");
+  const contactHref = localizePath(locale, "/contact");
   const faqHref = `${homeHref}#faq`;
   const venuesHref = localizePath(locale, "/for-venues");
   const applyHref = localizePath(locale, "/for-venues/apply");
@@ -569,6 +571,14 @@ export function PublicSiteShell({
                       {help.navFaq}
                     </Link>
                   </li>
+                  <li>
+                    <Link
+                      href={contactHref}
+                      className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      {help.navContact}
+                    </Link>
+                  </li>
                 </ul>
               </div>
 
@@ -671,6 +681,18 @@ export function PublicSiteShell({
               className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] px-4 text-sm font-semibold text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
             >
               {help.navFaq}
+            </Link>
+            <Link
+              href={contactHref}
+              onClick={() => setDrawerOpen(false)}
+              className={twMerge(
+                "sf-touch-target flex items-center rounded-[var(--sf-radius-control)] px-4 text-sm font-semibold",
+                activeRoute === "contact"
+                  ? "bg-[var(--sf-surface-selected)] font-bold text-[var(--sf-action)]"
+                  : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+              )}
+            >
+              {help.navContact}
             </Link>
           </div>
 

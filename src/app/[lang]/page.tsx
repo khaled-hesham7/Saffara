@@ -386,6 +386,15 @@ export default async function HomePage({
               <p className="max-w-[38ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-[15px]">
                 {dict.publicHelp.faqSubtitle}
               </p>
+              <Link
+                href={localizePath(lang, "/contact")}
+                className="inline-flex min-h-[40px] items-center gap-1.5 pt-1 text-sm font-bold text-[var(--sf-action)] underline-offset-4 hover:text-[var(--sf-action-hover)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-action)]"
+              >
+                <span>{dict.publicHelp.faqContactLink}</span>
+                <span aria-hidden="true" className="rtl:rotate-180">
+                  →
+                </span>
+              </Link>
             </div>
 
             <div className="space-y-3">

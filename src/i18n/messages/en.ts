@@ -109,5 +109,31 @@ export const enDictionary: Dictionary = {
     aboutOwnersNote: "Own a sports venue?",
     aboutOwnersLink: "See information for venues",
     aboutFaqLink: "Read the player FAQ",
+    navContact: "Contact",
+    faqContactLink: "Still have a question? Visit Contact",
+    contactMetaTitle: "Contact Suffara | Reach the right place",
+    contactMetaDesc:
+      "Choose the right destination on Suffara: venue contact details for times and prices, platform support status, or listing your venue.",
+    contactEyebrow: "Contact Suffara",
+    contactTitle: "Go straight to the right help",
+    contactLead:
+      "Pick what you need below so your question reaches the right place faster.",
+    contactTimesHeading: "Times or prices",
+    contactTimesBody:
+      "Availability, final prices, deposits, changes, and cancellations are confirmed directly by each venue. Open Explore to find the venue's own phone number on its pitch page.",
+    contactTimesCta: "Explore pitches to contact a venue",
+    contactSupportHeading: "Site or account help",
+    contactSupportBody:
+      "This destination is only for technical issues or account questions on Suffara. Please do not call venue phone numbers for platform support.",
+    contactSupportPendingNote:
+      "Official platform support contact details (email or WhatsApp) are not finalized or published in this local build yet. They will appear here once approved.",
+    contactSupportEmailLabel: "Email Suffara support",
+    contactSupportWhatsAppLabel: "Message Suffara support on WhatsApp",
+    contactVenueHeading: "List a venue",
+    contactVenueBody:
+      "If you run a football or padel venue, submit your application to join Suffara. Your 30-day free trial starts only after review and activation.",
+    contactVenueCta: "Apply to list your venue",
+    contactVenueLearnMore: "See details for venue owners",
+    contactBackAboutLink: "Learn more about Suffara",
   },
 };

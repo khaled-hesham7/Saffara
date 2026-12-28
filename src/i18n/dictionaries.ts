@@ -94,6 +94,26 @@ export interface Dictionary {
     readonly aboutOwnersNote: string;
     readonly aboutOwnersLink: string;
     readonly aboutFaqLink: string;
+    readonly navContact: string;
+    readonly faqContactLink: string;
+    readonly contactMetaTitle: string;
+    readonly contactMetaDesc: string;
+    readonly contactEyebrow: string;
+    readonly contactTitle: string;
+    readonly contactLead: string;
+    readonly contactTimesHeading: string;
+    readonly contactTimesBody: string;
+    readonly contactTimesCta: string;
+    readonly contactSupportHeading: string;
+    readonly contactSupportBody: string;
+    readonly contactSupportPendingNote: string;
+    readonly contactSupportEmailLabel: string;
+    readonly contactSupportWhatsAppLabel: string;
+    readonly contactVenueHeading: string;
+    readonly contactVenueBody: string;
+    readonly contactVenueCta: string;
+    readonly contactVenueLearnMore: string;
+    readonly contactBackAboutLink: string;
   };
 }
 

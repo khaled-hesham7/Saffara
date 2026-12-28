@@ -1,0 +1,111 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { arDictionary } from "@/i18n/messages/ar";
+import { enDictionary } from "@/i18n/messages/en";
+
+vi.mock("@/i18n/get-dictionary", () => ({
+  getDictionary: (locale: string) => (locale === "ar" ? arDictionary : enDictionary),
+}));
+
+import ContactPage from "@/app/[lang]/contact/page";
+import { getApprovedSupportChannels } from "@/lib/public-support";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/contact",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock("@/data/identity/get-current-user", () => ({
+  getCurrentUser: vi.fn(async () => ({ status: "unauthenticated" })),
+}));
+
+vi.mock("@/lib/review-gate", () => ({
+  isReviewSurfaceEnabled: () => false,
+}));
+
+describe("Public Landing Step 2 — Contact Suffara", () => {
+  it("omits unconfigured or malformed platform support details without falling back to placeholders", () => {
+    expect(getApprovedSupportChannels({})).toEqual({
+      email: null,
+      emailHref: null,
+      whatsappLabel: null,
+      whatsappHref: null,
+    });
+
+    expect(
+      getApprovedSupportChannels({
+        SUFFARA_SUPPORT_EMAIL: "not-an-email",
+        SUFFARA_SUPPORT_WHATSAPP: "123",
+      })
+    ).toEqual({
+      email: null,
+      emailHref: null,
+      whatsappLabel: null,
+      whatsappHref: null,
+    });
+
+    const configured = getApprovedSupportChannels({
+      SUFFARA_SUPPORT_EMAIL: "help@suffara.example",
+      SUFFARA_SUPPORT_WHATSAPP: "+20 100 000 0000",
+    });
+    expect(configured.emailHref).toBe("mailto:help@suffara.example");
+    expect(configured.whatsappHref).toBe("https://wa.me/201000000000");
+  });
+
+  it("renders three distinct destinations in Arabic RTL with honest pending support copy and no form", async () => {
+    const prevEmail = process.env.SUFFARA_SUPPORT_EMAIL;
+    const prevWa = process.env.SUFFARA_SUPPORT_WHATSAPP;
+    delete process.env.SUFFARA_SUPPORT_EMAIL;
+    delete process.env.SUFFARA_SUPPORT_WHATSAPP;
+
+    try {
+      const ui = await ContactPage({ params: Promise.resolve({ lang: "ar" }) });
+      const { container } = render(ui);
+
+      const main = container.querySelector("main")!;
+      expect(within(main).getByRole("link", { name: /افتح الملاعب للتواصل مع الملعب/ })).toHaveAttribute(
+        "href",
+        "/explore"
+      );
+      expect(within(main).getByRole("link", { name: /قدّم طلب تسجيل ملعبك/ })).toHaveAttribute(
+        "href",
+        "/for-venues/apply"
+      );
+      expect(within(main).getByText(/قنوات الدعم الرسمية للمنصة/)).toBeInTheDocument();
+      expect(container.querySelector("form")).toBeNull();
+      expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
+      expect(container.querySelector('a[href^="tel:"]')).toBeNull();
+      expect(container.querySelector('a[href*="wa.me"]')).toBeNull();
+    } finally {
+      if (prevEmail !== undefined) process.env.SUFFARA_SUPPORT_EMAIL = prevEmail;
+      if (prevWa !== undefined) process.env.SUFFARA_SUPPORT_WHATSAPP = prevWa;
+    }
+  });
+
+  it("renders three distinct destinations in English LTR with localized links", async () => {
+    const prevEmail = process.env.SUFFARA_SUPPORT_EMAIL;
+    const prevWa = process.env.SUFFARA_SUPPORT_WHATSAPP;
+    delete process.env.SUFFARA_SUPPORT_EMAIL;
+    delete process.env.SUFFARA_SUPPORT_WHATSAPP;
+
+    try {
+      const ui = await ContactPage({ params: Promise.resolve({ lang: "en" }) });
+      const { container } = render(ui);
+
+      expect(screen.getByRole("link", { name: /Explore pitches to contact a venue/i })).toHaveAttribute(
+        "href",
+        "/en/explore"
+      );
+      expect(screen.getByRole("link", { name: /Apply to list your venue/i })).toHaveAttribute(
+        "href",
+        "/en/for-venues/apply"
+      );
+      expect(screen.getByText(/Official platform support contact details/i)).toBeInTheDocument();
+      expect(container.querySelector("form")).toBeNull();
+    } finally {
+      if (prevEmail !== undefined) process.env.SUFFARA_SUPPORT_EMAIL = prevEmail;
+      if (prevWa !== undefined) process.env.SUFFARA_SUPPORT_WHATSAPP = prevWa;
+    }
+  });
+});
