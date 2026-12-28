@@ -62,6 +62,39 @@ export interface Dictionary {
     readonly routingSectionLead: string;
     readonly legacyTemplateLink: string;
   };
+  readonly publicHelp: {
+    readonly footerAboutHeading: string;
+    readonly navAbout: string;
+    readonly navFaq: string;
+    readonly introHeading: string;
+    readonly introBody: string;
+    readonly introAboutLink: string;
+    readonly faqHeading: string;
+    readonly faqSubtitle: string;
+    readonly faq1Q: string;
+    readonly faq1A: string;
+    readonly faq2Q: string;
+    readonly faq2A: string;
+    readonly faq3Q: string;
+    readonly faq3A: string;
+    readonly faq4Q: string;
+    readonly faq4A: string;
+    readonly aboutMetaTitle: string;
+    readonly aboutMetaDesc: string;
+    readonly aboutEyebrow: string;
+    readonly aboutTitle: string;
+    readonly aboutLead: string;
+    readonly aboutWhoHeading: string;
+    readonly aboutWhoBody: string;
+    readonly aboutCompareHeading: string;
+    readonly aboutCompareBody: string;
+    readonly aboutConfirmHeading: string;
+    readonly aboutConfirmBody: string;
+    readonly aboutExploreCta: string;
+    readonly aboutOwnersNote: string;
+    readonly aboutOwnersLink: string;
+    readonly aboutFaqLink: string;
+  };
 }
 
 export function formatMessage(

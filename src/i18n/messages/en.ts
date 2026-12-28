@@ -71,4 +71,43 @@ export const enDictionary: Dictionary = {
       "Default Arabic paths use an internal rewrite with clean URLs, English lives under /en, and preserved TailAdmin pages stay isolated.",
     legacyTemplateLink: "Open preserved TailAdmin dashboard",
   },
+  publicHelp: {
+    footerAboutHeading: "About Suffara",
+    navAbout: "About",
+    navFaq: "FAQ",
+    introHeading: "About us",
+    introBody:
+      "Suffara helps you find football and padel courts in Egypt. Choose a city and sport, compare prices and times, then contact the venue from its pitch page.",
+    introAboutLink: "Learn more about Suffara",
+    faqHeading: "Player FAQ",
+    faqSubtitle: "Quick answers on browsing, after-midnight times, and confirming by phone.",
+    faq1Q: "Do I need an account to see available times?",
+    faq1A: "You can search and see available times as a guest.",
+    faq2Q: "Does selecting a time reserve it?",
+    faq2A: "Selecting a time lets you review the details. Call the venue to confirm the booking and final price.",
+    faq3Q: "How do I find a time after midnight?",
+    faq3A: "Choose the date you start playing. For 1 am on Friday, select Friday.",
+    faq4Q: "How do I change or cancel a phone booking?",
+    faq4A: "Contact the venue you booked with to ask about changes, cancellations and the deposit.",
+    aboutMetaTitle: "About Suffara | How pitch discovery works",
+    aboutMetaDesc:
+      "Suffara helps players find football and padel courts in Egypt, compare prices and times, and contact venues directly.",
+    aboutEyebrow: "About Suffara",
+    aboutTitle: "A clearer way to find your next pitch in Egypt",
+    aboutLead:
+      "Suffara helps you find football and padel courts in Egypt. Choose a city and sport, compare prices and times, then contact the venue from its pitch page.",
+    aboutWhoHeading: "Who Suffara serves",
+    aboutWhoBody:
+      "Suffara is built for players looking for a football or padel court without endless guesswork, and for venue owners who want a clearer way to present their courts and keep daily schedules organized.",
+    aboutCompareHeading: "How players compare pitches",
+    aboutCompareBody:
+      "On Explore you can filter by city, sport, court size, indoor or outdoor setup, and maximum price, compare indicative day and night rates, and check the actual playing date — including times after midnight.",
+    aboutConfirmHeading: "What the venue confirms directly",
+    aboutConfirmBody:
+      "Right now, selecting a time on Suffara helps you review the details and never creates a reservation automatically. Calling the venue from its pitch page confirms availability, the final price, and any deposit, change, or cancellation terms.",
+    aboutExploreCta: "Explore pitches",
+    aboutOwnersNote: "Own a sports venue?",
+    aboutOwnersLink: "See information for venues",
+    aboutFaqLink: "Read the player FAQ",
+  },
 };

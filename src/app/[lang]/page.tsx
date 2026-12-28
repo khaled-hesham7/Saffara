@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { WhistleMark } from "@/components/suffara";
+import { ChevronDownIcon, WhistleMark } from "@/components/suffara";
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import { HeroSearchBar } from "@/features/discovery/components/HeroSearchBar";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
@@ -346,6 +346,71 @@ export default async function HomePage({
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      {/* Brief introduction to Suffara linking to /about */}
+      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-canvas)]">
+        <div className="mx-auto flex max-w-[var(--sf-container-public)] flex-col gap-3 px-4 py-10 sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:px-6 sm:py-12 lg:px-8">
+          <div className="max-w-[60ch] space-y-1.5">
+            <h2 className="text-lg font-extrabold text-[var(--sf-text)] sm:text-xl">
+              {dict.publicHelp.introHeading}
+            </h2>
+            <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-[15px]">
+              {dict.publicHelp.introBody}
+            </p>
+          </div>
+          <Link
+            href={localizePath(lang, "/about")}
+            className="inline-flex min-h-[44px] w-fit shrink-0 items-center gap-1.5 rounded-[var(--sf-radius-control)] px-2 text-sm font-bold text-[var(--sf-action)] underline-offset-4 transition-colors hover:text-[var(--sf-action-hover)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-action)]"
+          >
+            <span>{dict.publicHelp.introAboutLink}</span>
+            <span aria-hidden="true" className="rtl:rotate-180">
+              →
+            </span>
+          </Link>
+        </div>
+      </section>
+
+      {/* Compact player FAQ (#faq) — answers rendered in SSR HTML */}
+      <section
+        id="faq"
+        className="scroll-mt-24 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]"
+      >
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,0.38fr)_minmax(0,0.62fr)] lg:gap-12">
+            <div className="space-y-2">
+              <h2 className="text-2xl font-extrabold tracking-tight text-[var(--sf-text)] sm:text-[1.875rem]">
+                {dict.publicHelp.faqHeading}
+              </h2>
+              <p className="max-w-[38ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-[15px]">
+                {dict.publicHelp.faqSubtitle}
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {[
+                { q: dict.publicHelp.faq1Q, a: dict.publicHelp.faq1A },
+                { q: dict.publicHelp.faq2Q, a: dict.publicHelp.faq2A },
+                { q: dict.publicHelp.faq3Q, a: dict.publicHelp.faq3A },
+                { q: dict.publicHelp.faq4Q, a: dict.publicHelp.faq4A },
+              ].map((item, idx) => (
+                <details
+                  key={item.q}
+                  open={idx === 0}
+                  className="group rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] transition-colors open:border-[var(--sf-action)]/30 open:bg-[var(--sf-surface)]"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-[var(--sf-radius-panel)] px-5 py-4 text-start text-[15px] font-bold text-[var(--sf-text)] marker:hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--sf-action)] [&::-webkit-details-marker]:hidden sm:px-6 sm:text-base">
+                    <span>{item.q}</span>
+                    <ChevronDownIcon className="h-4 w-4 shrink-0 text-[var(--sf-text-secondary)] transition-transform duration-200 group-open:rotate-180 group-open:text-[var(--sf-action)]" />
+                  </summary>
+                  <div className="border-t border-[var(--sf-divider)]/70 px-5 pt-3 pb-4 text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:px-6">
+                    <p>{item.a}</p>
+                  </div>
+                </details>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

@@ -19,6 +19,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${baseUrl}/` },
     { url: `${baseUrl}/en` },
+    { url: `${baseUrl}/about` },
+    { url: `${baseUrl}/en/about` },
     { url: `${baseUrl}/for-venues` },
     { url: `${baseUrl}/en/for-venues` },
   ];

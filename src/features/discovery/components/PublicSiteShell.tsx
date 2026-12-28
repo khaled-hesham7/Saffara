@@ -9,12 +9,20 @@ import { MenuIcon } from "@/components/shells/ShellIcons";
 import { ChevronDownIcon, Sheet, WhistleMark } from "@/components/suffara";
 import { getAuthCopy } from "@/features/identity/copy";
 import type { Locale } from "@/i18n/config";
+import { getPublicHelpCopy } from "@/i18n/public-help";
 import { getDiscoveryCopy } from "../copy";
 import { buildExploreHref, localizePath } from "../utils";
 
 export interface PublicSiteShellProps {
   locale: Locale;
-  activeRoute: "home" | "explore" | "pitch" | "for-venues" | "login" | "register";
+  activeRoute:
+    | "home"
+    | "explore"
+    | "pitch"
+    | "for-venues"
+    | "about"
+    | "login"
+    | "register";
   switchLabel: string;
   showReviewBanner?: boolean;
   /** Minimal boolean auth state (never passes email, phone, permissions, or billing to shell!). */
@@ -42,6 +50,7 @@ export function PublicSiteShell({
   children,
 }: PublicSiteShellProps) {
   const copy = getDiscoveryCopy(locale);
+  const help = getPublicHelpCopy(locale);
   const authCopy = getAuthCopy(locale);
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -104,6 +113,8 @@ export function PublicSiteShell({
   const footballHref = buildExploreHref(locale, { sportType: "football" });
   const padelHref = buildExploreHref(locale, { sportType: "padel" });
   const howItWorksHref = `${homeHref}#how-it-works`;
+  const aboutHref = localizePath(locale, "/about");
+  const faqHref = `${homeHref}#faq`;
   const venuesHref = localizePath(locale, "/for-venues");
   const applyHref = localizePath(locale, "/for-venues/apply");
   const loginHref = localizePath(locale, "/login");
@@ -539,6 +550,30 @@ export function PublicSiteShell({
 
               <div className="space-y-2">
                 <h2 className="text-xs font-bold text-[var(--sf-accent)]">
+                  {help.footerAboutHeading}
+                </h2>
+                <ul className="space-y-1.5 text-[#F3F7F2]">
+                  <li>
+                    <Link
+                      href={aboutHref}
+                      className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      {help.navAbout}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href={faqHref}
+                      className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      {help.navFaq}
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-2">
+                <h2 className="text-xs font-bold text-[var(--sf-accent)]">
                   {copy.footerOwnersHeading}
                 </h2>
                 <ul className="space-y-1.5 text-[#F3F7F2]">
@@ -617,6 +652,25 @@ export function PublicSiteShell({
               className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] px-4 text-sm font-semibold text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
             >
               {isArabic ? "إزاي بتشتغل" : "How it works"}
+            </Link>
+            <Link
+              href={aboutHref}
+              onClick={() => setDrawerOpen(false)}
+              className={twMerge(
+                "sf-touch-target flex items-center rounded-[var(--sf-radius-control)] px-4 text-sm font-semibold",
+                activeRoute === "about"
+                  ? "bg-[var(--sf-surface-selected)] font-bold text-[var(--sf-action)]"
+                  : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+              )}
+            >
+              {help.navAbout}
+            </Link>
+            <Link
+              href={faqHref}
+              onClick={() => setDrawerOpen(false)}
+              className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] px-4 text-sm font-semibold text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+            >
+              {help.navFaq}
             </Link>
           </div>
 
