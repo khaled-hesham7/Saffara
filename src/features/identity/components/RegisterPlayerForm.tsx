@@ -13,7 +13,11 @@ import type {
   ClientIdentitySummary,
   PostAuthDestination,
 } from "../types";
-import { validatePlayerRegisterInput, type RegisterFieldKey } from "../validators";
+import {
+  validatePlayerRegisterField,
+  validatePlayerRegisterInput,
+  type RegisterFieldKey,
+} from "../validators";
 import { AccessOutcomePanel, broadcastAuthEvent } from "./AccessOutcomePanel";
 
 const FIELD_ORDER: readonly RegisterFieldKey[] = ["name", "phone", "email", "password"];
@@ -107,6 +111,7 @@ function RegisterPlayerFormSessionView({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RegisterFieldKey, string>>>({});
+  const [touched, setTouched] = useState<Partial<Record<RegisterFieldKey, boolean>>>({});
   const [banner, setBanner] = useState<{
     tone: "danger" | "warning" | "info";
     title: string;
@@ -154,12 +159,21 @@ function RegisterPlayerFormSessionView({
     }
   };
 
+  const validateSingle = (field: RegisterFieldKey, value: string) => {
+    const code = validatePlayerRegisterField(field, value);
+    setFieldErrors((prev) => ({
+      ...prev,
+      [field]: code ? copy.fieldErrors[code] : undefined,
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (lockRef.current || submitting) return;
 
     setBanner(null);
     onSetLogoutNotice(null);
+    setTouched({ name: true, phone: true, email: true, password: true });
     const rawErrs = validatePlayerRegisterInput({ name, phone, email, password });
     if (Object.keys(rawErrs).length > 0) {
       const translated: Partial<Record<RegisterFieldKey, string>> = {};
@@ -184,9 +198,9 @@ function RegisterPlayerFormSessionView({
 
     try {
       const res = await registerPlayerAction({
-        name,
-        phone,
-        email,
+        name: name.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
         password,
         locale,
         returnTo: returnTo ?? null,
@@ -333,9 +347,14 @@ function RegisterPlayerFormSessionView({
             autoComplete="name"
             required
             error={fieldErrors.name}
+            onBlur={(e) => {
+              setTouched((p) => ({ ...p, name: true }));
+              validateSingle("name", e.target.value);
+            }}
             onChange={(e) => {
-              setName(e.target.value);
-              if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
+              const val = e.target.value;
+              setName(val);
+              if (touched.name || fieldErrors.name) validateSingle("name", val);
             }}
           />
 
@@ -351,9 +370,14 @@ function RegisterPlayerFormSessionView({
             autoComplete="tel"
             required
             error={fieldErrors.phone}
+            onBlur={(e) => {
+              setTouched((p) => ({ ...p, phone: true }));
+              validateSingle("phone", e.target.value);
+            }}
             onChange={(e) => {
-              setPhone(e.target.value);
-              if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: undefined }));
+              const val = e.target.value;
+              setPhone(val);
+              if (touched.phone || fieldErrors.phone) validateSingle("phone", val);
             }}
           />
         </div>
@@ -368,9 +392,14 @@ function RegisterPlayerFormSessionView({
           autoComplete="email"
           required
           error={fieldErrors.email}
+          onBlur={(e) => {
+            setTouched((p) => ({ ...p, email: true }));
+            validateSingle("email", e.target.value);
+          }}
           onChange={(e) => {
-            setEmail(e.target.value);
-            if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
+            const val = e.target.value;
+            setEmail(val);
+            if (touched.email || fieldErrors.email) validateSingle("email", val);
           }}
         />
 
@@ -385,9 +414,14 @@ function RegisterPlayerFormSessionView({
             autoComplete="new-password"
             required
             error={fieldErrors.password}
+            onBlur={(e) => {
+              setTouched((p) => ({ ...p, password: true }));
+              validateSingle("password", e.target.value);
+            }}
             onChange={(e) => {
-              setPassword(e.target.value);
-              if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: undefined }));
+              const val = e.target.value;
+              setPassword(val);
+              if (touched.password || fieldErrors.password) validateSingle("password", val);
             }}
           />
           <button

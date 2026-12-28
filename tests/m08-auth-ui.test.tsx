@@ -279,4 +279,62 @@ describe("M08 P10/P11 LoginForm (S07) & RegisterPlayerForm (S08)", () => {
     expect(screen.getAllByText(/already registered/i).length).toBeGreaterThanOrEqual(1);
     expect(pwInput).toHaveValue("");
   });
+
+  it("blocks loginAction on frontend validation errors (blur, live clear, malformed email) before hitting backend", async () => {
+    const user = userEvent.setup();
+    render(<LoginForm locale="en" isReviewMode={true} />);
+
+    const idInput = screen.getByLabelText(/Phone number or email/i);
+    const pwInput = screen.getByLabelText(/^Password/i);
+
+    await user.type(idInput, "ahmed@");
+    await user.tab();
+    expect(screen.getByText(/valid phone number or email/i)).toBeInTheDocument();
+    expect(idInput).toHaveAttribute("aria-invalid", "true");
+
+    await user.click(screen.getByRole("button", { name: /Sign in/i }));
+    expect(loginMock).not.toHaveBeenCalled();
+
+    await user.clear(idInput);
+    await user.type(idInput, "01001234567");
+    expect(idInput).not.toHaveAttribute("aria-invalid", "true");
+
+    // Still blocked because password is empty
+    await user.click(screen.getByRole("button", { name: /Sign in/i }));
+    expect(loginMock).not.toHaveBeenCalled();
+    expect(pwInput).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("blocks registerPlayerAction on frontend validation errors (phone, email, password) before hitting backend", async () => {
+    const user = userEvent.setup();
+    render(<RegisterPlayerForm locale="en" isReviewMode={true} />);
+
+    const nameInput = screen.getByLabelText(/Full name/i);
+    const phoneInput = screen.getByLabelText(/Phone number/i);
+    const emailInput = screen.getByLabelText(/Email address/i);
+    const pwInput = screen.getByLabelText(/^Password/i);
+
+    await user.type(nameInput, "Karim");
+    await user.type(phoneInput, "abc");
+    await user.tab();
+    expect(screen.getByText(/at least 7 digits/i)).toBeInTheDocument();
+    expect(phoneInput).toHaveAttribute("aria-invalid", "true");
+
+    await user.type(emailInput, "bad-email");
+    await user.tab();
+    expect(screen.getByText(/valid email address/i)).toBeInTheDocument();
+
+    await user.type(pwInput, "12345");
+    await user.tab();
+    expect(screen.getByText(/Password must be at least 8 characters/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Create account & continue/i }));
+    expect(registerMock).not.toHaveBeenCalled();
+
+    // Fixing phone clears its error live immediately
+    await user.clear(phoneInput);
+    await user.type(phoneInput, "01001234567");
+    expect(phoneInput).not.toHaveAttribute("aria-invalid", "true");
+    expect(registerMock).not.toHaveBeenCalled();
+  });
 });

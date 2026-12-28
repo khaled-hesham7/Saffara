@@ -13,7 +13,11 @@ import type {
   ClientIdentitySummary,
   PostAuthDestination,
 } from "../types";
-import { validateLoginInput, type LoginFieldKey } from "../validators";
+import {
+  validateLoginField,
+  validateLoginInput,
+  type LoginFieldKey,
+} from "../validators";
 import { AccessOutcomePanel, broadcastAuthEvent } from "./AccessOutcomePanel";
 
 export interface LoginFormProps {
@@ -117,6 +121,7 @@ function LoginFormSessionView({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<LoginFieldKey, string>>>({});
+  const [touched, setTouched] = useState<Partial<Record<LoginFieldKey, boolean>>>({});
   const [banner, setBanner] = useState<{
     tone: "danger" | "warning" | "info";
     title: string;
@@ -187,12 +192,21 @@ function LoginFormSessionView({
     }
   };
 
+  const validateSingle = (field: LoginFieldKey, value: string) => {
+    const code = validateLoginField(field, value);
+    setFieldErrors((prev) => ({
+      ...prev,
+      [field]: code ? copy.fieldErrors[code] : undefined,
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (lockRef.current || submitting) return;
 
     setBanner(null);
     onSetLogoutNotice(null);
+    setTouched({ login: true, password: true });
     const errsRaw = validateLoginInput({ login, password });
     if (Object.keys(errsRaw).length > 0) {
       const translated: Partial<Record<LoginFieldKey, string>> = {};
@@ -214,7 +228,7 @@ function LoginFormSessionView({
 
     try {
       const res = await loginAction({
-        login,
+        login: login.trim(),
         password,
         locale,
         returnTo: returnTo ?? null,
@@ -355,9 +369,14 @@ function LoginFormSessionView({
           dir="ltr"
           required
           error={fieldErrors.login}
+          onBlur={(e) => {
+            setTouched((p) => ({ ...p, login: true }));
+            validateSingle("login", e.target.value);
+          }}
           onChange={(e) => {
-            setLogin(e.target.value);
-            if (fieldErrors.login) setFieldErrors((p) => ({ ...p, login: undefined }));
+            const val = e.target.value;
+            setLogin(val);
+            if (touched.login || fieldErrors.login) validateSingle("login", val);
           }}
         />
 
@@ -372,9 +391,14 @@ function LoginFormSessionView({
             autoComplete="current-password"
             required
             error={fieldErrors.password}
+            onBlur={(e) => {
+              setTouched((p) => ({ ...p, password: true }));
+              validateSingle("password", e.target.value);
+            }}
             onChange={(e) => {
-              setPassword(e.target.value);
-              if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: undefined }));
+              const val = e.target.value;
+              setPassword(val);
+              if (touched.password || fieldErrors.password) validateSingle("password", val);
             }}
           />
           <button
