@@ -18,8 +18,10 @@ export interface AuthSplitShellProps {
 
 /**
  * Standalone full-viewport (`100svh`) split-screen shell for S07 (/login) and S08 (/register).
- * Intentionally rendered outside PublicSiteShell (no navbar, no footer) with only a quiet
- * "Back to home" link and the flag LocaleSwitcher in the form panel utility bar.
+ * - Desktop (`lg+`) locks the layout to the exact viewport height:
+ *   - Reading-start side (RIGHT in RTL Arabic, LEFT in LTR English): independently scrollable form panel.
+ *   - Opposite side (LEFT in RTL Arabic, RIGHT in LTR English): permanently pinned full-height photo.
+ * - Mobile (`< lg`): compact photographic header banner above the form.
  */
 export function AuthSplitShell({
   locale,
@@ -63,22 +65,64 @@ export function AuthSplitShell({
     : "Free player account · Browsing open times is always available as a guest.";
 
   return (
-    <div className="flex min-h-[100svh] w-full flex-col bg-[var(--sf-surface)] text-[var(--sf-text)]">
+    <div className="flex min-h-[100svh] w-full flex-col bg-[var(--sf-surface)] text-[var(--sf-text)] lg:h-[100svh] lg:overflow-hidden">
       <AuthCrossTabSync />
 
       {showReviewBanner && reviewBannerTitle ? (
         <div
           role="note"
-          className="relative z-30 border-b border-[var(--sf-warning)]/30 bg-[#FEF7E8] px-3 py-1.5 text-center text-[11px] leading-snug text-[#6E3B00]"
+          className="relative z-30 shrink-0 border-b border-[var(--sf-warning)]/30 bg-[#FEF7E8] px-3 py-1.5 text-center text-[11px] leading-snug text-[#6E3B00]"
         >
           <span className="font-bold">{reviewBannerTitle} · </span>
           <span>{reviewBannerBody}</span>
         </div>
       ) : null}
 
-      <div className="grid w-full flex-1 grid-cols-1 lg:grid-cols-2">
-        {/* Vivid full-bleed photographic panel */}
-        <aside className="sf-on-dark-band relative min-h-[11rem] w-full overflow-hidden bg-[#062320] sm:min-h-[13rem] lg:min-h-full">
+      <div className="grid w-full min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
+        {/* Form column: BELOW banner on mobile; FIRST (RIGHT in RTL Arabic, LEFT in LTR English) and ONLY scrollable pane on desktop */}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="order-2 flex w-full flex-col bg-[var(--sf-surface)] px-5 py-5 outline-none sm:px-8 sm:py-6 lg:order-1 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:px-14 lg:py-8 [scrollbar-width:thin] [scrollbar-color:rgba(12,74,66,0.22)_transparent]"
+        >
+          <div className="mx-auto flex w-full max-w-[29rem] shrink-0 items-center justify-between gap-3 pb-4 lg:pb-6">
+            <Link
+              href={homeHref}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--sf-radius-control)] px-2 text-xs font-bold text-[var(--sf-text-secondary)] transition-colors hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-action)] sm:text-sm"
+            >
+              <span aria-hidden="true" className="rtl:rotate-180">
+                ←
+              </span>
+              <span>{isArabic ? "الرئيسية" : "Home"}</span>
+            </Link>
+
+            <Suspense
+              fallback={
+                <Link
+                  href={isArabic ? "/en" : "/"}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--sf-radius-control)] px-2 text-xs font-bold text-[var(--sf-text)]"
+                >
+                  <LocaleFlag locale={locale} />
+                  <span>{isArabic ? "العربية" : "English"}</span>
+                </Link>
+              }
+            >
+              <LocaleSwitcher
+                currentLocale={locale}
+                label={switchLanguageLabel}
+                className="min-h-[40px] border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-2.5 text-xs font-bold shadow-none"
+              />
+            </Suspense>
+          </div>
+
+          {/* my-auto centers safely on tall screens without clipping the top on short laptop viewports */}
+          <div className="mx-auto my-auto w-full max-w-[29rem] pb-4">
+            {children}
+          </div>
+        </main>
+
+        {/* Pinned full-viewport photograph: TOP banner on mobile; SECOND (LEFT in RTL Arabic, RIGHT in LTR English) locked at 100% viewport height on desktop */}
+        <aside className="sf-on-dark-band relative order-1 min-h-[11rem] w-full overflow-hidden bg-[#062320] sm:min-h-[13rem] lg:order-2 lg:h-full lg:min-h-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={imageSrc}
@@ -96,7 +140,7 @@ export function AuthSplitShell({
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#062320]/90 via-[#062320]/45 to-transparent lg:h-64"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#062320]/90 via-[#062320]/45 to-transparent lg:h-60"
           />
 
           <div className="relative z-10 flex h-full flex-col justify-between p-5 sm:p-7 lg:p-10">
@@ -140,7 +184,7 @@ export function AuthSplitShell({
               </span>
             </Link>
 
-            <div className="mt-auto max-w-[30rem] space-y-1.5 pt-8">
+            <div className="mt-auto max-w-[30rem] space-y-1.5 pt-6">
               <h2
                 className={
                   isArabic
@@ -156,47 +200,6 @@ export function AuthSplitShell({
             </div>
           </div>
         </aside>
-
-        {/* Full-height white form column with minimal top utility bar (Back to home + flag switcher) */}
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="flex w-full flex-col bg-[var(--sf-surface)] px-5 py-5 outline-none sm:px-8 sm:py-6 lg:px-14 lg:py-8"
-        >
-          <div className="mx-auto flex w-full max-w-[29rem] items-center justify-between gap-3 pb-4 lg:pb-6">
-            <Link
-              href={homeHref}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--sf-radius-control)] px-2 text-xs font-bold text-[var(--sf-text-secondary)] transition-colors hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-action)] sm:text-sm"
-            >
-              <span aria-hidden="true" className="rtl:rotate-180">
-                ←
-              </span>
-              <span>{isArabic ? "الرئيسية" : "Home"}</span>
-            </Link>
-
-            <Suspense
-              fallback={
-                <Link
-                  href={isArabic ? "/en" : "/"}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--sf-radius-control)] px-2 text-xs font-bold text-[var(--sf-text)]"
-                >
-                  <LocaleFlag locale={locale} />
-                  <span>{isArabic ? "العربية" : "English"}</span>
-                </Link>
-              }
-            >
-              <LocaleSwitcher
-                currentLocale={locale}
-                label={switchLanguageLabel}
-                className="min-h-[40px] border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-2.5 text-xs font-bold shadow-none"
-              />
-            </Suspense>
-          </div>
-
-          <div className="mx-auto flex w-full max-w-[29rem] flex-1 flex-col justify-center pb-4">
-            {children}
-          </div>
-        </main>
       </div>
     </div>
   );
