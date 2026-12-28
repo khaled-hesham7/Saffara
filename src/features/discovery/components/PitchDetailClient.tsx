@@ -493,10 +493,10 @@ export function PitchDetailClient({
       )}
     >
       {/* Back navigation restoring validated Explore filters & pagination */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5">
         <Link
           href={safeBackHref}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius-control)] px-2 text-sm font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-[var(--sf-radius-control)] px-2 text-sm font-semibold text-[var(--sf-action)] transition-colors hover:bg-[var(--sf-surface-selected)]"
         >
           <span aria-hidden="true" className="rtl:rotate-180">
             ←
@@ -504,7 +504,7 @@ export function PitchDetailClient({
           <span>{copy.s04BackToExplore}</span>
         </Link>
 
-        <span className="text-xs font-bold text-[var(--sf-action)]">
+        <span className="inline-flex items-center rounded-full bg-[#EAF5F0] px-3.5 py-1 text-xs font-bold text-[#062320]">
           {formatSportLabel(pitch.sportType, locale)}
           {pitch.courtSize ? ` · ${formatCourtSizeLabel(pitch.courtSize, locale)}` : ""}
         </span>
@@ -512,19 +512,18 @@ export function PitchDetailClient({
 
       {/*
        * Logical reading & tab order:
-       * 1. Title + 1-tap Jump Links (View times / Contact) + Short Gallery
-       * 2. Date Picker, Times & Contact Panel (DOM #2 = right after gallery on phone!)
-       * 3. Full Specifications, Amenities & Address (DOM #3 = below times on phone, below gallery on desktop)
-       * ONE single accessible instance of the date picker and slots!
+       * 1. Title + 1-tap Jump Links (View times / Contact) + Gallery
+       * 2. Bounded-height sticky Date Picker, scrollable Slots & pinned Call Panel (DOM #2!)
+       * 3. Full Specifications, Amenities & Venue cards (DOM #3)
        */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_24.5rem] lg:items-start lg:gap-6">
-        {/* 1. Title, 1-tap mobile jumps & compact gallery */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_25rem] lg:items-start lg:gap-7">
+        {/* 1. Title, 1-tap mobile jumps & refined gallery */}
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
-          <div className="space-y-1.5">
-            <h1 className="text-xl font-bold leading-snug text-[var(--sf-text)] sm:text-3xl">
+          <div className="space-y-2">
+            <h1 className="text-2xl font-extrabold leading-[1.28] tracking-tight text-[var(--sf-text)] sm:text-[2rem]">
               <MixedTitle text={pitch.name} />
             </h1>
-            <p className="text-xs text-[var(--sf-text-secondary)] sm:text-sm">
+            <p className="text-xs font-medium text-[var(--sf-text-secondary)] sm:text-sm">
               <bdi dir="auto">{pitch.venue.name ?? copy.unavailableValue}</bdi> ·{" "}
               <span>{formatCityLabel(pitch.venue.city, locale)}</span>
               {pitch.venue.address ? (
@@ -554,12 +553,12 @@ export function PitchDetailClient({
             </div>
           </div>
 
-          {/* Gallery — restrained borderless frame */}
+          {/* Gallery — sleek circular overlay controls & crisp bottom counter */}
           <section
             aria-label={copy.s04GalleryLabel}
-            className="overflow-hidden rounded-[var(--sf-radius-media)] bg-[var(--sf-surface)]"
+            className="overflow-hidden rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] shadow-[0_6px_24px_rgba(6,35,32,0.04)]"
           >
-            <div className="relative aspect-[16/9] w-full bg-[var(--sf-surface-selected)] sm:aspect-[16/10]">
+            <div className="relative aspect-[16/9] w-full bg-[#062320] sm:aspect-[16/10]">
               {activeImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -568,46 +567,62 @@ export function PitchDetailClient({
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="flex h-full flex-col items-center justify-center gap-2 p-5 text-center text-[var(--sf-action)]">
-                  <WhistleMark className="h-10 w-10 opacity-80" />
-                  <p className="text-sm font-semibold">{copy.s04NoMediaLabel}</p>
-                  <p dir="auto" className="text-xs text-[var(--sf-text-secondary)]">
+                <div className="relative flex h-full flex-col items-center justify-center gap-2.5 p-5 text-center">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-6 rounded-[8px] border border-white/10"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute h-24 w-24 rounded-full border border-white/10"
+                  />
+                  <span className="relative z-10 inline-flex h-12 w-12 items-center justify-center rounded-[28%] bg-[#CBFA53] text-[#062320]">
+                    <WhistleMark className="h-7 w-7" />
+                  </span>
+                  <p className="relative z-10 text-sm font-bold text-white">
+                    {copy.s04NoMediaLabel}
+                  </p>
+                  <p dir="auto" className="relative z-10 text-xs text-[#CBE2D8]">
                     <bdi>{pitch.name}</bdi>
                   </p>
                 </div>
               )}
 
               {images.length > 1 ? (
-                <div className="absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2 sm:inset-x-3 sm:bottom-3">
+                <>
                   <button
                     type="button"
                     aria-label={copy.s04PrevImage}
                     onClick={() =>
                       setActiveImageIdx((i) => (i - 1 + images.length) % images.length)
                     }
-                    className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-2.5 text-[11px] font-semibold text-[var(--sf-on-call)] hover:bg-[var(--sf-call)] sm:px-3 sm:text-xs"
+                    className="absolute start-3 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-[#062320]/75 text-lg font-bold text-white backdrop-blur-sm transition-colors hover:bg-[#062320]"
                   >
-                    {copy.s04PrevImage}
+                    <span aria-hidden="true" className="leading-none rtl:rotate-180">
+                      ‹
+                    </span>
                   </button>
-                  <span className="sf-tabular shrink-0 whitespace-nowrap rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-2.5 py-1 text-xs font-semibold text-[var(--sf-on-call)]">
-                    <bdi dir="ltr">
-                      {activeImageIdx + 1} / {images.length}
-                    </bdi>
-                  </span>
                   <button
                     type="button"
                     aria-label={copy.s04NextImage}
                     onClick={() => setActiveImageIdx((i) => (i + 1) % images.length)}
-                    className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-call)]/90 px-2.5 text-[11px] font-semibold text-[var(--sf-on-call)] hover:bg-[var(--sf-call)] sm:px-3 sm:text-xs"
+                    className="absolute end-3 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-[#062320]/75 text-lg font-bold text-white backdrop-blur-sm transition-colors hover:bg-[#062320]"
                   >
-                    {copy.s04NextImage}
+                    <span aria-hidden="true" className="leading-none rtl:rotate-180">
+                      ›
+                    </span>
                   </button>
-                </div>
+                  <span className="sf-tabular absolute bottom-3 end-3 rounded-full bg-[#062320]/75 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm">
+                    <bdi dir="ltr">
+                      {activeImageIdx + 1} / {images.length}
+                    </bdi>
+                  </span>
+                </>
               ) : null}
             </div>
 
             {images.length > 1 ? (
-              <div className="flex gap-2 overflow-x-auto border-t border-[var(--sf-divider)] p-2.5">
+              <div className="flex gap-2.5 overflow-x-auto border-t border-[var(--sf-divider)] bg-white p-3">
                 {images.map((img, idx) => (
                   <button
                     key={img.id}
@@ -616,10 +631,10 @@ export function PitchDetailClient({
                     aria-pressed={idx === activeImageIdx}
                     onClick={() => setActiveImageIdx(idx)}
                     className={twMerge(
-                      "h-14 w-20 shrink-0 overflow-hidden rounded-[var(--sf-radius-control)] border-2 transition-colors sm:h-16 sm:w-24",
+                      "h-14 w-20 shrink-0 overflow-hidden rounded-[0.625rem] border-2 transition-all sm:h-16 sm:w-24",
                       idx === activeImageIdx
-                        ? "border-[var(--sf-action)]"
-                        : "border-transparent opacity-75 hover:opacity-100"
+                        ? "border-[var(--sf-action)] ring-2 ring-[var(--sf-action)]/15"
+                        : "border-transparent opacity-70 hover:opacity-100"
                     )}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -631,86 +646,98 @@ export function PitchDetailClient({
           </section>
         </div>
 
-        {/* 2. Call & Availability Panel (DOM #2 on phone = right after gallery; never height-clipped on desktop!) */}
+        {/* 2. Bounded-height sticky Availability & Call Panel:
+               pinned header + date, internally scrollable slots, pinned Call CTA & phone! */}
         <aside
           aria-labelledby="s04-times-heading"
-          className="space-y-4 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 sm:p-5 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-20"
-          style={{ boxShadow: "var(--sf-shadow-nav)" }}
+          className="flex flex-col gap-4 rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 sm:p-5 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[5.75rem] lg:max-h-[calc(100svh-6.75rem)] lg:overflow-hidden"
+          style={{ boxShadow: "0 10px 30px rgba(6, 35, 32, 0.06)" }}
         >
-          <div className="space-y-1 border-b border-[var(--sf-divider)] pb-3">
-            <h2
-              id="s04-times-heading"
-              tabIndex={-1}
-              className="scroll-mt-36 text-lg font-bold text-[var(--sf-text)] outline-none lg:scroll-mt-24"
-            >
-              {copy.s04AvailabilityHeading}
-            </h2>
-            <p className="text-xs leading-relaxed text-[var(--sf-text-secondary)]">
-              {copy.s04ReturnHint}
-            </p>
+          {/* Pinned top: heading + date picker */}
+          <div className="shrink-0 space-y-3 border-b border-[var(--sf-divider)] pb-3.5">
+            <div className="space-y-0.5">
+              <h2
+                id="s04-times-heading"
+                tabIndex={-1}
+                className="scroll-mt-36 text-[17px] font-extrabold text-[var(--sf-text)] outline-none lg:scroll-mt-24"
+              >
+                {copy.s04AvailabilityHeading}
+              </h2>
+              <p className="text-[11px] leading-relaxed text-[var(--sf-text-secondary)]">
+                {copy.s04ReturnHint}
+              </p>
+            </div>
+
+            {/* Date controls (0..+59 inclusive, zero prefetch) */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="s04-shift-date"
+                className="block text-xs font-bold text-[var(--sf-text)]"
+              >
+                {copy.s04DateSelectLabel}
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label={copy.s04PrevDay}
+                  disabled={selectedDate <= todayIsoDate || isLoadingSlots}
+                  onClick={() => handleDateChange(addDaysIso(selectedDate, -1))}
+                  className="sf-touch-target inline-flex shrink-0 scroll-mt-24 scroll-mb-28 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] transition-colors hover:bg-[var(--sf-surface-selected)] disabled:border-dashed disabled:opacity-45 lg:scroll-mb-6"
+                >
+                  <span aria-hidden="true" className="rtl:rotate-180">
+                    ‹
+                  </span>
+                </button>
+                <input
+                  id="s04-shift-date"
+                  type="date"
+                  min={todayIsoDate}
+                  max={maxDate}
+                  value={selectedDate}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                  className="min-h-[44px] min-w-0 flex-1 scroll-mt-24 scroll-mb-28 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-2.5 text-sm font-semibold text-[var(--sf-text)] lg:scroll-mb-6"
+                />
+                <button
+                  type="button"
+                  aria-label={copy.s04NextDay}
+                  disabled={selectedDate >= maxDate || isLoadingSlots}
+                  onClick={() => handleDateChange(addDaysIso(selectedDate, 1))}
+                  className="sf-touch-target inline-flex shrink-0 scroll-mt-24 scroll-mb-28 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] transition-colors hover:bg-[var(--sf-surface-selected)] disabled:border-dashed disabled:opacity-45 lg:scroll-mb-6"
+                >
+                  <span aria-hidden="true" className="rtl:rotate-180">
+                    ›
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-[36px] scroll-mt-24 scroll-mb-28 px-3 text-xs lg:scroll-mb-6"
+                  isPending={isLoadingSlots}
+                  onClick={() =>
+                    void fetchSlotsForDate(
+                      selectedDate,
+                      simulateRefreshChange,
+                      simulatePriorDayFail,
+                      simulateCurrentDayFail
+                    )
+                  }
+                >
+                  {copy.s04RefreshTimes}
+                </Button>
+                {visibleSlots.length > 0 && !isLoadingSlots && !slotsError ? (
+                  <span className="sf-tabular text-[11px] font-bold text-[var(--sf-action)]">
+                    {visibleSlots.length} {locale === "ar" ? "فترة متاحة" : "slots"}
+                  </span>
+                ) : null}
+              </div>
+            </div>
           </div>
 
-          {/* Date controls (0..+60 inclusive, zero prefetch) */}
-          <div className="space-y-2">
-            <label
-              htmlFor="s04-shift-date"
-              className="block text-xs font-semibold text-[var(--sf-text)]"
-            >
-              {copy.s04DateSelectLabel}
-            </label>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-label={copy.s04PrevDay}
-                disabled={selectedDate <= todayIsoDate || isLoadingSlots}
-                onClick={() => handleDateChange(addDaysIso(selectedDate, -1))}
-                className="sf-touch-target inline-flex shrink-0 scroll-mt-24 scroll-mb-28 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] disabled:border-dashed disabled:opacity-50 lg:scroll-mb-6"
-              >
-                <span aria-hidden="true" className="rtl:rotate-180">
-                  ‹
-                </span>
-              </button>
-              <input
-                id="s04-shift-date"
-                type="date"
-                min={todayIsoDate}
-                max={maxDate}
-                value={selectedDate}
-                onChange={(e) => handleDateChange(e.target.value)}
-                className="min-h-[44px] min-w-0 flex-1 scroll-mt-24 scroll-mb-28 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-2.5 text-sm font-medium text-[var(--sf-text)] lg:scroll-mb-6"
-              />
-              <button
-                type="button"
-                aria-label={copy.s04NextDay}
-                disabled={selectedDate >= maxDate || isLoadingSlots}
-                onClick={() => handleDateChange(addDaysIso(selectedDate, 1))}
-                className="sf-touch-target inline-flex shrink-0 scroll-mt-24 scroll-mb-28 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-bold text-[var(--sf-text)] disabled:border-dashed disabled:opacity-50 lg:scroll-mb-6"
-              >
-                <span aria-hidden="true" className="rtl:rotate-180">
-                  ›
-                </span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                className="scroll-mt-24 scroll-mb-28 lg:scroll-mb-6"
-                isPending={isLoadingSlots}
-                onClick={() =>
-                  void fetchSlotsForDate(
-                    selectedDate,
-                    simulateRefreshChange,
-                    simulatePriorDayFail,
-                    simulateCurrentDayFail
-                  )
-                }
-              >
-                {copy.s04RefreshTimes}
-              </Button>
-            </div>
-
+          {/* Scrollable middle: alerts & chronological slots list */}
+          <div className="space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pe-1.5 [scrollbar-width:thin] [scrollbar-color:rgba(12,74,66,0.25)_transparent]">
             {source === "review_fixture" ? (
               <div className="flex flex-col gap-1.5 rounded-[var(--sf-radius-control)] border border-dashed border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-2.5">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[var(--sf-text-secondary)]">
@@ -742,228 +769,226 @@ export function PitchDetailClient({
                 </label>
               </div>
             ) : null}
-          </div>
 
-          {partialReasonsText ? (
-            <InlineAlert
-              tone="warning"
-              title={copy.s04PartialCoverageTitle}
-              description={partialReasonsText}
-            />
-          ) : null}
-
-          {verificationState === "verifying" && selectedSnapshot ? (
-            <InlineAlert
-              tone="info"
-              title={copy.s04UnverifiedTitle}
-              description={copy.s04UnverifiedPendingBody}
-            />
-          ) : null}
-
-          {verificationState === "failed" && selectedSnapshot ? (
-            <InlineAlert
-              tone="danger"
-              title={copy.s04UnverifiedTitle}
-              description={copy.s04UnverifiedFailedBody}
-            />
-          ) : null}
-
-          {changeNotice ? (
-            <InlineAlert
-              tone="warning"
-              title={copy.s04SelectionChangedTitle}
-              description={changeNotice}
-            />
-          ) : null}
-
-          {/* Slots selector — strictly confirmed starts on selected local calendar date */}
-          <div className="space-y-2">
-            {isLoadingSlots ? (
-              <LoadingRegion label={copy.s04LoadingTimes} />
-            ) : slotsError ? (
-              <ErrorState
-                title={copy.s04TimesErrorTitle}
-                description={slotsError}
-                retryLabel={copy.s02Retry}
-                onRetry={() =>
-                  void fetchSlotsForDate(
-                    selectedDate,
-                    simulateRefreshChange,
-                    simulatePriorDayFail,
-                    simulateCurrentDayFail
-                  )
-                }
+            {partialReasonsText ? (
+              <InlineAlert
+                tone="warning"
+                title={copy.s04PartialCoverageTitle}
+                description={partialReasonsText}
               />
-            ) : visibleSlots.length === 0 ? (
-              <EmptyState
-                title={copy.s04TimesEmptyTitle}
-                description={copy.s04TimesEmptyBody}
-                actionLabel={copy.s04NextDay}
-                onAction={() => handleDateChange(addDaysIso(selectedDate, 1))}
+            ) : null}
+
+            {verificationState === "verifying" && selectedSnapshot ? (
+              <InlineAlert
+                tone="info"
+                title={copy.s04UnverifiedTitle}
+                description={copy.s04UnverifiedPendingBody}
               />
-            ) : (
-              <fieldset className="space-y-2">
-                <legend className="sr-only">{copy.s04AvailabilityHeading}</legend>
-                {visibleSlots.map((slot) => {
-                  const selectable = isSlotSelectable(slot);
-                  const isSelected = slot.id === selectedSlotId && selectable;
-                  const disabledReason = getDisabledReasonLabel(
-                    slot.eligibility,
-                    copy
-                  );
-                  const actualText = slot.actualDate
-                    ? formatDate(slot.actualDate, locale, {
-                        weekday: "short",
-                        day: "numeric",
-                        month: "short",
-                        numberingSystem: "latn",
-                      })
-                    : null;
-                  const endText =
-                    slot.endsOnNextCalendarDay && slot.endActualDate
-                      ? formatDate(slot.endActualDate, locale, {
+            ) : null}
+
+            {verificationState === "failed" && selectedSnapshot ? (
+              <InlineAlert
+                tone="danger"
+                title={copy.s04UnverifiedTitle}
+                description={copy.s04UnverifiedFailedBody}
+              />
+            ) : null}
+
+            {changeNotice ? (
+              <InlineAlert
+                tone="warning"
+                title={copy.s04SelectionChangedTitle}
+                description={changeNotice}
+              />
+            ) : null}
+
+            {/* Slots selector — strictly confirmed starts on selected local calendar date */}
+            <div className="space-y-2">
+              {isLoadingSlots ? (
+                <LoadingRegion label={copy.s04LoadingTimes} />
+              ) : slotsError ? (
+                <ErrorState
+                  title={copy.s04TimesErrorTitle}
+                  description={slotsError}
+                  retryLabel={copy.s02Retry}
+                  onRetry={() =>
+                    void fetchSlotsForDate(
+                      selectedDate,
+                      simulateRefreshChange,
+                      simulatePriorDayFail,
+                      simulateCurrentDayFail
+                    )
+                  }
+                />
+              ) : visibleSlots.length === 0 ? (
+                <EmptyState
+                  title={copy.s04TimesEmptyTitle}
+                  description={copy.s04TimesEmptyBody}
+                  actionLabel={copy.s04NextDay}
+                  onAction={() => handleDateChange(addDaysIso(selectedDate, 1))}
+                />
+              ) : (
+                <fieldset className="space-y-2">
+                  <legend className="sr-only">{copy.s04AvailabilityHeading}</legend>
+                  {visibleSlots.map((slot) => {
+                    const selectable = isSlotSelectable(slot);
+                    const isSelected = slot.id === selectedSlotId && selectable;
+                    const disabledReason = getDisabledReasonLabel(
+                      slot.eligibility,
+                      copy
+                    );
+                    const actualText = slot.actualDate
+                      ? formatDate(slot.actualDate, locale, {
                           weekday: "short",
                           day: "numeric",
                           month: "short",
                           numberingSystem: "latn",
                         })
                       : null;
+                    const endText =
+                      slot.endsOnNextCalendarDay && slot.endActualDate
+                        ? formatDate(slot.endActualDate, locale, {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                            numberingSystem: "latn",
+                          })
+                        : null;
 
-                  return (
-                    <button
-                      key={slot.id}
-                      type="button"
-                      disabled={!selectable}
-                      aria-pressed={isSelected}
-                      onClick={() => handleSelectSlot(slot)}
-                      className={twMerge(
-                        "flex w-full scroll-mt-24 scroll-mb-28 items-center justify-between gap-3 rounded-[var(--sf-radius-control)] border px-3.5 py-3 text-start transition-colors duration-[var(--sf-duration-select)] lg:scroll-mb-6",
-                        !selectable
-                          ? "cursor-not-allowed border-dashed border-[var(--sf-divider)] bg-[var(--sf-canvas)] text-[var(--sf-text-secondary)] opacity-80"
-                          : isSelected
-                          ? "border-2 border-[var(--sf-action)] bg-[var(--sf-action)] text-[var(--sf-on-action)]"
-                          : "border-[var(--sf-border-control)] bg-[var(--sf-canvas)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
-                      )}
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <bdi dir="ltr" className="sf-tabular text-sm font-bold">
-                            {formatTime(slot.startTime, locale, "player")} –{" "}
-                            {formatTime(slot.endTime, locale, "player")}
-                          </bdi>
-                          {isSelected ? (
-                            <span className="rounded-[var(--sf-radius-xs)] bg-[var(--sf-accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--sf-on-accent)]">
-                              ✓ {copy.s04SelectedBadge}
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        disabled={!selectable}
+                        aria-pressed={isSelected}
+                        onClick={() => handleSelectSlot(slot)}
+                        className={twMerge(
+                          "flex w-full scroll-mt-24 scroll-mb-28 items-center justify-between gap-3 rounded-[0.75rem] border px-3.5 py-2.5 text-start transition-all duration-[var(--sf-duration-select)] lg:scroll-mb-6",
+                          !selectable
+                            ? "cursor-not-allowed border-dashed border-[var(--sf-divider)] bg-[var(--sf-canvas)] text-[var(--sf-text-secondary)] opacity-75"
+                            : isSelected
+                            ? "border-[#062320] bg-[#062320] text-white shadow-sm"
+                            : "border-[var(--sf-divider)] bg-[var(--sf-canvas)] text-[var(--sf-text)] hover:border-[var(--sf-action)]/45 hover:bg-[#F1F7F4]"
+                        )}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13.5px] font-bold">
+                              <bdi dir="ltr" className="sf-tabular">
+                                {formatTime(slot.startTime, locale, "player")} –{" "}
+                                {formatTime(slot.endTime, locale, "player")}
+                              </bdi>
                             </span>
-                          ) : null}
+                            {isSelected ? (
+                              <span className="rounded-full bg-[#CBFA53] px-2 py-0.5 text-[10px] font-extrabold text-[#062320]">
+                                ✓ {copy.s04SelectedBadge}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div
+                            className={twMerge(
+                              "flex flex-wrap items-center gap-1.5 text-[11px]",
+                              isSelected ? "text-[#CBE2D8]" : "text-[var(--sf-text-secondary)]"
+                            )}
+                          >
+                            {actualText ? <span>{actualText}</span> : null}
+                            {endText ? (
+                              <span className="font-semibold">
+                                ({copy.s04EndsNextDayPrefix} {endText})
+                              </span>
+                            ) : null}
+                            {slot.isOvernightRollover ? (
+                              <span className="font-semibold underline underline-offset-2">
+                                {copy.s04OvernightBadge}
+                              </span>
+                            ) : null}
+                            {disabledReason ? (
+                              <span className="font-semibold text-[var(--sf-warning)]">
+                                {disabledReason}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
-                        <div
+
+                        <span
                           className={twMerge(
-                            "flex flex-wrap items-center gap-1.5 text-[11px]",
-                            isSelected ? "text-[#E1F2E9]" : "text-[var(--sf-text-secondary)]"
+                            "sf-bidi-isolate sf-tabular shrink-0 rounded-md px-2 py-1 text-xs font-extrabold",
+                            isSelected
+                              ? "bg-white/15 text-[#CBFA53]"
+                              : "bg-white text-[var(--sf-action)] border border-[var(--sf-divider)]"
                           )}
                         >
-                          {actualText ? <span>{actualText}</span> : null}
-                          {endText ? (
-                            <span className="font-semibold">
-                              ({copy.s04EndsNextDayPrefix} {endText})
-                            </span>
-                          ) : null}
-                          {slot.isOvernightRollover ? (
-                            <span className="font-semibold underline underline-offset-2">
-                              {copy.s04OvernightBadge}
-                            </span>
-                          ) : null}
-                          {disabledReason ? (
-                            <span className="font-semibold text-[var(--sf-warning)]">
-                              {disabledReason}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <span className="sf-bidi-isolate sf-tabular shrink-0 text-sm font-bold">
-                        {formatOnlineRate(
-                          slot.onlinePrice,
-                          locale,
-                          copy.freePriceLabel,
-                          copy.unavailableValue,
-                          slot.currency ?? pitch.currency ?? "EGP"
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </fieldset>
-            )}
+                          {formatOnlineRate(
+                            slot.onlinePrice,
+                            locale,
+                            copy.freePriceLabel,
+                            copy.unavailableValue,
+                            slot.currency ?? pitch.currency ?? "EGP"
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </fieldset>
+              )}
+            </div>
           </div>
 
-          {/* Selected Slot Summary + Call CTA */}
+          {/* Pinned bottom: Selected Slot Summary + Call CTA */}
           <div
             id="s04-contact-section"
-            className="scroll-mt-36 space-y-3 border-t border-[var(--sf-divider)] pt-4 lg:scroll-mt-24"
+            className="shrink-0 scroll-mt-36 space-y-2.5 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)] pt-3.5 lg:scroll-mt-24"
           >
             {isSelectionVerifiedAndCallReady && selectedSlot ? (
-              <div className="rounded-[var(--sf-radius-control)] border border-[var(--sf-action)] bg-[var(--sf-surface-selected)] p-3 text-xs space-y-1.5">
+              <div className="rounded-[0.75rem] border border-[var(--sf-action)]/40 bg-[var(--sf-surface-selected)] px-3 py-2.5 text-xs space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[var(--sf-text)]">
+                  <span className="font-extrabold text-[var(--sf-text)]">
                     <bdi dir="ltr" className="sf-tabular">
                       {formatTime(selectedSlot.startTime, locale, "player")} –{" "}
                       {formatTime(selectedSlot.endTime, locale, "player")}
                     </bdi>
+                    {pitch.slotDurationMinutes ? (
+                      <span className="font-semibold text-[var(--sf-text-secondary)]">
+                        {" · "}
+                        <span className="sf-tabular">
+                          {pitch.slotDurationMinutes} {copy.s04MinutesUnit}
+                        </span>
+                      </span>
+                    ) : null}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleSelectSlot(selectedSlot)}
-                    className="font-semibold text-[var(--sf-action)] underline"
+                    className="shrink-0 font-bold text-[var(--sf-action)] underline"
                   >
                     {copy.s04ClearSelection}
                   </button>
                 </div>
-                {pitch.slotDurationMinutes ? (
-                  <p className="text-[var(--sf-text)]">
-                    <strong>{copy.s04DurationLabel}:</strong>{" "}
-                    <span className="sf-tabular">
-                      {pitch.slotDurationMinutes} {copy.s04MinutesUnit}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                  {selectedSlot.actualDate ? (
+                    <span className="text-[var(--sf-text)]">
+                      <strong>{copy.s04ActualDateLabel}:</strong>{" "}
+                      {formatDate(selectedSlot.actualDate, locale, {
+                        weekday: "short",
+                        day: "numeric",
+                        month: "short",
+                        numberingSystem: "latn",
+                      })}
+                      {selectedSlot.endsOnNextCalendarDay && selectedSlot.endActualDate
+                        ? ` (${copy.s04EndsNextDayPrefix} ${formatDate(
+                            selectedSlot.endActualDate,
+                            locale,
+                            {
+                              weekday: "short",
+                              day: "numeric",
+                              month: "short",
+                              numberingSystem: "latn",
+                            }
+                          )})`
+                        : ""}
                     </span>
-                  </p>
-                ) : null}
-                {selectedSlot.actualDate ? (
-                  <p className="text-[var(--sf-text)]">
-                    <strong>{copy.s04ActualDateLabel}:</strong>{" "}
-                    {formatDate(selectedSlot.actualDate, locale, {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                      numberingSystem: "latn",
-                    })}
-                  </p>
-                ) : null}
-                {selectedSlot.endsOnNextCalendarDay && selectedSlot.endActualDate ? (
-                  <p className="text-[var(--sf-text)]">
-                    <strong>{copy.s04EndsNextDayPrefix}:</strong>{" "}
-                    {formatDate(selectedSlot.endActualDate, locale, {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                      numberingSystem: "latn",
-                    })}
-                  </p>
-                ) : null}
-                {selectedSlot.isOvernightRollover && selectedSlot.operatingDate ? (
-                  <p className="text-[var(--sf-text-secondary)]">
-                    {copy.s04OperatingDateLabel}:{" "}
-                    {formatDate(selectedSlot.operatingDate, locale, {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                      numberingSystem: "latn",
-                    })}
-                  </p>
-                ) : null}
-                <p className="font-bold text-[var(--sf-action)]">
-                  {copy.s04OnlinePriceLabel}:{" "}
-                  <span className="sf-bidi-isolate sf-tabular">
+                  ) : null}
+                  <span className="sf-bidi-isolate sf-tabular font-extrabold text-[var(--sf-action)]">
                     {formatOnlineRate(
                       selectedSlot.onlinePrice,
                       locale,
@@ -972,7 +997,18 @@ export function PitchDetailClient({
                       selectedSlot.currency ?? pitch.currency ?? "EGP"
                     )}
                   </span>
-                </p>
+                </div>
+                {selectedSlot.isOvernightRollover && selectedSlot.operatingDate ? (
+                  <p className="text-[11px] text-[var(--sf-text-secondary)]">
+                    {copy.s04OperatingDateLabel}:{" "}
+                    {formatDate(selectedSlot.operatingDate, locale, {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                      numberingSystem: "latn",
+                    })}
+                  </p>
+                ) : null}
               </div>
             ) : selectedSnapshot &&
               (verificationState === "failed" || verificationState === "verifying") ? (
@@ -1066,9 +1102,9 @@ export function PitchDetailClient({
           </div>
         </aside>
 
-        {/* 3. Full Specifications, Amenities & Address — calm hairline rhythm (zero nested box grids!) */}
-        <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-2">
-          <section className="space-y-5 border-t border-[var(--sf-divider)] pt-6">
+        {/* 3. Full Specifications, Amenities & Venue — crisp white cards */}
+        <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
+          <section className="space-y-5 rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 shadow-[0_6px_24px_rgba(6,35,32,0.03)] sm:p-6">
             <div className="space-y-2">
               <h2 className="text-lg font-extrabold text-[var(--sf-text)]">
                 {copy.s04DetailsHeading}
@@ -1083,7 +1119,39 @@ export function PitchDetailClient({
               ) : null}
             </div>
 
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+            {/* Highlighted day/night online pricing row */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-[0.875rem] border border-[var(--sf-divider)] bg-[#F4F8F6] px-4 py-3">
+                <span className="block text-[11px] font-semibold text-[var(--sf-text-secondary)]">
+                  {copy.s04DayRateLabel}
+                </span>
+                <span className="sf-bidi-isolate sf-tabular mt-1 block text-lg font-extrabold text-[var(--sf-text)]">
+                  {formatOnlineRate(
+                    pitch.onlineDayPrice,
+                    locale,
+                    copy.freePriceLabel,
+                    copy.unavailableValue,
+                    pitch.currency ?? "EGP"
+                  )}
+                </span>
+              </div>
+              <div className="rounded-[0.875rem] border border-[var(--sf-action)]/20 bg-[#EAF5F0] px-4 py-3">
+                <span className="block text-[11px] font-semibold text-[var(--sf-action)]">
+                  {copy.s04NightRateLabel}
+                </span>
+                <span className="sf-bidi-isolate sf-tabular mt-1 block text-lg font-extrabold text-[#062320]">
+                  {formatOnlineRate(
+                    pitch.onlineNightPrice,
+                    locale,
+                    copy.freePriceLabel,
+                    copy.unavailableValue,
+                    pitch.currency ?? "EGP"
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
               <SpecCell
                 label={copy.s04OperatingHours}
                 value={
@@ -1110,34 +1178,6 @@ export function PitchDetailClient({
                 value={formatSurfaceLabel(pitch.surfaceType, locale)}
               />
               <SpecCell
-                label={copy.s04DayRateLabel}
-                value={
-                  <span className="sf-bidi-isolate sf-tabular">
-                    {formatOnlineRate(
-                      pitch.onlineDayPrice,
-                      locale,
-                      copy.freePriceLabel,
-                      copy.unavailableValue,
-                      pitch.currency ?? "EGP"
-                    )}
-                  </span>
-                }
-              />
-              <SpecCell
-                label={copy.s04NightRateLabel}
-                value={
-                  <span className="sf-bidi-isolate sf-tabular">
-                    {formatOnlineRate(
-                      pitch.onlineNightPrice,
-                      locale,
-                      copy.freePriceLabel,
-                      copy.unavailableValue,
-                      pitch.currency ?? "EGP"
-                    )}
-                  </span>
-                }
-              />
-              <SpecCell
                 label={copy.s02IndoorLabel}
                 value={pitch.isIndoor ? copy.s04IndoorLabel : copy.s04OutdoorLabel}
               />
@@ -1152,7 +1192,7 @@ export function PitchDetailClient({
                   {pitch.amenities.map((a) => (
                     <li
                       key={a}
-                      className="rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] px-3 py-1.5 text-xs font-semibold text-[var(--sf-text)]"
+                      className="rounded-full bg-[#EAF5F0] px-3.5 py-1.5 text-xs font-bold text-[#062320]"
                     >
                       {formatAmenityLabel(a, locale)}
                     </li>
@@ -1162,30 +1202,35 @@ export function PitchDetailClient({
             ) : null}
           </section>
 
-          <section className="space-y-2 border-t border-[var(--sf-divider)] pt-6">
-            <h2 className="text-lg font-extrabold text-[var(--sf-text)]">
-              {copy.s04VenueHeading}
-            </h2>
-            <p className="text-sm font-bold text-[var(--sf-text)]">
-              <bdi dir="auto">{pitch.venue.name ?? copy.unavailableValue}</bdi>
-            </p>
-            <p className="text-sm text-[var(--sf-text-secondary)]">
-              <span>{formatCityLabel(pitch.venue.city, locale)}</span>
-              {pitch.venue.address ? (
-                <>
-                  {" · "}
-                  <bdi dir="auto">{pitch.venue.address}</bdi>
-                </>
-              ) : null}
-            </p>
-            {pitch.venue.description ? (
-              <p
-                dir="auto"
-                className="max-w-[68ch] pt-1 text-sm leading-relaxed text-[var(--sf-text-secondary)]"
-              >
-                {pitch.venue.description}
+          <section className="flex items-start gap-4 rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 shadow-[0_6px_24px_rgba(6,35,32,0.03)] sm:p-6">
+            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[28%] bg-[#062320] text-[#CBFA53]">
+              <WhistleMark className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-base font-extrabold text-[var(--sf-text)]">
+                {copy.s04VenueHeading}
+              </h2>
+              <p className="text-sm font-bold text-[var(--sf-text)]">
+                <bdi dir="auto">{pitch.venue.name ?? copy.unavailableValue}</bdi>
               </p>
-            ) : null}
+              <p className="text-sm text-[var(--sf-text-secondary)]">
+                <span>{formatCityLabel(pitch.venue.city, locale)}</span>
+                {pitch.venue.address ? (
+                  <>
+                    {" · "}
+                    <bdi dir="auto">{pitch.venue.address}</bdi>
+                  </>
+                ) : null}
+              </p>
+              {pitch.venue.description ? (
+                <p
+                  dir="auto"
+                  className="max-w-[68ch] pt-1 text-sm leading-relaxed text-[var(--sf-text-secondary)]"
+                >
+                  {pitch.venue.description}
+                </p>
+              ) : null}
+            </div>
           </section>
         </div>
       </div>

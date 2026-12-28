@@ -94,9 +94,15 @@ const CITY_LABELS: Record<string, Record<Locale, string>> = {
 
 const SURFACE_LABELS: Record<string, Record<Locale, string>> = {
   artificial: { ar: "نجيل صناعي", en: "Artificial turf" },
+  artificial_grass: { ar: "نجيل صناعي", en: "Artificial grass" },
+  artificial_turf: { ar: "نجيل صناعي", en: "Artificial turf" },
   hybrid: { ar: "نجيل هجين", en: "Hybrid turf" },
+  hybrid_turf: { ar: "نجيل هجين", en: "Hybrid turf" },
   natural: { ar: "نجيل طبيعي", en: "Natural grass" },
+  natural_grass: { ar: "نجيل طبيعي", en: "Natural grass" },
   panoramic_turf: { ar: "أرضية بادل زجاجية", en: "Panoramic padel turf" },
+  clay: { ar: "ترابية", en: "Clay" },
+  hard_court: { ar: "أرضية صلبة", en: "Hard court" },
 };
 
 const AMENITY_LABELS: Record<string, Record<Locale, string>> = {
@@ -123,18 +129,19 @@ export function formatCityLabel(city: string | null, locale: Locale): string {
 
 export function formatCourtSizeLabel(size: string | null, locale: Locale): string {
   if (!size) return "";
-  const lower = size.toLowerCase();
+  const lower = size.toLowerCase().trim();
   if (lower === "double") return locale === "ar" ? "زوجي" : "Double";
   if (lower === "single") return locale === "ar" ? "فردي" : "Single";
-  if (lower === "5x5") return "5×5";
-  if (lower === "7x7") return "7×7";
-  if (lower === "11x11") return "11×11";
+  if (lower === "5x5" || lower === "5v5") return "5×5";
+  if (lower === "7x7" || lower === "7v7") return "7×7";
+  if (lower === "11x11" || lower === "11v11") return "11×11";
   return size;
 }
 
 export function formatSurfaceLabel(surface: string | null, locale: Locale): string {
   if (!surface) return locale === "ar" ? "غير محدد" : "Unspecified";
-  return SURFACE_LABELS[surface.toLowerCase()]?.[locale] ?? surface;
+  const key = surface.toLowerCase().trim().replace(/[\s-]+/g, "_");
+  return SURFACE_LABELS[key]?.[locale] ?? surface;
 }
 
 export function formatAmenityLabel(key: string, locale: Locale): string {
