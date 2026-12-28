@@ -17,6 +17,7 @@ import {
   validateSafeExploreReturn,
 } from "@/features/discovery/utils";
 import { normalizeLocale } from "@/i18n/config";
+import { getApprovedPublicChannels } from "@/lib/public-support";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 export const dynamic = "force-dynamic";
@@ -82,6 +83,7 @@ export default async function PitchDetailPage({
   ]);
   const isAuthenticated = userState.status === "authenticated";
   const userName = isAuthenticated ? userState.identity.name : null;
+  const publicChannels = getApprovedPublicChannels();
 
   if (!detailOutcome.ok) {
     return (
@@ -92,6 +94,7 @@ export default async function PitchDetailPage({
         showReviewBanner={detailOutcome.source === "review_fixture"}
         isAuthenticated={isAuthenticated}
         userName={userName}
+        {...publicChannels}
       >
         <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-[36rem] rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-8 text-center">
@@ -132,6 +135,7 @@ export default async function PitchDetailPage({
         showReviewBanner={detailOutcome.source === "review_fixture"}
         isAuthenticated={isAuthenticated}
         userName={userName}
+        {...publicChannels}
       >
         <PitchDetailClient
           locale={lang}
@@ -166,6 +170,7 @@ export default async function PitchDetailPage({
       showReviewBanner={detailOutcome.source === "review_fixture"}
       isAuthenticated={isAuthenticated}
       userName={userName}
+      {...publicChannels}
     >
       <PitchDetailClient
         locale={lang}

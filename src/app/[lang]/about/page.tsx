@@ -7,6 +7,7 @@ import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell
 import { localizePath } from "@/features/discovery/utils";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { getApprovedPublicChannels } from "@/lib/public-support";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +74,7 @@ export default async function AboutPage({
       showReviewBanner={isReviewSurfaceEnabled()}
       isAuthenticated={userState.status === "authenticated"}
       userName={userState.status === "authenticated" ? userState.identity.name : null}
+      {...getApprovedPublicChannels()}
     >
       {/* Calm editorial header */}
       <section className="border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]">

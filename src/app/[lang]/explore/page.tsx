@@ -8,6 +8,7 @@ import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { getExploreVenues } from "@/data/discovery/get-explore-venues";
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import { normalizeLocale } from "@/i18n/config";
+import { getApprovedPublicChannels } from "@/lib/public-support";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 export const dynamic = "force-dynamic";
@@ -91,6 +92,7 @@ export default async function ExplorePage({
       showReviewBanner={outcome.source === "review_fixture"}
       isAuthenticated={userState.status === "authenticated"}
       userName={userState.status === "authenticated" ? userState.identity.name : null}
+      {...getApprovedPublicChannels()}
     >
       <ExploreClient
         locale={lang}

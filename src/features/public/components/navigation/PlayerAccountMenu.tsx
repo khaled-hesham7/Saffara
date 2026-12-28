@@ -18,11 +18,17 @@ export interface PlayerAccountMenuProps {
 function getInitials(name: string | null | undefined): string {
   const cleaned = name?.trim() ?? "";
   if (!cleaned) return "";
+  const firstChar = Array.from(cleaned)[0] ?? "";
+  // Arabic letters join awkwardly when paired inside a tight avatar circle;
+  // render one crisp centered letter for Arabic and up to two initials for Latin.
+  if (/\p{Script=Arabic}/u.test(firstChar)) {
+    return firstChar;
+  }
   const parts = cleaned.split(/\s+/).filter(Boolean);
   if (parts.length === 1) {
-    return parts[0].slice(0, 1).toUpperCase();
+    return (Array.from(parts[0])[0] ?? "").toUpperCase();
   }
-  return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
+  return `${Array.from(parts[0])[0] ?? ""}${Array.from(parts[1])[0] ?? ""}`.toUpperCase();
 }
 
 /**
@@ -101,12 +107,13 @@ export function PlayerAccountMenu({
       <button
         ref={triggerRef}
         type="button"
+        aria-label={displayName}
         aria-expanded={open}
         aria-controls={menuId}
         aria-haspopup="true"
         onClick={() => setOpen((prev) => !prev)}
         className={twMerge(
-          "inline-flex min-h-[40px] max-w-[11rem] items-center gap-2 rounded-full border px-1.5 pe-2.5 text-[13px] font-bold transition-colors",
+          "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border p-0 text-[13px] font-bold transition-colors sm:w-auto sm:max-w-[10.5rem] sm:gap-2 sm:px-1.5 sm:pe-2.5 lg:max-w-[11.5rem]",
           onDarkSurface
             ? "border-white/25 bg-white/10 text-white hover:bg-white/18 focus-visible:outline-white"
             : "border-[var(--sf-divider)] bg-[var(--sf-surface-selected)]/70 text-[var(--sf-text)] hover:border-[var(--sf-action)]/40 hover:bg-[var(--sf-surface-selected)]"
@@ -115,7 +122,7 @@ export function PlayerAccountMenu({
         <span
           aria-hidden="true"
           className={twMerge(
-            "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold",
+            "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-extrabold sm:h-7 sm:w-7 sm:text-[11px]",
             onDarkSurface
               ? "bg-[#CBFA53] text-[#062320]"
               : "bg-[#062320] text-[#CBFA53]"
@@ -123,10 +130,10 @@ export function PlayerAccountMenu({
         >
           {initials || <UserNavIcon className="h-3.5 w-3.5" />}
         </span>
-        <span className="truncate">{displayName}</span>
+        <span className="hidden min-w-0 truncate sm:inline">{displayName}</span>
         <ChevronDownIcon
           className={twMerge(
-            "h-3.5 w-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+            "hidden h-3.5 w-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none sm:inline",
             open ? "rotate-180" : ""
           )}
         />
@@ -135,7 +142,7 @@ export function PlayerAccountMenu({
       {open ? (
         <div
           id={menuId}
-          className="absolute end-0 top-[calc(100%+0.625rem)] z-50 w-[13.5rem] overflow-hidden rounded-[14px] border border-[var(--sf-divider)] bg-white p-1.5 text-[var(--sf-text)]"
+          className="absolute end-0 top-[calc(100%+0.625rem)] z-50 w-[14rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[14px] border border-[var(--sf-divider)] bg-white p-1.5 text-[var(--sf-text)]"
           style={{ boxShadow: "0 20px 48px rgba(6, 35, 32, 0.16)" }}
         >
           {userName?.trim() ? (

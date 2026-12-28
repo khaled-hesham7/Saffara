@@ -7,7 +7,9 @@ vi.mock("@/i18n/get-dictionary", () => ({
   getDictionary: (locale: string) => (locale === "ar" ? arDictionary : enDictionary),
 }));
 
+import AboutPage from "@/app/[lang]/about/page";
 import ContactPage from "@/app/[lang]/contact/page";
+import HomePage from "@/app/[lang]/page";
 import { getApprovedSupportChannels } from "@/lib/public-support";
 
 vi.mock("next/navigation", () => ({
@@ -138,4 +140,33 @@ describe("Public support destinations", () => {
       expect(getApprovedSupportChannels({ SUFFARA_SUPPORT_WHATSAPP: s }).whatsappHref).toBeNull();
     }
   );
+});
+
+describe("Configured public footer", () => {
+  for (const lang of ["ar", "en"]) {
+    for (const [name, Page] of [
+      ["Contact", ContactPage],
+      ["About", AboutPage],
+      ["Home", HomePage],
+    ] as const) {
+      it(`shows the approved destinations in the ${name} footer (${lang})`, async () => {
+        try {
+          vi.stubEnv("SUFFARA_SUPPORT_EMAIL", "help@example.test");
+          vi.stubEnv("SUFFARA_SUPPORT_WHATSAPP", "+20 100 000 0000");
+          vi.stubEnv("SUFFARA_SOCIAL_INSTAGRAM", "https://www.instagram.com/example/");
+          const { container } = render(await Page({ params: Promise.resolve({ lang }) }));
+          const footer = container.querySelector("footer")!;
+          for (const url of [
+            "mailto:help@example.test",
+            "https://wa.me/201000000000",
+            "https://www.instagram.com/example/",
+          ]) {
+            expect.soft(footer.querySelector(`a[href="${url}"]`), url).toBeInTheDocument();
+          }
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+    }
+  }
 });

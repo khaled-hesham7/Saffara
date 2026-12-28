@@ -10,6 +10,7 @@ import { isDiscoveryFixtureBundleEnabled } from "@/features/discovery/review/Dis
 import { buildExploreHref, localizePath } from "@/features/discovery/utils";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { getApprovedPublicChannels } from "@/lib/public-support";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
 
 export const dynamic = "force-dynamic";
@@ -84,6 +85,7 @@ export default async function HomePage({
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
       userName={userState.status === "authenticated" ? userState.identity.name : null}
+      {...getApprovedPublicChannels()}
     >
       {/* S01 HERO — Desktop fills the entire first screen (100svh) with full-bleed Cairo dusk photo,
           calm emerald scrim behind the start-aligned display headline, and wide bottom-anchored

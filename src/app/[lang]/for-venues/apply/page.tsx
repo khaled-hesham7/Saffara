@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/data/identity/get-current-user";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { localizePath } from "@/features/discovery/utils";
 import { normalizeLocale } from "@/i18n/config";
+import { getApprovedPublicChannels } from "@/lib/public-support";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,7 @@ export default async function VenueApplicationPage({
       showReviewBanner={isReviewMode}
       isAuthenticated={userState.status === "authenticated"}
       userName={userState.status === "authenticated" ? userState.identity.name : null}
+      {...getApprovedPublicChannels()}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <div className="mx-auto max-w-[44rem] space-y-5 pb-6">

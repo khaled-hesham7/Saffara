@@ -185,4 +185,27 @@ describe("Public Navbar & Footer redesign", () => {
     expect(footer.textContent).not.toContain("سياسة الخصوصية");
     expect(footer.textContent).not.toContain("الشروط والأحكام");
   });
+
+  it("uses one crisp Arabic initial with accessible full name and shows long name inside open menu", async () => {
+    const longName = "عمر إبراهيم عبد الرحمن الشناوي";
+    const user = userEvent.setup();
+    render(
+      <PublicSiteShell
+        locale="ar"
+        activeRoute="home"
+        switchLabel="Switch to English"
+        isAuthenticated
+        userName={longName}
+      >
+        <div>Hero content</div>
+      </PublicSiteShell>
+    );
+
+    const header = document.querySelector("header")!;
+    const accountBtn = within(header).getByRole("button", { name: longName });
+    expect(accountBtn.textContent).toContain("ع");
+    expect(accountBtn.textContent).not.toContain("عإ");
+    await user.click(accountBtn);
+    expect(within(header).getAllByText(longName).length).toBeGreaterThanOrEqual(1);
+  });
 });

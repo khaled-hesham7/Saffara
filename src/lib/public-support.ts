@@ -108,3 +108,19 @@ export function getApprovedSocialLinks(
   }
   return out;
 }
+
+/**
+ * Shared server-side DTO helper for all PublicSiteShell pages.
+ * Exposes ONLY validated public support/social links — never raw env values.
+ */
+export function getApprovedPublicChannels(
+  env: Readonly<Record<string, string | undefined>> = process.env
+): {
+  readonly supportChannels: PublicSupportChannels;
+  readonly socialLinks: readonly PublicSocialLink[];
+} {
+  return {
+    supportChannels: getApprovedSupportChannels(env),
+    socialLinks: getApprovedSocialLinks(env),
+  };
+}

@@ -16,6 +16,7 @@ import {
   localizePath,
 } from "@/features/discovery/utils";
 import { normalizeLocale } from "@/i18n/config";
+import { getApprovedPublicChannels } from "@/lib/public-support";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { formatCurrency, formatNumber } from "@/lib/format";
 
@@ -137,6 +138,7 @@ export default async function SportCityDiscoveryPage({
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
       userName={userState.status === "authenticated" ? userState.identity.name : null}
+      {...getApprovedPublicChannels()}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 space-y-6">
         {/* Breadcrumb */}
