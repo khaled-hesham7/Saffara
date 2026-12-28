@@ -22,6 +22,8 @@ export interface RegisterPlayerFormProps {
   locale: Locale;
   returnTo?: string | null;
   isReviewMode: boolean;
+  /** Removes outer card frame when rendered inside AuthSplitShell. */
+  embedded?: boolean;
   initialSignedIn?: {
     readonly identity: ClientIdentitySummary;
     readonly destination: PostAuthDestination;
@@ -82,6 +84,7 @@ function RegisterPlayerFormSessionView({
   locale,
   returnTo,
   isReviewMode,
+  embedded = false,
   initialSignedIn = null,
   logoutNotice,
   onSetLogoutNotice,
@@ -120,6 +123,7 @@ function RegisterPlayerFormSessionView({
         locale={locale}
         identity={effectiveSignedIn.identity}
         destination={effectiveSignedIn.destination}
+        embedded={embedded}
         onSignedOut={(uncertain) => {
           setPassword("");
           setFieldErrors({});
@@ -257,18 +261,22 @@ function RegisterPlayerFormSessionView({
 
   return (
     <section
-      className="mx-auto max-w-[28rem] space-y-6 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
-      style={{ boxShadow: "var(--sf-shadow-nav)" }}
+      className={
+        embedded
+          ? "w-full space-y-5"
+          : "mx-auto max-w-[28rem] space-y-6 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
+      }
+      style={embedded ? undefined : { boxShadow: "var(--sf-shadow-nav)" }}
     >
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
           <span
             aria-hidden="true"
-            className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+            className="inline-block h-[2px] w-6 bg-[var(--sf-campaign-accent)]"
           />
           <span>{copy.registerEyebrow}</span>
         </div>
-        <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-[1.75rem]">
+        <h1 className="text-2xl font-extrabold tracking-tight text-[var(--sf-text)] sm:text-[1.875rem]">
           {copy.registerTitle}
         </h1>
         <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
@@ -284,7 +292,7 @@ function RegisterPlayerFormSessionView({
         />
       ) : null}
 
-      <p className="border-t border-[var(--sf-divider)] pt-4 text-xs leading-relaxed text-[var(--sf-text-secondary)]">
+      <div className="rounded-[0.875rem] border border-[var(--sf-action)]/15 bg-[#F4F8F6] px-4 py-3 text-xs leading-relaxed text-[var(--sf-text-secondary)]">
         <strong className="text-[var(--sf-text)]">{copy.venueOwnerPrompt} </strong>
         {copy.venueOwnerGuidance}{" "}
         <Link
@@ -293,7 +301,7 @@ function RegisterPlayerFormSessionView({
         >
           {copy.venueOwnerApplyLink}
         </Link>
-      </p>
+      </div>
 
       {logoutNotice ? (
         <div role="alert" aria-live="polite">
@@ -316,37 +324,39 @@ function RegisterPlayerFormSessionView({
       ) : null}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <TextField
-          id="s08-name"
-          name="name"
-          label={copy.nameLabel}
-          value={name}
-          autoComplete="name"
-          required
-          error={fieldErrors.name}
-          onChange={(e) => {
-            setName(e.target.value);
-            if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
-          }}
-        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <TextField
+            id="s08-name"
+            name="name"
+            label={copy.nameLabel}
+            value={name}
+            autoComplete="name"
+            required
+            error={fieldErrors.name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
+            }}
+          />
 
-        <TextField
-          id="s08-phone"
-          name="phone"
-          type="tel"
-          inputMode="tel"
-          dir="ltr"
-          label={copy.phoneLabel}
-          hint={copy.phoneHint}
-          value={phone}
-          autoComplete="tel"
-          required
-          error={fieldErrors.phone}
-          onChange={(e) => {
-            setPhone(e.target.value);
-            if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: undefined }));
-          }}
-        />
+          <TextField
+            id="s08-phone"
+            name="phone"
+            type="tel"
+            inputMode="tel"
+            dir="ltr"
+            label={copy.phoneLabel}
+            hint={copy.phoneHint}
+            value={phone}
+            autoComplete="tel"
+            required
+            error={fieldErrors.phone}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: undefined }));
+            }}
+          />
+        </div>
 
         <TextField
           id="s08-email"
@@ -364,7 +374,7 @@ function RegisterPlayerFormSessionView({
           }}
         />
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <TextField
             id="s08-password"
             name="password"
@@ -383,7 +393,7 @@ function RegisterPlayerFormSessionView({
           <button
             type="button"
             onClick={() => setShowPassword((v) => !v)}
-            className="text-xs font-semibold text-[var(--sf-action)] underline-offset-2 hover:underline"
+            className="inline-flex min-h-[28px] items-center rounded-md px-1 text-xs font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
           >
             {showPassword ? copy.hidePassword : copy.showPassword}
           </button>
@@ -400,15 +410,7 @@ function RegisterPlayerFormSessionView({
         </Button>
       </form>
 
-      <div className="space-y-3 border-t border-[var(--sf-divider)] pt-5 text-sm">
-        <p>
-          <Link
-            href={localizePath(locale, "/explore")}
-            className="font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
-          >
-            {copy.browseGuestLink}
-          </Link>
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--sf-divider)] pt-5 text-sm">
         <p className="text-[var(--sf-text-secondary)]">
           {copy.haveAccountPrompt}{" "}
           <Link
@@ -418,6 +420,12 @@ function RegisterPlayerFormSessionView({
             {copy.signInLink}
           </Link>
         </p>
+        <Link
+          href={localizePath(locale, "/explore")}
+          className="text-xs font-semibold text-[var(--sf-text-secondary)] underline-offset-4 hover:text-[var(--sf-action)] hover:underline"
+        >
+          {copy.browseGuestLink}
+        </Link>
       </div>
     </section>
   );

@@ -28,6 +28,8 @@ export interface AccessOutcomePanelProps {
   locale: Locale;
   identity: ClientIdentitySummary;
   destination: PostAuthDestination;
+  /** Removes outer card border/shadow when embedded inside AuthSplitShell. */
+  embedded?: boolean;
   /** Called ONLY when local session clearance is confirmed (never on refusal/failure). */
   onSignedOut?: (uncertain: boolean) => void;
 }
@@ -36,6 +38,7 @@ export function AccessOutcomePanel({
   locale,
   identity,
   destination,
+  embedded = false,
   onSignedOut,
 }: AccessOutcomePanelProps) {
   const copy = getAuthCopy(locale);
@@ -112,8 +115,12 @@ export function AccessOutcomePanel({
 
   return (
     <section
-      className="mx-auto max-w-[36rem] space-y-5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
-      style={{ boxShadow: "var(--sf-shadow-nav)" }}
+      className={
+        embedded
+          ? "w-full space-y-5"
+          : "mx-auto max-w-[36rem] space-y-5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
+      }
+      style={embedded ? undefined : { boxShadow: "var(--sf-shadow-nav)" }}
     >
       <div className="space-y-2">
         <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">

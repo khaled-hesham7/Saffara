@@ -20,6 +20,8 @@ export interface LoginFormProps {
   locale: Locale;
   returnTo?: string | null;
   isReviewMode: boolean;
+  /** Removes outer card frame when rendered inside AuthSplitShell. */
+  embedded?: boolean;
   initialExpired?: boolean;
   initialInvalidReason?: AuthOutcomeKind | null;
   initialNotice?: {
@@ -90,6 +92,7 @@ function LoginFormSessionView({
   locale,
   returnTo,
   isReviewMode,
+  embedded = false,
   initialExpired = false,
   initialInvalidReason = null,
   initialNotice = null,
@@ -153,6 +156,7 @@ function LoginFormSessionView({
         locale={locale}
         identity={effectiveSignedIn.identity}
         destination={effectiveSignedIn.destination}
+        embedded={embedded}
         onSignedOut={(uncertain) => {
           setPassword("");
           setFieldErrors({});
@@ -283,18 +287,22 @@ function LoginFormSessionView({
 
   return (
     <section
-      className="mx-auto max-w-[28rem] space-y-6 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
-      style={{ boxShadow: "var(--sf-shadow-nav)" }}
+      className={
+        embedded
+          ? "w-full space-y-5"
+          : "mx-auto max-w-[28rem] space-y-6 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
+      }
+      style={embedded ? undefined : { boxShadow: "var(--sf-shadow-nav)" }}
     >
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
           <span
             aria-hidden="true"
-            className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+            className="inline-block h-[2px] w-6 bg-[var(--sf-campaign-accent)]"
           />
           <span>{copy.loginEyebrow}</span>
         </div>
-        <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-[1.75rem]">
+        <h1 className="text-2xl font-extrabold tracking-tight text-[var(--sf-text)] sm:text-[1.875rem]">
           {copy.loginTitle}
         </h1>
         <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
@@ -353,7 +361,7 @@ function LoginFormSessionView({
           }}
         />
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <TextField
             id="s07-password"
             name="password"
@@ -372,7 +380,7 @@ function LoginFormSessionView({
           <button
             type="button"
             onClick={() => setShowPassword((v) => !v)}
-            className="text-xs font-semibold text-[var(--sf-action)] underline-offset-2 hover:underline"
+            className="inline-flex min-h-[28px] items-center rounded-md px-1 text-xs font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
           >
             {showPassword ? copy.hidePassword : copy.showPassword}
           </button>
@@ -390,32 +398,32 @@ function LoginFormSessionView({
       </form>
 
       <div className="space-y-3 border-t border-[var(--sf-divider)] pt-5 text-sm">
-        <p className="text-[var(--sf-text-secondary)]">
-          {copy.noAccountPrompt}{" "}
-          <Link
-            href={localizePath(locale, "/register")}
-            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
-          >
-            {copy.createPlayerLink}
-          </Link>
-        </p>
-        <p className="text-[var(--sf-text-secondary)]">
-          {copy.venueOwnerPrompt}{" "}
-          <Link
-            href={localizePath(locale, "/for-venues/apply")}
-            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
-          >
-            {copy.venueOwnerApplyLink}
-          </Link>
-        </p>
-        <p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[var(--sf-text-secondary)]">
+            {copy.noAccountPrompt}{" "}
+            <Link
+              href={localizePath(locale, "/register")}
+              className="font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
+            >
+              {copy.createPlayerLink}
+            </Link>
+          </p>
           <Link
             href={localizePath(locale, "/explore")}
-            className="font-semibold text-[var(--sf-text)] underline-offset-2 hover:underline"
+            className="text-xs font-semibold text-[var(--sf-text-secondary)] underline-offset-4 hover:text-[var(--sf-action)] hover:underline"
           >
             {copy.browseGuestLink}
           </Link>
-        </p>
+        </div>
+        <div className="rounded-[0.875rem] border border-[var(--sf-divider)] bg-[#F7FAF8] px-4 py-3 text-xs leading-relaxed text-[var(--sf-text-secondary)]">
+          <span>{copy.venueOwnerPrompt} </span>
+          <Link
+            href={localizePath(locale, "/for-venues/apply")}
+            className="font-bold text-[var(--sf-action)] underline underline-offset-4"
+          >
+            {copy.venueOwnerApplyLink}
+          </Link>
+        </div>
       </div>
     </section>
   );

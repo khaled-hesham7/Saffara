@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
+import { AuthSplitShell } from "@/features/identity/components/AuthSplitShell";
 import { RegisterPlayerForm } from "@/features/identity/components/RegisterPlayerForm";
 import { getAuthCopy } from "@/features/identity/copy";
 import { isAuthFixtureBundleEnabled } from "@/features/identity/review/AuthFixtureProvider.enabled";
@@ -67,14 +68,15 @@ export default async function RegisterPage({
       showReviewBanner={isReviewMode}
       isAuthenticated={userState.status === "authenticated"}
     >
-      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+      <AuthSplitShell locale={lang} mode="register">
         <RegisterPlayerForm
           locale={lang}
           returnTo={safeReturnTo}
           isReviewMode={isReviewMode}
+          embedded
           initialSignedIn={initialSignedIn}
         />
-      </div>
+      </AuthSplitShell>
     </PublicSiteShell>
   );
 }
