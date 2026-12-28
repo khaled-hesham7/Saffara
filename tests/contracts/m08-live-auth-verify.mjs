@@ -84,6 +84,22 @@ const stub = http.createServer((req, res) => {
         }));
         return;
       }
+      if (parsed.login === "contradictory@stub.test") {
+        res.writeHead(200);
+        res.end(JSON.stringify({
+          success: true,
+          message: "OK",
+          data: {
+            user: { id: 105, name: "Contradictory User", status: "active" },
+            roles: ["player"],
+            permissions: [],
+            token: "tok-contra-NEVER-ISSUE",
+            redirect_url: "/explore",
+            tenant: null,
+          },
+        }));
+        return;
+      }
       if (parsed.login === "staff-billing@stub.test") {
         res.writeHead(200);
         res.end(JSON.stringify({
@@ -143,7 +159,26 @@ const stub = http.createServer((req, res) => {
           data: {
             id: 102, name: "Stub Billing Owner", email: "owner-billing@stub.test", phone: "01002", status: "active",
             roles: ["tenant_owner"], permissions: [],
-            tenant: { id: 50, name: "Stub Billing Arena", status: "awaiting_payment" },
+            tenant: {
+              id: 50,
+              name: "Stub Billing Arena",
+              status: "awaiting_payment",
+              subscription_price: 2500,
+              subscription_billing_period: "monthly",
+              subscription_expires_at: "2027-01-31 23:59:59",
+              currency: "EGP",
+            },
+          },
+        }));
+        return;
+      }
+      if (auth === "Bearer tok-contra-NEVER-ISSUE") {
+        res.writeHead(200);
+        res.end(JSON.stringify({
+          success: true,
+          data: {
+            id: 105, name: "Contradictory User", email: "c@stub.test", phone: "01005", status: "active",
+            roles: ["super_admin"], permissions: [], // Mismatches A01 grant role "player"!
           },
         }));
         return;
@@ -268,17 +303,28 @@ try {
   assert.equal(playerCookie.includes(SECRET_TOKEN_PLAYER), false, "Bearer token MUST be encrypted inside cookie!");
   const cookieHeader = playerCookie.split(";")[0];
 
-  // 3. Authenticated /en/login HTML resolves A04 and NEVER leaks bearer token
-  const loginHtml = await (await fetch(`${origin}/en/login`, { headers: { cookie: cookieHeader } })).text();
-  assert.equal(loginHtml.includes("Stub Player"), true);
-  assert.equal(loginHtml.includes(SECRET_TOKEN_PLAYER), false, "Bearer token MUST NEVER appear in SSR HTML!");
+  // 3. Authenticated public pages consistently show Account (zero raw tokens / emails!)
+  for (const p of ["/en/login", "/en/explore", "/en", "/en/for-venues", "/en/for-venues/apply"]) {
+    const html = await (await fetch(`${origin}${p}`, { headers: { cookie: cookieHeader } })).text();
+    assert.equal(html.includes(SECRET_TOKEN_PLAYER), false, `Bearer token leaked on ${p}`);
+    assert.equal(/Account</i.test(html), true, `Expected Account header entry on ${p} when signed in`);
+  }
 
-  // 4. Account switch -> billing-restricted owner replaces session cleanly
+  // 3b. Contradictory A01 grant role ("player") vs A04 role ("super_admin") MUST fail closed with NO cookie!
+  const contra = await callAction(LOGIN_ID, "/en/login", { login: "contradictory@stub.test", password: "pw", locale: "en" });
+  assert.equal(contra.json.ok, false);
+  assert.equal(contra.json.outcome, "contradictory_identity");
+  assert.equal(contra.setCookies.some((c) => c.startsWith("suffara_session=") && !c.includes("Max-Age=0")), false);
+
+  // 4. Account switch -> billing-restricted owner replaces session cleanly & fresh A04 subscription renders!
   const oLogin = await callAction(LOGIN_ID, "/en/login", { login: "owner-billing@stub.test", password: "pw", locale: "en" }, { cookie: cookieHeader });
   assert.equal(oLogin.json.ok, true);
   assert.equal(oLogin.json.destination.kind, "owner_billing_restricted");
+  assert.equal(oLogin.json.destination.subscription.price, 2500, "Fresh A04 subscription_price must take precedence over A01 fallback");
   const ownerCookieHeader = oLogin.setCookies.find((c) => c.startsWith("suffara_session=")).split(";")[0];
   assert.notEqual(ownerCookieHeader, cookieHeader);
+  const ownerHtml = await (await fetch(`${origin}/en/login`, { headers: { cookie: ownerCookieHeader } })).text();
+  assert.equal(ownerHtml.includes("2500 EGP"), true, "Fresh A04 subscription must survive direct reload");
 
   // 5. Staff billing restriction -> contact owner guidance with NO billing details
   const sLogin = await callAction(LOGIN_ID, "/en/login", { login: "staff-billing@stub.test", password: "pw", locale: "en" });

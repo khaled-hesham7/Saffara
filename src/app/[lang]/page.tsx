@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getCurrentUser } from "@/data/identity/get-current-user";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { isDiscoveryFixtureBundleEnabled } from "@/features/discovery/review/DiscoveryFixtureProvider.enabled";
@@ -44,6 +45,7 @@ export default async function HomePage({
 
   const dict = getDictionary(lang);
   const copy = getDiscoveryCopy(lang);
+  const userState = await getCurrentUser();
   const showReviewBanner =
     isDiscoveryFixtureBundleEnabled() && isReviewSurfaceEnabled();
   const isEnglish = lang === "en";
@@ -63,6 +65,7 @@ export default async function HomePage({
       activeRoute="home"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={showReviewBanner}
+      isAuthenticated={userState.status === "authenticated"}
     >
       {/* HERO — Split Floodlights A composition: solid #092C29 text beside bright cropped night pitch */}
       <section className="relative overflow-hidden bg-[var(--sf-campaign-bg)] text-[var(--sf-campaign-text)]">

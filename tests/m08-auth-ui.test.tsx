@@ -85,20 +85,10 @@ describe("M08 P10/P11 LoginForm (S07) & RegisterPlayerForm (S08)", () => {
       identity: {
         id: 8004,
         name: "Tariq Owner",
-        email: "owner-suspended@example.test",
-        phone: "01000000004",
-        status: "active",
         role: "tenant_owner",
-        permissions: [],
-        tenant: {
-          id: 903,
-          name: "Zamalek Review Club",
-          status: "suspended",
-          rejectionReason: null,
-          subscription: { price: 1500, billingPeriod: "monthly", currency: "EGP", expiresAt: "2026-11-30" },
-        },
+        tenantName: "Zamalek Review Club",
+        tenantStatus: "suspended",
         isBillingRestricted: true,
-        source: "review_fixture",
       },
       destination: {
         kind: "owner_billing_restricted",
@@ -140,14 +130,10 @@ describe("M08 P10/P11 LoginForm (S07) & RegisterPlayerForm (S08)", () => {
       identity: {
         id: 8006,
         name: "Mona Staff",
-        email: "staff-billing@example.test",
-        phone: "01000000006",
-        status: "active",
         role: "tenant_staff",
-        permissions: ["pitches.view"],
-        tenant: { id: 902, name: "Maadi Courts", status: "awaiting_payment", rejectionReason: null, subscription: null },
+        tenantName: "Maadi Courts",
+        tenantStatus: "awaiting_payment",
         isBillingRestricted: true,
-        source: "review_fixture",
       },
       destination: { kind: "staff_contact_owner", reason: "awaiting_payment" },
     });
@@ -163,6 +149,107 @@ describe("M08 P10/P11 LoginForm (S07) & RegisterPlayerForm (S08)", () => {
       expect(screen.getAllByText(/Contact your venue owner/i).length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.queryByText(/Recorded fee/i)).not.toBeInTheDocument();
+  });
+
+  it("M08-FOLLOWUP: LoginForm reconciles refreshed server props (sign-in, sign-out, account switch) and discards delayed responses", async () => {
+    const playerState = {
+      identity: {
+        id: 8001,
+        name: "Karim Player",
+        role: "player" as const,
+        tenantName: null,
+        tenantStatus: null,
+        isBillingRestricted: false,
+      },
+      destination: { kind: "redirect" as const, href: "/en/explore" },
+    };
+    const ownerState = {
+      identity: {
+        id: 8003,
+        name: "Omar Billing Owner",
+        role: "tenant_owner" as const,
+        tenantName: "Maadi Review Courts",
+        tenantStatus: "awaiting_payment",
+        isBillingRestricted: true,
+      },
+      destination: {
+        kind: "owner_billing_restricted" as const,
+        billingStatus: "awaiting_payment" as const,
+        subscription: { price: 0, billingPeriod: "monthly", currency: "EGP", expiresAt: null },
+      },
+    };
+
+    const { rerender } = render(<LoginForm locale="en" isReviewMode={true} initialSignedIn={null} />);
+    expect(screen.getByLabelText(/Phone number or email/i)).toBeInTheDocument();
+
+    // Tab A signs in as player -> router.refresh passes playerState
+    rerender(<LoginForm locale="en" isReviewMode={true} initialSignedIn={playerState} />);
+    expect(screen.getByText("Karim Player")).toBeInTheDocument();
+
+    // Tab A switches to billing owner -> router.refresh replaces player cleanly!
+    rerender(<LoginForm locale="en" isReviewMode={true} initialSignedIn={ownerState} />);
+    expect(screen.queryByText("Karim Player")).not.toBeInTheDocument();
+    expect(screen.getByText("Omar Billing Owner")).toBeInTheDocument();
+
+    // Tab A signs out -> router.refresh transitions cleanly back to guest form!
+    rerender(<LoginForm locale="en" isReviewMode={true} initialSignedIn={null} />);
+    expect(screen.queryByText("Omar Billing Owner")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Phone number or email/i)).toBeInTheDocument();
+  });
+
+  it("M08-FOLLOWUP: RegisterPlayerForm keeps uncertain-logout notice visible after panel swaps back to form, shows owner guidance, and refuses failed logout truthfully", async () => {
+    logoutMock.mockResolvedValueOnce({
+      ok: false,
+      localCleared: false,
+      upstreamRevoked: false,
+      uncertain: true,
+      reason: "forbidden",
+    });
+
+    const user = userEvent.setup();
+    const suspendedOwner = {
+      identity: {
+        id: 8004,
+        name: "Tariq Owner",
+        role: "tenant_owner" as const,
+        tenantName: "Zamalek Review Club",
+        tenantStatus: "suspended",
+        isBillingRestricted: true,
+      },
+      destination: {
+        kind: "owner_billing_restricted" as const,
+        billingStatus: "suspended" as const,
+        subscription: { price: 1500, billingPeriod: "monthly", currency: "EGP", expiresAt: "2026-11-30" },
+      },
+    };
+    render(<RegisterPlayerForm locale="en" isReviewMode={true} initialSignedIn={suspendedOwner} />);
+
+    // Refused CSRF logout stays on panel & shows truthful failure (never claims signed out!)
+    await user.click(screen.getByRole("button", { name: /Sign out/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Sign-out could not be completed/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText("Tariq Owner")).toBeInTheDocument();
+
+    // Now uncertain logout clears local session -> warning persists after form mounts!
+    logoutMock.mockResolvedValueOnce({
+      ok: true,
+      localCleared: true,
+      upstreamRevoked: false,
+      uncertain: true,
+    });
+    await user.click(screen.getByRole("button", { name: /Sign out/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/server revocation unconfirmed/i)).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText(/Full name/i)).toBeInTheDocument();
+    // Owner guidance is distinct (not repeating the player registration subtitle!)
+    expect(screen.getByText(/A player account does not open venue management/i)).toBeInTheDocument();
+  });
+
+  it("M08-FOLLOWUP: Arabic LoginForm uses concise non-clipping placeholder", () => {
+    render(<LoginForm locale="ar" isReviewMode={true} />);
+    expect(screen.getByPlaceholderText("هاتف أو بريد إلكتروني")).toBeInTheDocument();
   });
 
   it("RegisterPlayerForm keeps guest browse & venue application links, maps duplicate email (422), and clears password", async () => {

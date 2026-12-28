@@ -41,7 +41,17 @@ const KEY_INFO = Buffer.from("suffara-session-aes-256-gcm-v1", "utf8");
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
 // Process-scoped CSPRNG fallback strictly for non-production / review loopback previews.
-let ephemeralLocalKey: Buffer | null = null;
+// Stored on globalThis so separate Next.js webpack server chunks (Server Actions vs App Router
+// pages) inside the same Node.js process ALWAYS share the exact same ephemeral key!
+const EPHEMERAL_KEY_SYMBOL = Symbol.for("suffara.session.ephemeralLocalKey");
+
+function getOrCreateEphemeralKey(): Buffer {
+  const store = globalThis as Record<symbol, Buffer | undefined>;
+  if (!store[EPHEMERAL_KEY_SYMBOL]) {
+    store[EPHEMERAL_KEY_SYMBOL] = crypto.randomBytes(32);
+  }
+  return store[EPHEMERAL_KEY_SYMBOL]!;
+}
 
 function deriveKey(secret: string): Buffer {
   const derived = crypto.hkdfSync("sha256", Buffer.from(secret, "utf8"), Buffer.alloc(0), KEY_INFO, 32);
@@ -67,15 +77,22 @@ function getKeyring(env: NodeJS.ProcessEnv = process.env): {
   // Allow ephemeral CSPRNG key ONLY in dev or explicit local review preview mode.
   const isProd = env.NODE_ENV === "production";
   if (!isProd || env.SUFFARA_ENABLE_FOUNDATION_REVIEW === "true") {
-    if (!ephemeralLocalKey) {
-      ephemeralLocalKey = crypto.randomBytes(32);
-    }
-    const current = { kid: "dev", key: ephemeralLocalKey };
+    const current = { kid: "dev", key: getOrCreateEphemeralKey() };
     return { current, all: [current] };
   }
 
   // Normal production without a strong secret MUST fail closed!
   return null;
+}
+
+/**
+ * Preflight check used BEFORE calling upstream A01/A02 so a missing
+ * SUFFARA_SESSION_SECRET produces zero upstream account creations or token revocations.
+ * Never exposes any secret value.
+ */
+export function isSessionConfigReady(env: NodeJS.ProcessEnv = process.env): boolean {
+  assertServerOnly("src/server/session.ts");
+  return getKeyring(env) !== null;
 }
 
 export function sealSessionPayload(

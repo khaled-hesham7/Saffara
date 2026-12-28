@@ -8,7 +8,6 @@ import { LocaleSwitcher } from "@/components/foundation/LocaleSwitcher";
 import { MenuIcon } from "@/components/shells/ShellIcons";
 import { Sheet, WhistleMark } from "@/components/suffara";
 import { getAuthCopy } from "@/features/identity/copy";
-import type { SafeUserIdentity } from "@/features/identity/types";
 import type { Locale } from "@/i18n/config";
 import { getDiscoveryCopy } from "../copy";
 import { buildExploreHref, localizePath } from "../utils";
@@ -18,8 +17,8 @@ export interface PublicSiteShellProps {
   activeRoute: "home" | "explore" | "pitch" | "for-venues" | "login" | "register";
   switchLabel: string;
   showReviewBanner?: boolean;
-  /** Optional server-verified safe identity (zero tokens!) for account entry point. */
-  currentUser?: SafeUserIdentity | null;
+  /** Minimal boolean auth state (never passes email, phone, permissions, or billing to shell!). */
+  isAuthenticated?: boolean;
   children: ReactNode;
 }
 
@@ -35,7 +34,7 @@ export function PublicSiteShell({
   activeRoute,
   switchLabel,
   showReviewBanner = false,
-  currentUser = null,
+  isAuthenticated = false,
   children,
 }: PublicSiteShellProps) {
   const copy = getDiscoveryCopy(locale);
@@ -159,7 +158,7 @@ export function PublicSiteShell({
 
             {/* Auth entry + Locale switch */}
             <div className="flex shrink-0 items-center gap-2">
-              {currentUser ? (
+              {isAuthenticated ? (
                 <Link
                   href={loginHref}
                   className="sf-touch-target hidden items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface-selected)] px-3 text-xs font-bold text-[var(--sf-action)] hover:bg-[var(--sf-surface)] sm:inline-flex"
@@ -358,7 +357,7 @@ export function PublicSiteShell({
             onClick={() => setDrawerOpen(false)}
             className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
           >
-            {currentUser ? authCopy.navAccountLabel : authCopy.navSignIn}
+            {isAuthenticated ? authCopy.navAccountLabel : authCopy.navSignIn}
           </Link>
         </nav>
       </Sheet>

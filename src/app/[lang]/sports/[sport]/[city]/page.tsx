@@ -6,6 +6,7 @@ import { MixedTitle } from "@/features/discovery/components/MixedTitle";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getS03Copy, resolveS03Combination } from "@/features/discovery/s03-catalog";
 import { getCuratedScopeExploreVenues } from "@/data/discovery/get-explore-venues";
+import { getCurrentUser } from "@/data/identity/get-current-user";
 import {
   buildExploreHref,
   formatCityLabel,
@@ -43,12 +44,14 @@ export async function generateMetadata({
   const sp = await searchParams;
   const page = parsePositivePage(sp.page);
   const copy = getS03Copy(combo, lang);
-  const outcome = await getCuratedScopeExploreVenues(
-    combo.sport.apiValue,
-    combo.city.apiValue,
-    page,
-    15
-  );
+  const [outcome] = await Promise.all([
+    getCuratedScopeExploreVenues(
+      combo.sport.apiValue,
+      combo.city.apiValue,
+      page,
+      15
+    ),
+  ]);
 
   // Index ONLY live verified inventory (never fixtures, empty results, or errors!)
   const isIndexable =
@@ -106,12 +109,15 @@ export default async function SportCityDiscoveryPage({
   const dict = getDictionary(lang);
   const copy = getS03Copy(combo, lang);
 
-  const outcome = await getCuratedScopeExploreVenues(
-    combo.sport.apiValue,
-    combo.city.apiValue,
-    page,
-    15
-  );
+  const [outcome, userState] = await Promise.all([
+    getCuratedScopeExploreVenues(
+      combo.sport.apiValue,
+      combo.city.apiValue,
+      page,
+      15
+    ),
+    getCurrentUser(),
+  ]);
 
   const refineHref = buildExploreHref(lang, {
     sportType: combo.sport.apiValue,
@@ -129,6 +135,7 @@ export default async function SportCityDiscoveryPage({
       activeRoute="explore"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={showReviewBanner}
+      isAuthenticated={userState.status === "authenticated"}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 space-y-6">
         {/* Breadcrumb */}

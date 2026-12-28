@@ -9,7 +9,7 @@ import {
   simulateReviewPlayerRegister,
 } from "@/features/identity/review/AuthFixtureProvider.enabled";
 import { resolvePostAuthDestination } from "@/features/identity/routing";
-import type { AuthActionResult } from "@/features/identity/types";
+import { toClientIdentitySummary, type AuthActionResult } from "@/features/identity/types";
 import { validatePlayerRegisterInput } from "@/features/identity/validators";
 import { normalizeLocale } from "@/i18n/config";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
@@ -18,6 +18,7 @@ import { resolveServerApiConfig } from "@/server/env";
 import {
   clearServerSession,
   createSessionPayload,
+  isSessionConfigReady,
   writeServerSession,
 } from "@/server/session";
 
@@ -62,6 +63,12 @@ export async function registerPlayerAction(input: {
     };
   }
 
+  // Preflight session secret configuration BEFORE calling A02 so missing config
+  // NEVER creates an orphan player account upstream!
+  if (!isSessionConfigReady()) {
+    return { ok: false, outcome: "config_error", source: "unconfigured" };
+  }
+
   const configRes = resolveServerApiConfig();
   if (configRes.ok) {
     const grantRes = await registerPlayer(
@@ -91,6 +98,15 @@ export async function registerPlayerAction(input: {
         source: "live",
       };
     }
+    // A02 MUST resolve to an active player account before issuing a session!
+    if (meRes.data.role !== "player" || meRes.data.status !== "active") {
+      await clearServerSession();
+      return {
+        ok: false,
+        outcome: "contradictory_identity",
+        source: "live",
+      };
+    }
 
     const stored = await writeServerSession(
       createSessionPayload({
@@ -107,7 +123,7 @@ export async function registerPlayerAction(input: {
       ok: true,
       outcome: "active",
       source: "live",
-      identity: meRes.data,
+      identity: toClientIdentitySummary(meRes.data),
       destination: resolvePostAuthDestination(meRes.data, locale, input.returnTo),
     };
   }
@@ -139,7 +155,7 @@ export async function registerPlayerAction(input: {
       ok: true,
       outcome: "active",
       source: "review_fixture",
-      identity: sim.identity,
+      identity: toClientIdentitySummary(sim.identity),
       destination: resolvePostAuthDestination(sim.identity, locale, input.returnTo),
     };
   }

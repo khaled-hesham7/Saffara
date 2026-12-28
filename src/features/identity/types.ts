@@ -75,11 +75,32 @@ export type PostAuthDestination =
       readonly reason: "awaiting_payment" | "suspended" | "inactive";
     };
 
+/** Minimal client-facing projection — omits email, phone, permissions, and unauthorized billing details. */
+export interface ClientIdentitySummary {
+  readonly id: number;
+  readonly name: string | null;
+  readonly role: Exclude<AppRole, "guest">;
+  readonly tenantName: string | null;
+  readonly tenantStatus: string | null;
+  readonly isBillingRestricted: boolean;
+}
+
+export function toClientIdentitySummary(identity: SafeUserIdentity): ClientIdentitySummary {
+  return {
+    id: identity.id,
+    name: identity.name,
+    role: identity.role,
+    tenantName: identity.tenant?.name ?? (identity.tenant ? `#${identity.tenant.id}` : null),
+    tenantStatus: identity.tenant?.status ?? null,
+    isBillingRestricted: identity.isBillingRestricted,
+  };
+}
+
 export interface AuthActionResult {
   readonly ok: boolean;
   readonly outcome: AuthOutcomeKind;
   readonly source: "live" | "review_fixture" | "unconfigured";
-  readonly identity?: SafeUserIdentity | null;
+  readonly identity?: ClientIdentitySummary | null;
   readonly destination?: PostAuthDestination | null;
   readonly fieldErrors?: Readonly<Record<string, readonly string[]>> | null;
   readonly rejectionReason?: string | null;
@@ -87,10 +108,11 @@ export interface AuthActionResult {
 }
 
 export interface LogoutActionResult {
-  readonly ok: true;
-  readonly localCleared: true;
+  readonly ok: boolean;
+  readonly localCleared: boolean;
   readonly upstreamRevoked: boolean;
   readonly uncertain: boolean;
+  readonly reason?: "forbidden";
 }
 
 export type CurrentUserState =

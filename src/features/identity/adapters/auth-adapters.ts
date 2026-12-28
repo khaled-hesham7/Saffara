@@ -23,6 +23,7 @@ export interface AuthTokenGrant {
   /** Upstream bearer credential — strictly server-only! */
   readonly _serverToken: string;
   readonly userId: number;
+  readonly grantRoles: readonly string[] | null;
   readonly isBillingRestricted: boolean;
   readonly restrictedStatus: "awaiting_payment" | "suspended" | null;
   readonly subscription: SafeSubscriptionSummary | null;
@@ -40,6 +41,15 @@ const AUTH_ROLES = new Set<Exclude<AppRole, "guest">>([
   "tenant_owner",
   "tenant_staff",
   "super_admin",
+]);
+
+const VALID_USER_STATUSES = new Set(["active", "inactive", "banned"]);
+const VALID_TENANT_STATUSES = new Set([
+  "pending",
+  "awaiting_payment",
+  "active",
+  "suspended",
+  "rejected",
 ]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -64,6 +74,28 @@ function parseSubscription(raw: unknown): SafeSubscriptionSummary | null {
   };
 }
 
+function parseTenantSubscriptionFields(
+  raw: Record<string, unknown>
+): SafeSubscriptionSummary | null {
+  const hasAny =
+    "subscription_price" in raw ||
+    "subscription_billing_period" in raw ||
+    "subscription_expires_at" in raw;
+  if (!hasAny) {
+    return null;
+  }
+  const price =
+    typeof raw.subscription_price === "number" || typeof raw.subscription_price === "string"
+      ? raw.subscription_price
+      : null;
+  return {
+    price,
+    billingPeriod: asNullableString(raw.subscription_billing_period),
+    currency: asNullableString(raw.currency) ?? "EGP",
+    expiresAt: asNullableString(raw.subscription_expires_at),
+  };
+}
+
 function parseTenantSummary(
   raw: unknown,
   subscription: SafeSubscriptionSummary | null = null
@@ -73,13 +105,15 @@ function parseTenantSummary(
     return null;
   }
   const status = asNullableString(raw.status);
-  if (!status) return null;
+  if (!status || !VALID_TENANT_STATUSES.has(status)) return null;
+  // Prefer fresh A04 TenantResource subscription fields when present; fall back only if absent.
+  const resolvedSubscription = parseTenantSubscriptionFields(raw) ?? subscription;
   return {
     id: raw.id,
     name: asNullableString(raw.name),
     status,
     rejectionReason: asNullableString(raw.rejection_reason),
-    subscription,
+    subscription: resolvedSubscription,
   };
 }
 
@@ -196,6 +230,7 @@ export async function loginWithPassword(
     return ok({
       _serverToken: token,
       userId: data.user.id,
+      grantRoles: null,
       isBillingRestricted: true,
       restrictedStatus: rootStatus,
       subscription,
@@ -204,9 +239,13 @@ export async function loginWithPassword(
   }
 
   // Normal HTTP 200 branch
+  const grantRoles = Array.isArray(data.roles)
+    ? data.roles.filter((r): r is string => typeof r === "string" && r.trim().length > 0).map((r) => r.trim())
+    : null;
   return ok({
     _serverToken: token,
     userId: data.user.id,
+    grantRoles,
     isBillingRestricted: false,
     restrictedStatus: null,
     subscription: null,
@@ -285,9 +324,13 @@ export async function registerPlayer(
     });
   }
 
+  const grantRoles = Array.isArray(data.roles)
+    ? data.roles.filter((r): r is string => typeof r === "string" && r.trim().length > 0).map((r) => r.trim())
+    : null;
   return ok({
     _serverToken: token,
     userId: data.user.id,
+    grantRoles,
     isBillingRestricted: false,
     restrictedStatus: null,
     subscription: null,
@@ -334,8 +377,8 @@ export function parseCurrentIdentityResponse(
   }
 
   const status = asNullableString(data.status);
-  if (!status) {
-    return fail("contradictory_identity", "Missing user status in identity response.");
+  if (!status || !VALID_USER_STATUSES.has(status)) {
+    return fail("contradictory_identity", "Missing or unrecognized user status in identity response.");
   }
 
   const rawRoles = Array.isArray(data.roles)
@@ -354,7 +397,11 @@ export function parseCurrentIdentityResponse(
     ? data.permissions.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
     : [];
 
+  const hasRawTenant = data.tenant !== null && data.tenant !== undefined;
   const tenant = parseTenantSummary(data.tenant, options?.fallbackSubscription ?? null);
+  if (hasRawTenant && !tenant) {
+    return fail("contradictory_identity", "Invalid or unrecognized tenant status in identity response.");
+  }
   if ((role === "tenant_owner" || role === "tenant_staff") && !tenant) {
     return fail("no_tenant", "Partner identity is missing venue affiliation.");
   }
@@ -362,6 +409,12 @@ export function parseCurrentIdentityResponse(
   const isBillingRestricted =
     tenant !== null &&
     (tenant.status === "awaiting_payment" || tenant.status === "suspended");
+
+  // Never expose owner billing subscription details to staff!
+  const sanitizedTenant =
+    tenant && role !== "tenant_owner"
+      ? { ...tenant, subscription: null }
+      : tenant;
 
   return ok({
     id: data.id,
@@ -371,7 +424,7 @@ export function parseCurrentIdentityResponse(
     status,
     role,
     permissions,
-    tenant,
+    tenant: sanitizedTenant,
     isBillingRestricted,
     source,
   });

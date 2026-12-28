@@ -17,6 +17,7 @@ import {
   SESSION_TTL_MS,
   buildSessionCookieConfig,
   createSessionPayload,
+  isSessionConfigReady,
   openSessionPayload,
   sealSessionPayload,
 } from "@/server/session";
@@ -364,5 +365,107 @@ describe("M08 return_to sanitization & role-to-destination routing", () => {
       kind: "deferred_milestone",
       milestoneLabel: "M16",
     });
+  });
+
+  it("M08-FOLLOWUP: rejects arbitrary user/tenant statuses, maps fresh A04 subscription for owner only, strips for staff, and checks session preflight", async () => {
+    // Arbitrary nonempty user status MUST fail closed!
+    const badUserStatus = await getCurrentIdentity("tok-x", {
+      config: TEST_CONFIG,
+      fetchImpl: vi.fn(async () =>
+        jsonResponse(200, {
+          success: true,
+          data: { id: 5, status: "maybe_active", roles: ["player"], permissions: [] },
+        })
+      ),
+    });
+    expect(badUserStatus.ok).toBe(false);
+    if (!badUserStatus.ok) expect(badUserStatus.error.outcome).toBe("contradictory_identity");
+
+    // Arbitrary nonempty tenant status MUST fail closed!
+    const badTenantStatus = await getCurrentIdentity("tok-x", {
+      config: TEST_CONFIG,
+      fetchImpl: vi.fn(async () =>
+        jsonResponse(200, {
+          success: true,
+          data: {
+            id: 5,
+            status: "active",
+            roles: ["tenant_owner"],
+            permissions: [],
+            tenant: { id: 10, name: "Arena", status: "banana" },
+          },
+        })
+      ),
+    });
+    expect(badTenantStatus.ok).toBe(false);
+    if (!badTenantStatus.ok) expect(badTenantStatus.error.outcome).toBe("contradictory_identity");
+
+    // Fresh A04 maps documented TenantResource subscription fields directly for owner!
+    const ownerFresh = await getCurrentIdentity("tok-x", {
+      config: TEST_CONFIG,
+      fetchImpl: vi.fn(async () =>
+        jsonResponse(200, {
+          success: true,
+          data: {
+            id: 10,
+            name: "Omar Owner",
+            status: "active",
+            roles: ["tenant_owner"],
+            permissions: [],
+            tenant: {
+              id: 50,
+              name: "Arena 50",
+              status: "suspended",
+              subscription_price: 1500,
+              subscription_billing_period: "monthly",
+              subscription_expires_at: "2026-11-30 23:59:59",
+              currency: "EGP",
+            },
+          },
+        })
+      ),
+    });
+    expect(ownerFresh.ok).toBe(true);
+    if (ownerFresh.ok) {
+      expect(ownerFresh.data.tenant?.subscription).toEqual({
+        price: 1500,
+        billingPeriod: "monthly",
+        currency: "EGP",
+        expiresAt: "2026-11-30 23:59:59",
+      });
+    }
+
+    // Fresh A04 strips owner subscription fields completely for staff!
+    const staffFresh = await getCurrentIdentity("tok-x", {
+      config: TEST_CONFIG,
+      fetchImpl: vi.fn(async () =>
+        jsonResponse(200, {
+          success: true,
+          data: {
+            id: 11,
+            name: "Mona Staff",
+            status: "active",
+            roles: ["tenant_staff"],
+            permissions: ["pitches.view"],
+            tenant: {
+              id: 50,
+              name: "Arena 50",
+              status: "suspended",
+              subscription_price: 1500,
+              subscription_billing_period: "monthly",
+              subscription_expires_at: "2026-11-30 23:59:59",
+            },
+          },
+        })
+      ),
+    });
+    expect(staffFresh.ok).toBe(true);
+    if (staffFresh.ok) {
+      expect(staffFresh.data.tenant?.subscription).toBeNull();
+    }
+
+    // Session preflight check fails closed in prod without secret (no upstream call)
+    expect(isSessionConfigReady({ NODE_ENV: "production", SUFFARA_ENABLE_FOUNDATION_REVIEW: "false" } as NodeJS.ProcessEnv)).toBe(false);
+    expect(isSessionConfigReady({ NODE_ENV: "production", SUFFARA_SESSION_SECRET: "x".repeat(32) } as NodeJS.ProcessEnv)).toBe(true);
   });
 });

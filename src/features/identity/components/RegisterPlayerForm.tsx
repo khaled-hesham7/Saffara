@@ -2,15 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { registerPlayerAction } from "@/actions/auth/register-player-action";
 import { Button, InlineAlert, TextField } from "@/components/suffara";
 import { localizePath } from "@/features/discovery/utils";
 import type { Locale } from "@/i18n/config";
 import { getAuthCopy } from "../copy";
-import type { AuthOutcomeKind } from "../types";
+import type {
+  AuthOutcomeKind,
+  ClientIdentitySummary,
+  PostAuthDestination,
+} from "../types";
 import { validatePlayerRegisterInput, type RegisterFieldKey } from "../validators";
-import { broadcastAuthEvent } from "./AccessOutcomePanel";
+import { AccessOutcomePanel, broadcastAuthEvent } from "./AccessOutcomePanel";
 
 const FIELD_ORDER: readonly RegisterFieldKey[] = ["name", "phone", "email", "password"];
 
@@ -18,15 +22,81 @@ export interface RegisterPlayerFormProps {
   locale: Locale;
   returnTo?: string | null;
   isReviewMode: boolean;
+  initialSignedIn?: {
+    readonly identity: ClientIdentitySummary;
+    readonly destination: PostAuthDestination;
+  } | null;
 }
 
-export function RegisterPlayerForm({
+type LogoutNotice = {
+  readonly tone: "info" | "warning";
+  readonly title: string;
+  readonly body: string;
+};
+
+function sessionKeyFor(
+  state:
+    | { readonly identity: ClientIdentitySummary; readonly destination: PostAuthDestination }
+    | null
+    | undefined
+): string {
+  if (!state) return "anon";
+  return `${state.identity.id}:${state.identity.role}:${state.identity.tenantStatus ?? ""}:${state.destination.kind}`;
+}
+
+/**
+ * Outer wrapper keeps uncertain-logout notices visible even after the signed-in
+ * panel unmounts and server props transition back to `anonymous`.
+ * Keying the inner form by `serverKey` clears stale state & discards delayed responses.
+ */
+export function RegisterPlayerForm(props: RegisterPlayerFormProps) {
+  const serverKey = sessionKeyFor(props.initialSignedIn);
+  const [logoutState, setLogoutState] = useState<{
+    readonly notice: LogoutNotice;
+    readonly fromKey: string;
+  } | null>(null);
+
+  const visibleLogoutNotice =
+    logoutState && (serverKey === "anon" || serverKey === logoutState.fromKey)
+      ? logoutState.notice
+      : null;
+
+  return (
+    <RegisterPlayerFormSessionView
+      key={serverKey}
+      {...props}
+      logoutNotice={visibleLogoutNotice}
+      onSetLogoutNotice={(notice) =>
+        setLogoutState(notice ? { notice, fromKey: serverKey } : null)
+      }
+    />
+  );
+}
+
+interface RegisterPlayerFormSessionViewProps extends RegisterPlayerFormProps {
+  readonly logoutNotice: LogoutNotice | null;
+  readonly onSetLogoutNotice: (notice: LogoutNotice | null) => void;
+}
+
+function RegisterPlayerFormSessionView({
   locale,
   returnTo,
   isReviewMode,
-}: RegisterPlayerFormProps) {
+  initialSignedIn = null,
+  logoutNotice,
+  onSetLogoutNotice,
+}: RegisterPlayerFormSessionViewProps) {
   const copy = getAuthCopy(locale);
   const router = useRouter();
+  const mountedRef = useRef(true);
+  const lockRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -39,8 +109,39 @@ export function RegisterPlayerForm({
     title: string;
     body: string;
   } | null>(null);
+  const [signedInCleared, setSignedInCleared] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const lockRef = useRef(false);
+
+  const effectiveSignedIn = signedInCleared ? null : initialSignedIn;
+
+  if (effectiveSignedIn) {
+    return (
+      <AccessOutcomePanel
+        locale={locale}
+        identity={effectiveSignedIn.identity}
+        destination={effectiveSignedIn.destination}
+        onSignedOut={(uncertain) => {
+          setPassword("");
+          setFieldErrors({});
+          setBanner(null);
+          setSignedInCleared(true);
+          onSetLogoutNotice(
+            uncertain
+              ? {
+                  tone: "warning",
+                  title: copy.signedOutUncertainTitle,
+                  body: copy.signedOutUncertainBody,
+                }
+              : {
+                  tone: "info",
+                  title: copy.signedOutConfirmed,
+                  body: "",
+                }
+          );
+        }}
+      />
+    );
+  }
 
   const focusFirst = (errs: Partial<Record<RegisterFieldKey, string>>) => {
     const firstKey = FIELD_ORDER.find((k) => Boolean(errs[k]));
@@ -54,6 +155,7 @@ export function RegisterPlayerForm({
     if (lockRef.current || submitting) return;
 
     setBanner(null);
+    onSetLogoutNotice(null);
     const rawErrs = validatePlayerRegisterInput({ name, phone, email, password });
     if (Object.keys(rawErrs).length > 0) {
       const translated: Partial<Record<RegisterFieldKey, string>> = {};
@@ -86,6 +188,8 @@ export function RegisterPlayerForm({
         returnTo: returnTo ?? null,
       });
 
+      if (!mountedRef.current) return;
+
       if (res.ok && res.destination) {
         setPassword("");
         broadcastAuthEvent("signed_in");
@@ -98,7 +202,6 @@ export function RegisterPlayerForm({
         return;
       }
 
-      // Clear password on failure, preserve non-secret fields
       setPassword("");
 
       const nextErrs: Partial<Record<RegisterFieldKey, string>> = {};
@@ -126,13 +229,18 @@ export function RegisterPlayerForm({
       >;
       const mapped = copy.outcomes[key] ?? copy.outcomes.network_error;
       setBanner({
-        tone: key === "network_error" || key === "rate_limited" ? "warning" : key === "config_error" ? "info" : "danger",
+        tone:
+          key === "network_error" || key === "rate_limited"
+            ? "warning"
+            : key === "config_error"
+            ? "info"
+            : "danger",
         title: mapped.title,
-        body:
-          Object.values(nextErrs).filter(Boolean).join(" · ") || mapped.body,
+        body: Object.values(nextErrs).filter(Boolean).join(" · ") || mapped.body,
       });
       focusFirst(nextErrs);
     } catch {
+      if (!mountedRef.current) return;
       setPassword("");
       setBanner({
         tone: "warning",
@@ -140,8 +248,10 @@ export function RegisterPlayerForm({
         body: copy.outcomes.network_error.body,
       });
     } finally {
-      lockRef.current = false;
-      setSubmitting(false);
+      if (mountedRef.current) {
+        lockRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 
@@ -170,8 +280,18 @@ export function RegisterPlayerForm({
       <InlineAlert
         tone="info"
         title={copy.venueOwnerPrompt}
-        description={copy.registerSubtitle}
+        description={copy.venueOwnerGuidance}
       />
+
+      {logoutNotice ? (
+        <div role="alert" aria-live="polite">
+          <InlineAlert
+            tone={logoutNotice.tone}
+            title={logoutNotice.title}
+            description={logoutNotice.body}
+          />
+        </div>
+      ) : null}
 
       {banner ? (
         <div role="alert" aria-live="polite">

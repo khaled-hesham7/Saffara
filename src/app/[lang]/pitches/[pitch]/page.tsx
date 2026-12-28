@@ -10,6 +10,7 @@ import { PitchDetailClient } from "@/features/discovery/components/PitchDetailCl
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { getPitchDetail } from "@/data/discovery/get-pitch-detail";
+import { getCurrentUser } from "@/data/identity/get-current-user";
 import { getPlayingDateAvailability } from "@/data/discovery/get-playing-date-availability";
 import {
   localizePath,
@@ -75,7 +76,11 @@ export default async function PitchDetailPage({
   const rawReturn = typeof sp.return_to === "string" ? sp.return_to : null;
   const returnToHref = validateSafeExploreReturn(rawReturn, lang);
 
-  const detailOutcome = await getPitchDetail(pitch);
+  const [detailOutcome, userState] = await Promise.all([
+    getPitchDetail(pitch),
+    getCurrentUser(),
+  ]);
+  const isAuthenticated = userState.status === "authenticated";
 
   if (!detailOutcome.ok) {
     return (
@@ -84,6 +89,7 @@ export default async function PitchDetailPage({
         activeRoute="pitch"
         switchLabel={dict.common.switchLanguageLabel}
         showReviewBanner={detailOutcome.source === "review_fixture"}
+        isAuthenticated={isAuthenticated}
       >
         <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-[36rem] rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-8 text-center">
@@ -122,6 +128,7 @@ export default async function PitchDetailPage({
         activeRoute="pitch"
         switchLabel={dict.common.switchLanguageLabel}
         showReviewBanner={detailOutcome.source === "review_fixture"}
+        isAuthenticated={isAuthenticated}
       >
         <PitchDetailClient
           locale={lang}
@@ -154,6 +161,7 @@ export default async function PitchDetailPage({
       activeRoute="pitch"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={detailOutcome.source === "review_fixture"}
+      isAuthenticated={isAuthenticated}
     >
       <PitchDetailClient
         locale={lang}

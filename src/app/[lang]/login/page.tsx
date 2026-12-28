@@ -9,6 +9,7 @@ import {
   resolvePostAuthDestination,
   sanitizeReturnTo,
 } from "@/features/identity/routing";
+import { toClientIdentitySummary } from "@/features/identity/types";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
@@ -53,7 +54,7 @@ export default async function LoginPage({
   const initialSignedIn =
     userState.status === "authenticated"
       ? {
-          identity: userState.identity,
+          identity: toClientIdentitySummary(userState.identity),
           destination: resolvePostAuthDestination(userState.identity, lang, safeReturnTo),
         }
       : null;
@@ -64,7 +65,7 @@ export default async function LoginPage({
       activeRoute="login"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={isReviewMode}
-      currentUser={userState.status === "authenticated" ? userState.identity : null}
+      isAuthenticated={userState.status === "authenticated"}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <LoginForm
@@ -72,6 +73,7 @@ export default async function LoginPage({
           returnTo={safeReturnTo}
           isReviewMode={isReviewMode}
           initialExpired={userState.status === "expired"}
+          initialInvalidReason={userState.status === "invalid" ? userState.reason : null}
           initialSignedIn={initialSignedIn}
         />
       </div>

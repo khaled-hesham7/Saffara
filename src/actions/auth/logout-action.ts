@@ -21,12 +21,13 @@ import { clearServerSession, readServerSession } from "@/server/session";
  */
 export async function logoutAction(): Promise<LogoutActionResult> {
   if (!(await verifyServerActionOrigin())) {
-    // Still avoid leaking or keeping anything ambiguous silently; refuse cross-origin CSRF
+    // Truthful refusal: nothing was revoked or cleared on cross-origin CSRF rejection.
     return {
-      ok: true,
-      localCleared: true,
+      ok: false,
+      localCleared: false,
       upstreamRevoked: false,
       uncertain: true,
+      reason: "forbidden",
     };
   }
 

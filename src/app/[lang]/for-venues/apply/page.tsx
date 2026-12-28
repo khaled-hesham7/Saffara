@@ -5,6 +5,7 @@ import { InlineAlert } from "@/components/suffara";
 import { VenueApplicationForm } from "@/features/applications/components/VenueApplicationForm";
 import { getApplicationCopy } from "@/features/applications/copy";
 import { isApplicationReviewModeActive } from "@/features/applications/server/application-service";
+import { getCurrentUser } from "@/data/identity/get-current-user";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { localizePath } from "@/features/discovery/utils";
 import { normalizeLocale } from "@/i18n/config";
@@ -42,6 +43,7 @@ export default async function VenueApplicationPage({
 
   const dict = getDictionary(lang);
   const copy = getApplicationCopy(lang);
+  const userState = await getCurrentUser();
   const isReviewMode = isApplicationReviewModeActive();
 
   return (
@@ -50,6 +52,7 @@ export default async function VenueApplicationPage({
       activeRoute="for-venues"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={isReviewMode}
+      isAuthenticated={userState.status === "authenticated"}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <div className="mx-auto max-w-[46rem] space-y-5 pb-6">

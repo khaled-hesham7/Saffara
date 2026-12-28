@@ -8,7 +8,7 @@ import { Button, InlineAlert } from "@/components/suffara";
 import { localizePath } from "@/features/discovery/utils";
 import type { Locale } from "@/i18n/config";
 import { getAuthCopy } from "../copy";
-import type { PostAuthDestination, SafeUserIdentity } from "../types";
+import type { ClientIdentitySummary, PostAuthDestination } from "../types";
 
 /** Broadcasts ONLY an event kind (zero user/account data!) across open tabs. */
 export function broadcastAuthEvent(type: "signed_in" | "signed_out"): void {
@@ -26,8 +26,9 @@ export function broadcastAuthEvent(type: "signed_in" | "signed_out"): void {
 
 export interface AccessOutcomePanelProps {
   locale: Locale;
-  identity: SafeUserIdentity;
+  identity: ClientIdentitySummary;
   destination: PostAuthDestination;
+  /** Called ONLY when local session clearance is confirmed (never on refusal/failure). */
   onSignedOut?: (uncertain: boolean) => void;
 }
 
@@ -41,7 +42,7 @@ export function AccessOutcomePanel({
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [logoutNotice, setLogoutNotice] = useState<{
-    tone: "info" | "warning";
+    tone: "danger" | "warning";
     title: string;
     body: string;
   } | null>(null);
@@ -51,18 +52,28 @@ export function AccessOutcomePanel({
     if (lockRef.current || signingOut) return;
     lockRef.current = true;
     setSigningOut(true);
+    setLogoutNotice(null);
     try {
       const res = await logoutAction();
-      broadcastAuthEvent("signed_out");
-      if (res.uncertain) {
+      if (!res.ok || !res.localCleared) {
+        // Truthful refusal: DO NOT broadcast signed_out or claim local clearance!
         setLogoutNotice({
-          tone: "warning",
-          title: copy.signedOutUncertainTitle,
-          body: copy.signedOutUncertainBody,
+          tone: "danger",
+          title: copy.logoutFailedTitle,
+          body: copy.logoutFailedBody,
         });
+        return;
       }
+      broadcastAuthEvent("signed_out");
       onSignedOut?.(res.uncertain);
       router.refresh();
+    } catch {
+      // Request failed before server confirmed clearance: never falsely claim success!
+      setLogoutNotice({
+        tone: "danger",
+        title: copy.logoutFailedTitle,
+        body: copy.logoutFailedBody,
+      });
     } finally {
       lockRef.current = false;
       setSigningOut(false);
@@ -112,11 +123,13 @@ export function AccessOutcomePanel({
       </div>
 
       {logoutNotice ? (
-        <InlineAlert
-          tone={logoutNotice.tone}
-          title={logoutNotice.title}
-          description={logoutNotice.body}
-        />
+        <div role="alert" aria-live="polite">
+          <InlineAlert
+            tone={logoutNotice.tone}
+            title={logoutNotice.title}
+            description={logoutNotice.body}
+          />
+        </div>
       ) : null}
 
       <dl className="grid grid-cols-1 gap-3 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-4 sm:grid-cols-2">
@@ -132,15 +145,17 @@ export function AccessOutcomePanel({
             {copy.roleNames[identity.role]}
           </dd>
         </div>
-        {identity.tenant ? (
+        {identity.tenantName ? (
           <div className="sm:col-span-2">
             <dt className="text-xs text-[var(--sf-text-secondary)]">{copy.signedInVenueLabel}</dt>
             <dd dir="auto" className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
-              {identity.tenant.name ?? `#${identity.tenant.id}`}
+              {identity.tenantName}
             </dd>
           </div>
         ) : null}
-        {destination.kind === "owner_billing_restricted" && destination.subscription ? (
+        {identity.role === "tenant_owner" &&
+        destination.kind === "owner_billing_restricted" &&
+        destination.subscription ? (
           <>
             <div>
               <dt className="text-xs text-[var(--sf-text-secondary)]">

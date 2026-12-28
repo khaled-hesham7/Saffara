@@ -9,7 +9,7 @@ import {
   simulateReviewLogin,
 } from "@/features/identity/review/AuthFixtureProvider.enabled";
 import { resolvePostAuthDestination } from "@/features/identity/routing";
-import type { AuthActionResult } from "@/features/identity/types";
+import { toClientIdentitySummary, type AuthActionResult } from "@/features/identity/types";
 import { validateLoginInput } from "@/features/identity/validators";
 import { normalizeLocale } from "@/i18n/config";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
@@ -18,6 +18,7 @@ import { resolveServerApiConfig } from "@/server/env";
 import {
   clearServerSession,
   createSessionPayload,
+  isSessionConfigReady,
   writeServerSession,
 } from "@/server/session";
 
@@ -60,6 +61,12 @@ export async function loginAction(input: {
     };
   }
 
+  // Preflight session secret configuration BEFORE calling A01 so missing config
+  // NEVER invalidates an existing user token upstream!
+  if (!isSessionConfigReady()) {
+    return { ok: false, outcome: "config_error", source: "unconfigured" };
+  }
+
   const configRes = resolveServerApiConfig();
   if (configRes.ok) {
     const grantRes = await loginWithPassword(
@@ -92,20 +99,46 @@ export async function loginAction(input: {
       };
     }
 
-    const identity = grantRes.data.isBillingRestricted
-      ? {
-          ...meRes.data,
-          isBillingRestricted: true,
-          tenant: meRes.data.tenant
-            ? {
-                ...meRes.data.tenant,
-                status: grantRes.data.restrictedStatus ?? meRes.data.tenant.status,
-                subscription:
-                  grantRes.data.subscription ?? meRes.data.tenant.subscription,
-              }
-            : grantRes.data.tenant,
-        }
-      : meRes.data;
+    // Cross-check A01 grant against authoritative A04 before issuing a session!
+    if (
+      grantRes.data.grantRoles !== null &&
+      (grantRes.data.grantRoles.length !== 1 ||
+        grantRes.data.grantRoles[0] !== meRes.data.role)
+    ) {
+      await clearServerSession();
+      return { ok: false, outcome: "contradictory_identity", source: "live" };
+    }
+    if (
+      grantRes.data.tenant &&
+      (!meRes.data.tenant || meRes.data.tenant.id !== grantRes.data.tenant.id)
+    ) {
+      await clearServerSession();
+      return { ok: false, outcome: "contradictory_identity", source: "live" };
+    }
+    if (
+      grantRes.data.isBillingRestricted &&
+      meRes.data.tenant?.status !== grantRes.data.restrictedStatus
+    ) {
+      await clearServerSession();
+      return { ok: false, outcome: "contradictory_identity", source: "live" };
+    }
+
+    // Never expose owner billing details to staff!
+    const identity =
+      meRes.data.role === "tenant_owner" && grantRes.data.isBillingRestricted
+        ? {
+            ...meRes.data,
+            isBillingRestricted: true,
+            tenant: meRes.data.tenant
+              ? {
+                  ...meRes.data.tenant,
+                  status: grantRes.data.restrictedStatus ?? meRes.data.tenant.status,
+                  subscription:
+                    meRes.data.tenant.subscription ?? grantRes.data.subscription,
+                }
+              : grantRes.data.tenant,
+          }
+        : meRes.data;
 
     const stored = await writeServerSession(
       createSessionPayload({
@@ -122,7 +155,7 @@ export async function loginAction(input: {
       ok: true,
       outcome: grantRes.data.restrictedStatus ?? "active",
       source: "live",
-      identity,
+      identity: toClientIdentitySummary(identity),
       destination: resolvePostAuthDestination(identity, locale, input.returnTo),
     };
   }
@@ -156,7 +189,7 @@ export async function loginAction(input: {
       ok: true,
       outcome: sim.outcome,
       source: "review_fixture",
-      identity: sim.identity,
+      identity: toClientIdentitySummary(sim.identity),
       destination: resolvePostAuthDestination(sim.identity, locale, input.returnTo),
     };
   }

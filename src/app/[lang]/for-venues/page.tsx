@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { InlineAlert } from "@/components/suffara";
+import { getCurrentUser } from "@/data/identity/get-current-user";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { isDiscoveryFixtureBundleEnabled } from "@/features/discovery/review/DiscoveryFixtureProvider.enabled";
@@ -43,6 +44,7 @@ export default async function ForVenuesPage({
 
   const dict = getDictionary(lang);
   const copy = getDiscoveryCopy(lang);
+  const userState = await getCurrentUser();
   const isEnglish = lang === "en";
   const showReviewBanner =
     isDiscoveryFixtureBundleEnabled() && isReviewSurfaceEnabled();
@@ -53,6 +55,7 @@ export default async function ForVenuesPage({
       activeRoute="for-venues"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={showReviewBanner}
+      isAuthenticated={userState.status === "authenticated"}
     >
       {/* Opening Band — Same Floodlights A split treatment as Home */}
       <section className="relative overflow-hidden bg-[var(--sf-campaign-bg)] text-[var(--sf-campaign-text)]">

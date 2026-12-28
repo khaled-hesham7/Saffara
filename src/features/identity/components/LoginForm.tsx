@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loginAction } from "@/actions/auth/login-action";
 import { Button, InlineAlert, TextField } from "@/components/suffara";
 import { localizePath } from "@/features/discovery/utils";
@@ -10,8 +10,8 @@ import type { Locale } from "@/i18n/config";
 import { getAuthCopy } from "../copy";
 import type {
   AuthOutcomeKind,
+  ClientIdentitySummary,
   PostAuthDestination,
-  SafeUserIdentity,
 } from "../types";
 import { validateLoginInput, type LoginFieldKey } from "../validators";
 import { AccessOutcomePanel, broadcastAuthEvent } from "./AccessOutcomePanel";
@@ -21,21 +21,88 @@ export interface LoginFormProps {
   returnTo?: string | null;
   isReviewMode: boolean;
   initialExpired?: boolean;
+  initialInvalidReason?: AuthOutcomeKind | null;
   initialSignedIn?: {
-    readonly identity: SafeUserIdentity;
+    readonly identity: ClientIdentitySummary;
     readonly destination: PostAuthDestination;
   } | null;
 }
 
-export function LoginForm({
+type LogoutNotice = {
+  readonly tone: "info" | "warning";
+  readonly title: string;
+  readonly body: string;
+};
+
+function sessionKeyFor(
+  state:
+    | { readonly identity: ClientIdentitySummary; readonly destination: PostAuthDestination }
+    | null
+    | undefined
+): string {
+  if (!state) return "anon";
+  return `${state.identity.id}:${state.identity.role}:${state.identity.tenantStatus ?? ""}:${state.destination.kind}`;
+}
+
+/**
+ * Outer shell keeps persistent logout notices alive across `signedIn -> anon`
+ * server refreshes, while keying the inner form by `serverKey` guarantees
+ * React cleanly resets all state, sensitive inputs, and stale drafts on every
+ * cross-tab sign-in, sign-out, or account switch (zero `setState` in effects).
+ */
+export function LoginForm(props: LoginFormProps) {
+  const serverKey = sessionKeyFor(props.initialSignedIn);
+  const [logoutState, setLogoutState] = useState<{
+    readonly notice: LogoutNotice;
+    readonly fromKey: string;
+  } | null>(null);
+
+  const visibleLogoutNotice =
+    logoutState && (serverKey === "anon" || serverKey === logoutState.fromKey)
+      ? logoutState.notice
+      : null;
+
+  return (
+    <LoginFormSessionView
+      key={serverKey}
+      {...props}
+      serverKey={serverKey}
+      logoutNotice={visibleLogoutNotice}
+      onSetLogoutNotice={(notice) =>
+        setLogoutState(notice ? { notice, fromKey: serverKey } : null)
+      }
+    />
+  );
+}
+
+interface LoginFormSessionViewProps extends LoginFormProps {
+  readonly serverKey: string;
+  readonly logoutNotice: LogoutNotice | null;
+  readonly onSetLogoutNotice: (notice: LogoutNotice | null) => void;
+}
+
+function LoginFormSessionView({
   locale,
   returnTo,
   isReviewMode,
   initialExpired = false,
+  initialInvalidReason = null,
   initialSignedIn = null,
-}: LoginFormProps) {
+  logoutNotice,
+  onSetLogoutNotice,
+}: LoginFormSessionViewProps) {
   const copy = getAuthCopy(locale);
   const router = useRouter();
+  const mountedRef = useRef(true);
+  const lockRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      // Discards any late in-flight login response after session key changes or unmount!
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -46,32 +113,43 @@ export function LoginForm({
     title: string;
     body: string;
     rejectionReason?: string | null;
-  } | null>(
-    initialExpired
-      ? {
-          tone: "warning",
-          title: copy.sessionExpiredTitle,
-          body: copy.sessionExpiredBody,
-        }
-      : null
-  );
+  } | null>(() => {
+    if (initialExpired) {
+      return {
+        tone: "warning",
+        title: copy.sessionExpiredTitle,
+        body: copy.sessionExpiredBody,
+      };
+    }
+    if (initialInvalidReason && initialInvalidReason !== "active") {
+      const mapped = copy.outcomes[initialInvalidReason] ?? copy.outcomes.unverified_identity;
+      return { tone: "danger", title: mapped.title, body: mapped.body };
+    }
+    return null;
+  });
   const [submitting, setSubmitting] = useState(false);
-  const [signedInState, setSignedInState] = useState<{
-    identity: SafeUserIdentity;
-    destination: PostAuthDestination;
-  } | null>(initialSignedIn);
+  const [signedInOverride, setSignedInOverride] = useState<{
+    readonly hasOverride: true;
+    readonly value: {
+      readonly identity: ClientIdentitySummary;
+      readonly destination: PostAuthDestination;
+    } | null;
+  } | null>(null);
 
-  const lockRef = useRef(false);
+  const effectiveSignedIn = signedInOverride ? signedInOverride.value : initialSignedIn;
 
-  if (signedInState) {
+  if (effectiveSignedIn) {
     return (
       <AccessOutcomePanel
         locale={locale}
-        identity={signedInState.identity}
-        destination={signedInState.destination}
+        identity={effectiveSignedIn.identity}
+        destination={effectiveSignedIn.destination}
         onSignedOut={(uncertain) => {
-          setSignedInState(null);
-          setBanner(
+          setPassword("");
+          setFieldErrors({});
+          setBanner(null);
+          setSignedInOverride({ hasOverride: true, value: null });
+          onSetLogoutNotice(
             uncertain
               ? {
                   tone: "warning",
@@ -101,6 +179,7 @@ export function LoginForm({
     if (lockRef.current || submitting) return;
 
     setBanner(null);
+    onSetLogoutNotice(null);
     const errsRaw = validateLoginInput({ login, password });
     if (Object.keys(errsRaw).length > 0) {
       const translated: Partial<Record<LoginFieldKey, string>> = {};
@@ -128,8 +207,9 @@ export function LoginForm({
         returnTo: returnTo ?? null,
       });
 
+      if (!mountedRef.current) return;
+
       if (res.ok && res.identity && res.destination) {
-        // Clear password immediately from React memory
         setPassword("");
         broadcastAuthEvent("signed_in");
         if (res.destination.kind === "redirect") {
@@ -137,15 +217,14 @@ export function LoginForm({
           router.refresh();
           return;
         }
-        setSignedInState({
-          identity: res.identity,
-          destination: res.destination,
+        setSignedInOverride({
+          hasOverride: true,
+          value: { identity: res.identity, destination: res.destination },
         });
         router.refresh();
         return;
       }
 
-      // Preserve identifier, CLEAR password on every failure!
       setPassword("");
 
       if (res.fieldErrors) {
@@ -161,7 +240,10 @@ export function LoginForm({
       >;
       const mapped = copy.outcomes[key] ?? copy.outcomes.network_error;
       const tone =
-        key === "pending" || key === "awaiting_payment" || key === "network_error" || key === "rate_limited"
+        key === "pending" ||
+        key === "awaiting_payment" ||
+        key === "network_error" ||
+        key === "rate_limited"
           ? "warning"
           : key === "config_error"
           ? "info"
@@ -175,6 +257,7 @@ export function LoginForm({
       });
       focusFirst(res.fieldErrors?.login ? { login: "err" } : {});
     } catch {
+      if (!mountedRef.current) return;
       setPassword("");
       setBanner({
         tone: "warning",
@@ -182,8 +265,10 @@ export function LoginForm({
         body: copy.outcomes.network_error.body,
       });
     } finally {
-      lockRef.current = false;
-      setSubmitting(false);
+      if (mountedRef.current) {
+        lockRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 
@@ -207,6 +292,16 @@ export function LoginForm({
           title={copy.reviewBannerTitle}
           description={copy.reviewBannerBody}
         />
+      ) : null}
+
+      {logoutNotice ? (
+        <div role="alert" aria-live="polite">
+          <InlineAlert
+            tone={logoutNotice.tone}
+            title={logoutNotice.title}
+            description={logoutNotice.body}
+          />
+        </div>
       ) : null}
 
       {banner ? (

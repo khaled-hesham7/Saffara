@@ -89,7 +89,7 @@ export default async function ExplorePage({
       activeRoute="explore"
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={outcome.source === "review_fixture"}
-      currentUser={userState.status === "authenticated" ? userState.identity : null}
+      isAuthenticated={userState.status === "authenticated"}
     >
       <ExploreClient
         locale={lang}

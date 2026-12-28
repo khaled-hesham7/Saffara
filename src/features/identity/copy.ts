@@ -34,6 +34,7 @@ export interface AuthCopy {
   readonly signInLink: string;
   readonly browseGuestLink: string;
   readonly venueOwnerPrompt: string;
+  readonly venueOwnerGuidance: string;
   readonly venueOwnerApplyLink: string;
   readonly errorSummaryTitle: string;
   readonly reviewBannerTitle: string;
@@ -75,6 +76,8 @@ export interface AuthCopy {
   readonly signedOutConfirmed: string;
   readonly signedOutUncertainTitle: string;
   readonly signedOutUncertainBody: string;
+  readonly logoutFailedTitle: string;
+  readonly logoutFailedBody: string;
   readonly sessionExpiredTitle: string;
   readonly sessionExpiredBody: string;
   readonly goToExplore: string;
@@ -97,7 +100,7 @@ const AR: AuthCopy = {
   registerTitle: "أنشئ حساب لاعب على صفّارة",
   registerSubtitle: "التسجيل اختياري بالكامل — يمكنك تصفّح الملاعب والاتصال مباشرة كزائر بدون حساب.",
   identifierLabel: "رقم الهاتف أو البريد الإلكتروني",
-  identifierPlaceholder: "01001234567 أو name@example.com",
+  identifierPlaceholder: "هاتف أو بريد إلكتروني",
   passwordLabel: "كلمة المرور",
   passwordHintLogin: "نُبقي بيانات الدخول في جلسة خادم محمية ولا نحفظها في المتصفح.",
   passwordHintRegister: "8 أحرف على الأقل.",
@@ -117,6 +120,8 @@ const AR: AuthCopy = {
   signInLink: "تسجيل الدخول",
   browseGuestLink: "المتابعة كزائر وتصفّح الملاعب",
   venueOwnerPrompt: "صاحب ملعب أو مجمّع رياضي؟",
+  venueOwnerGuidance:
+    "حساب اللاعب هنا لا يفتح لوحة إدارة الملاعب. قدّم طلب انضمام مخصّص للملعب ليتم مراجعته وتفعيله مع تجربة مجانية 30 يوماً تبدأ من التفعيل.",
   venueOwnerApplyLink: "قدّم طلب تسجيل ملعبك",
   errorSummaryTitle: "يُرجى مراجعة بيانات الدخول",
   reviewBannerTitle: "وضع المعاينة البصرية · حسابات تجريبية معزولة",
@@ -225,6 +230,9 @@ const AR: AuthCopy = {
   signedOutUncertainTitle: "تم مسح جلستك المحلية — تعذّر تأكيد الإلغاء على الخادم",
   signedOutUncertainBody:
     "حُذفت الجلسة من هذا المتصفح بالكامل، لكن لم يصل رد مؤكد من الخادم بإلغاء رمز الدخول. إن كنت على جهاز مشترك، يُنصح بتأكيد خروجك عند عودة الاتصال.",
+  logoutFailedTitle: "تعذّر تسجيل الخروج",
+  logoutFailedBody:
+    "لم يتم قبول طلب تسجيل الخروج أو مسح الجلسة. حدّث الصفحة وحاول مجدداً من داخل صفّارة.",
   sessionExpiredTitle: "انتهت صلاحية الجلسة",
   sessionExpiredBody: "لم تعد جلستك صالحة (ربما بسبب تسجيل دخول من جهاز آخر أو انتهاء المدة). يُرجى تسجيل الدخول مجدداً.",
   goToExplore: "تصفّح الملاعب",
@@ -267,6 +275,8 @@ const EN: AuthCopy = {
   signInLink: "Sign in",
   browseGuestLink: "Continue browsing as a guest",
   venueOwnerPrompt: "Own a football or padel venue?",
+  venueOwnerGuidance:
+    "A player account does not open venue management. Submit the dedicated venue application for review — your 30-day free trial starts on activation.",
   venueOwnerApplyLink: "Apply to list your venue",
   errorSummaryTitle: "Please review your sign-in details",
   reviewBannerTitle: "Visual Review Mode · Isolated Synthetic Accounts",
@@ -375,6 +385,9 @@ const EN: AuthCopy = {
   signedOutUncertainTitle: "Local session cleared — server revocation unconfirmed",
   signedOutUncertainBody:
     "Your browser session cookie was removed, but we could not confirm upstream token revocation. If using a shared device, sign in and out again once connectivity returns.",
+  logoutFailedTitle: "Sign-out could not be completed",
+  logoutFailedBody:
+    "Your sign-out request was refused or interrupted, so your session was not confirmed cleared. Refresh the page and try again from Suffara.",
   sessionExpiredTitle: "Session expired",
   sessionExpiredBody: "Your previous session is no longer valid (for example, after signing in elsewhere). Please sign in again.",
   goToExplore: "Find a pitch",
