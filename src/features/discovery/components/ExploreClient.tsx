@@ -330,7 +330,7 @@ export function ExploreClient({
         ]}
       />
 
-      <div className="grid grid-cols-2 items-end gap-2.5">
+      <div className="grid grid-cols-1 gap-3.5">
         <SelectField
           label={copy.s02SizeLabel}
           value={draft.courtSize ?? ""}
@@ -487,101 +487,190 @@ export function ExploreClient({
     </form>
   );
 
-  return (
-    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-      {/* Calm editorial header strip — results appear immediately below */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--sf-divider)] pb-5">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
-            <span
-              aria-hidden="true"
-              className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
-            />
-            <span>{copy.navExplore}</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-3xl">
-            {copy.s02Title}
-          </h1>
-          <p className="max-w-[58ch] text-xs leading-relaxed text-[var(--sf-text-secondary)] sm:text-sm">
-            {copy.s02Subtitle}
-          </p>
-        </div>
+  const quickSports: Array<{ value: string | undefined; label: string }> = [
+    { value: undefined, label: copy.s01QuickAllSports },
+    { value: "football", label: locale === "ar" ? "كرة قدم" : "Football" },
+    { value: "padel", label: locale === "ar" ? "بادل" : "Padel" },
+  ];
 
-        <Button
-          type="button"
-          variant="outline"
-          className="lg:hidden"
-          onClick={() => setFilterSheetOpen(true)}
-        >
-          {copy.s02OpenFilters}
-          {activeChips.length > 0 ? ` (${activeChips.length})` : ""}
-        </Button>
+  const quickCities: Array<{ value: string; label: string }> = [
+    { value: "Cairo", label: locale === "ar" ? "القاهرة" : "Cairo" },
+    { value: "Giza", label: locale === "ar" ? "الجيزة" : "Giza" },
+    { value: "Alexandria", label: locale === "ar" ? "الإسكندرية" : "Alexandria" },
+  ];
+
+  const applyQuickPatch = (patch: Partial<ExplorePitchesQueryInput>) => {
+    const next: ExplorePitchesQueryInput = { ...applied, ...patch, page: 1 };
+    setDraft(next);
+    void fetchExplore(next, coords, true);
+  };
+
+  return (
+    <div className="w-full">
+      {/* Clean white editorial page header with one-tap sport & city shortcut pills */}
+      <div className="border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          <div className="flex flex-col gap-5">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-[2px] w-6 bg-[var(--sf-campaign-accent)]"
+                />
+                <span>{copy.navExplore}</span>
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-[var(--sf-text)] sm:text-[2.125rem]">
+                {copy.s02Title}
+              </h1>
+              <p className="max-w-[60ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-[15px]">
+                {copy.s02Subtitle}
+              </p>
+            </div>
+
+            {/* One-tap quick filter strip */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {quickSports.map((sport) => {
+                const isSelected = (applied.sportType ?? undefined) === sport.value;
+                return (
+                  <button
+                    key={sport.value ?? "__all_sports"}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => applyQuickPatch({ sportType: sport.value })}
+                    className={
+                      isSelected
+                        ? "inline-flex min-h-[38px] items-center rounded-full bg-[#062320] px-4 text-xs font-bold text-[#CBFA53] transition-colors sm:text-[13px]"
+                        : "inline-flex min-h-[38px] items-center rounded-full border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-4 text-xs font-semibold text-[var(--sf-text)] transition-colors hover:border-[var(--sf-action)]/50 hover:text-[var(--sf-action)] sm:text-[13px]"
+                    }
+                  >
+                    {sport.label}
+                  </button>
+                );
+              })}
+
+              <span
+                aria-hidden="true"
+                className="mx-1 hidden h-5 w-px bg-[var(--sf-divider)] sm:inline-block"
+              />
+
+              {quickCities.map((city) => {
+                const isSelected = applied.city === city.value;
+                return (
+                  <button
+                    key={city.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      applyQuickPatch({ city: isSelected ? undefined : city.value })
+                    }
+                    className={
+                      isSelected
+                        ? "inline-flex min-h-[38px] items-center rounded-full bg-[var(--sf-action)] px-4 text-xs font-bold text-white transition-colors sm:text-[13px]"
+                        : "inline-flex min-h-[38px] items-center rounded-full border border-[var(--sf-divider)] bg-white px-4 text-xs font-semibold text-[var(--sf-text-secondary)] transition-colors hover:border-[var(--sf-action)]/50 hover:text-[var(--sf-action)] sm:text-[13px]"
+                    }
+                  >
+                    {city.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[16.5rem_minmax(0,1fr)] lg:items-start">
-        {/* Quiet unboxed desktop filter rail with hairline divider */}
-        <aside
-          aria-label={copy.s02FiltersHeading}
-          className="hidden lg:block lg:border-e lg:border-[var(--sf-divider)] lg:pe-6"
-        >
-          <h2 className="mb-4 text-sm font-bold text-[var(--sf-text)]">
-            {copy.s02FiltersHeading}
-          </h2>
-          {filtersForm}
-        </aside>
-
-        {/* Results column */}
-        <section aria-label={copy.s02Title} className="min-w-0 space-y-5">
-          {/* Active filter chips & live result count */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p role="status" aria-live="polite" className="text-sm font-bold text-[var(--sf-text)]">
-              {isLoading ? (
-                copy.s02UpdatingLabel
-              ) : errorMsg || source === "unconfigured" ? null : result ? (
-                <>
-                  {copy.s02ResultCountPrefix}{" "}
-                  <span className="sf-tabular text-[var(--sf-action)]">
-                    {formatNumber(result.pagination.total, locale)}
-                  </span>{" "}
-                  {locale === "en" && result.pagination.total === 1
-                    ? "venue"
-                    : copy.s02ResultCountUnit}
-                </>
+      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+          {/* Crisp white sticky filter card */}
+          <aside
+            aria-label={copy.s02FiltersHeading}
+            className="hidden rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 shadow-[0_6px_24px_rgba(6,35,32,0.04)] lg:sticky lg:top-[5.75rem] lg:block"
+          >
+            <div className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--sf-divider)] pb-3">
+              <h2 className="text-sm font-extrabold text-[var(--sf-text)]">
+                {copy.s02FiltersHeading}
+              </h2>
+              {activeChips.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="text-xs font-bold text-[var(--sf-action)] hover:underline"
+                >
+                  {copy.s02ResetFilters}
+                </button>
               ) : null}
-            </p>
+            </div>
+            {filtersForm}
+          </aside>
+
+          {/* Results column */}
+          <section aria-label={copy.s02Title} className="min-w-0 space-y-5">
+            {/* Result count bar + mobile filter trigger aligned cleanly on one row */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-3">
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-sm font-extrabold text-[var(--sf-text)] sm:text-[15px]"
+                >
+                  {isLoading ? (
+                    copy.s02UpdatingLabel
+                  ) : errorMsg || source === "unconfigured" ? null : result ? (
+                    <>
+                      {copy.s02ResultCountPrefix}{" "}
+                      <span className="sf-tabular text-[var(--sf-action)]">
+                        {formatNumber(result.pagination.total, locale)}
+                      </span>{" "}
+                      {locale === "en" && result.pagination.total === 1
+                        ? "venue"
+                        : copy.s02ResultCountUnit}
+                    </>
+                  ) : null}
+                </p>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  {activeChips.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={handleReset}
+                      className="hidden text-xs font-bold text-[var(--sf-action)] underline underline-offset-4 hover:text-[var(--sf-action-hover)] lg:inline-block"
+                    >
+                      {copy.s02ResetFilters}
+                    </button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-[38px] px-3.5 text-xs lg:hidden"
+                    onClick={() => setFilterSheetOpen(true)}
+                  >
+                    {copy.s02OpenFilters}
+                    {activeChips.length > 0 ? ` (${activeChips.length})` : ""}
+                  </Button>
+                </div>
+              </div>
+
+              <p className="text-xs leading-relaxed text-[var(--sf-text-secondary)]">
+                {copy.s02IndicativePriceNote}{" "}
+                {activeChips.length > 1 ? copy.s02PartialCoverageNote : ""}
+              </p>
+            </div>
 
             {activeChips.length > 0 ? (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="text-xs font-semibold text-[var(--sf-action)] underline underline-offset-4 hover:text-[var(--sf-action-hover)]"
-              >
-                {copy.s02ResetFilters}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    aria-label={`${copy.s02RemoveFilterPrefix}: ${chip.label}`}
+                    onClick={() => removeFilterKey(chip.key)}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[var(--sf-action)]/30 bg-[var(--sf-surface-selected)] px-3.5 text-xs font-bold text-[var(--sf-action)] transition-colors hover:bg-white"
+                  >
+                    <span>{chip.label}</span>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+              </div>
             ) : null}
-          </div>
-
-          {activeChips.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {activeChips.map((chip) => (
-                <button
-                  key={chip.key}
-                  type="button"
-                  aria-label={`${copy.s02RemoveFilterPrefix}: ${chip.label}`}
-                  onClick={() => removeFilterKey(chip.key)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--sf-radius-control)] border border-[var(--sf-action)]/35 bg-[var(--sf-surface-selected)] px-3 text-xs font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface)]"
-                >
-                  <span>{chip.label}</span>
-                  <span aria-hidden="true">×</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          <p className="text-xs leading-relaxed text-[var(--sf-text-secondary)]">
-            {copy.s02IndicativePriceNote}{" "}
-            {activeChips.length > 1 ? copy.s02PartialCoverageNote : ""}
-          </p>
 
           {/* States */}
           {source === "unconfigured" ? (
@@ -625,10 +714,10 @@ export function ExploreClient({
               {result.venues.map((venue) => (
                 <article
                   key={venue.id}
-                  className="overflow-hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]"
+                  className="overflow-hidden rounded-[1.125rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] transition-all duration-200 hover:border-[var(--sf-action)]/30 hover:shadow-[0_12px_32px_rgba(6,35,32,0.06)]"
                 >
-                  {/* Venue header — calm single heading with hairline bottom rule */}
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sf-divider)] px-4 py-3.5 sm:px-6 sm:py-4">
+                  {/* Venue header — tinted crisp strip separating venue identity from courts */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sf-divider)] bg-[#F7FAF8] px-4 py-3.5 sm:px-6 sm:py-4">
                     <div className="min-w-0 space-y-0.5">
                       <h2 className="text-base font-extrabold text-[var(--sf-text)] sm:text-lg">
                         <MixedTitle text={venue.name} />
@@ -652,11 +741,11 @@ export function ExploreClient({
                       </p>
                     </div>
 
-                    <div className="shrink-0 text-start sm:text-end">
-                      <span className="block text-[11px] font-medium text-[var(--sf-text-secondary)]">
+                    <div className="shrink-0 rounded-[var(--sf-radius-control)] border border-[var(--sf-action)]/15 bg-white px-3 py-1.5 text-start sm:text-end">
+                      <span className="block text-[10px] font-semibold text-[var(--sf-text-secondary)]">
                         {copy.s02StartingFrom}
                       </span>
-                      <span className="sf-bidi-isolate sf-tabular text-base font-extrabold text-[var(--sf-action)]">
+                      <span className="sf-bidi-isolate sf-tabular text-[15px] font-extrabold text-[var(--sf-action)]">
                         {formatRate(
                           venue.startingPrice,
                           locale,
@@ -668,7 +757,7 @@ export function ExploreClient({
                     </div>
                   </div>
 
-                  {/* Individual pitches — hairline rows with zero nested box clutter */}
+                  {/* Individual pitches — hairline rows with rich hover & dark emerald placeholder */}
                   <div className="divide-y divide-[var(--sf-divider)]">
                     {venue.pitches.map((pitch) => {
                       const detailParams = new URLSearchParams();
@@ -684,50 +773,61 @@ export function ExploreClient({
                       return (
                         <div
                           key={pitch.id}
-                          className="grid grid-cols-1 gap-3.5 px-4 py-4 sm:grid-cols-[minmax(8.5rem,22%)_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:px-6"
+                          className="group grid grid-cols-1 gap-4 px-4 py-4 transition-colors hover:bg-[#FCFDFC] sm:grid-cols-[minmax(9.5rem,24%)_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:px-6 sm:py-5"
                         >
-                          {/* Pitch photo: clean borderless rounded thumbnail */}
+                          {/* Pitch photo or branded dark-emerald court placeholder */}
                           <Link
                             href={detailHref}
                             onClick={saveScrollPosition}
                             tabIndex={-1}
                             aria-hidden="true"
-                            className="relative block aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] sm:aspect-[4/3]"
+                            className="relative block aspect-[16/9] w-full overflow-hidden rounded-[0.875rem] bg-[#062320] sm:aspect-[4/3]"
                           >
                             {pitch.primaryImageUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={pitch.primaryImageUrl}
                                 alt=""
-                                className="h-full w-full object-cover"
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                               />
                             ) : (
-                              <div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center text-[var(--sf-action)]">
-                                <WhistleMark className="h-7 w-7 opacity-75" />
-                                <span className="text-[11px] font-semibold">
+                              <div className="relative flex h-full flex-col items-center justify-center gap-2 overflow-hidden bg-[#062320] px-2 text-center">
+                                {/* Subtle pitch geometry lines */}
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-3 rounded-[4px] border border-white/10"
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute h-14 w-14 rounded-full border border-white/10"
+                                />
+                                <span className="relative z-10 inline-flex h-10 w-10 items-center justify-center rounded-[28%] bg-[#CBFA53] text-[#062320]">
+                                  <WhistleMark className="h-6 w-6" />
+                                </span>
+                                <span className="relative z-10 text-[11px] font-bold text-[#CBE2D8]">
                                   {formatSportLabel(pitch.sportType, locale)}
                                 </span>
                               </div>
                             )}
                           </Link>
 
-                          <div className="min-w-0 space-y-1.5">
+                          <div className="min-w-0 space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-[15px] font-bold leading-snug text-[var(--sf-text)] sm:text-base">
+                              <h3 className="text-[15px] font-extrabold leading-snug text-[var(--sf-text)] sm:text-[17px]">
                                 <Link
                                   href={detailHref}
                                   onClick={saveScrollPosition}
-                                  className="hover:text-[var(--sf-action)] hover:underline"
+                                  className="transition-colors hover:text-[var(--sf-action)] hover:underline"
                                 >
                                   <MixedTitle text={pitch.name} />
                                 </Link>
                               </h3>
-                              <span className="text-[11px] font-bold text-[var(--sf-action)]">
+                              <span className="inline-flex items-center rounded-full bg-[#EAF5F0] px-2.5 py-0.5 text-[11px] font-bold text-[#062320]">
                                 {formatSportLabel(pitch.sportType, locale)}
                               </span>
                             </div>
 
-                            <p className="text-xs text-[var(--sf-text-secondary)]">
+                            <p className="text-xs font-medium text-[var(--sf-text-secondary)]">
                               {[
                                 formatCourtSizeLabel(pitch.courtSize, locale),
                                 formatSurfaceLabel(pitch.surfaceType, locale),
@@ -737,13 +837,13 @@ export function ExploreClient({
                                 .join(" · ")}
                             </p>
 
-                            {/* Aligned day/night online rates directly in typography */}
-                            <dl className="inline-grid grid-cols-[auto_auto] gap-x-6 pt-0.5">
+                            {/* Aligned day/night online rates with hairline divider */}
+                            <dl className="inline-flex items-center gap-4 pt-0.5">
                               <div>
                                 <dt className="text-[11px] font-medium text-[var(--sf-text-secondary)]">
                                   {copy.s02DayRate}
                                 </dt>
-                                <dd className="sf-bidi-isolate sf-tabular text-sm font-bold text-[var(--sf-text)]">
+                                <dd className="sf-bidi-isolate sf-tabular text-sm font-extrabold text-[var(--sf-text)]">
                                   {formatRate(
                                     pitch.onlineDayPrice,
                                     locale,
@@ -753,11 +853,15 @@ export function ExploreClient({
                                   )}
                                 </dd>
                               </div>
+                              <span
+                                aria-hidden="true"
+                                className="h-7 w-px bg-[var(--sf-divider)]"
+                              />
                               <div>
                                 <dt className="text-[11px] font-medium text-[var(--sf-text-secondary)]">
                                   {copy.s02NightRate}
                                 </dt>
-                                <dd className="sf-bidi-isolate sf-tabular text-sm font-bold text-[var(--sf-text)]">
+                                <dd className="sf-bidi-isolate sf-tabular text-sm font-extrabold text-[var(--sf-text)]">
                                   {formatRate(
                                     pitch.onlineNightPrice,
                                     locale,
@@ -774,9 +878,12 @@ export function ExploreClient({
                             <Link
                               href={detailHref}
                               onClick={saveScrollPosition}
-                              className="sf-touch-target inline-flex w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-5 text-sm font-bold text-[var(--sf-on-action)] transition-colors duration-[var(--sf-duration-hover)] hover:bg-[var(--sf-action-hover)] sm:w-auto sm:whitespace-nowrap"
+                              className="sf-touch-target inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-5 text-sm font-bold text-[var(--sf-on-action)] transition-colors duration-[var(--sf-duration-hover)] hover:bg-[var(--sf-action-hover)] sm:w-auto sm:whitespace-nowrap"
                             >
-                              {copy.s02ViewPitchAndTimes}
+                              <span>{copy.s02ViewPitchAndTimes}</span>
+                              <span aria-hidden="true" className="text-xs rtl:rotate-180">
+                                →
+                              </span>
                             </Link>
                           </div>
                         </div>
@@ -819,7 +926,8 @@ export function ExploreClient({
               ) : null}
             </div>
           )}
-        </section>
+          </section>
+        </div>
       </div>
 
       {/* Mobile filter drawer */}
