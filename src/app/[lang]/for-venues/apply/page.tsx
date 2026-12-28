@@ -54,11 +54,11 @@ export default async function VenueApplicationPage({
       showReviewBanner={isReviewMode}
       isAuthenticated={userState.status === "authenticated"}
     >
-      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <div className="mx-auto max-w-[46rem] space-y-5 pb-6">
+      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <div className="mx-auto max-w-[44rem] space-y-5 pb-6">
           <Link
             href={localizePath(lang, "/for-venues")}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-3.5 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius-control)] px-2 text-sm font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
           >
             <span aria-hidden="true" className="rtl:rotate-180">
               ←
@@ -66,14 +66,18 @@ export default async function VenueApplicationPage({
             <span>{copy.backToForVenues}</span>
           </Link>
 
-          <div className="space-y-2">
-            <span className="inline-flex rounded-[var(--sf-radius-xs)] bg-[var(--sf-surface-selected)] px-2.5 py-1 text-xs font-bold text-[var(--sf-action)]">
-              {copy.eyebrow}
-            </span>
+          <div className="space-y-2 border-b border-[var(--sf-divider)] pb-5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+              <span
+                aria-hidden="true"
+                className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+              />
+              <span>{copy.eyebrow}</span>
+            </div>
             <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-3xl">
               {copy.title}
             </h1>
-            <p className="max-w-[60ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
+            <p className="max-w-[58ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
               {copy.subtitle}
             </p>
           </div>

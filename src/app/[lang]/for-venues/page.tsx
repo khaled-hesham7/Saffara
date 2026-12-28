@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { InlineAlert } from "@/components/suffara";
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
@@ -49,6 +48,21 @@ export default async function ForVenuesPage({
   const showReviewBanner =
     isDiscoveryFixtureBundleEnabled() && isReviewSurfaceEnabled();
 
+  // Compact illustrative daily-schedule preview (explicitly labeled illustrative; zero fake prices/metrics)
+  const previewRows = isEnglish
+    ? [
+        { time: "18:00 – 19:00", state: "Available", tone: "available" as const },
+        { time: "19:00 – 20:00", state: "Booked", tone: "booked" as const },
+        { time: "20:00 – 21:00", state: "Weekly", tone: "weekly" as const },
+        { time: "21:00 – 22:00", state: "Available", tone: "available" as const },
+      ]
+    : [
+        { time: "18:00 – 19:00", state: "متاح", tone: "available" as const },
+        { time: "19:00 – 20:00", state: "محجوز", tone: "booked" as const },
+        { time: "20:00 – 21:00", state: "حجز أسبوعي", tone: "weekly" as const },
+        { time: "21:00 – 22:00", state: "متاح", tone: "available" as const },
+      ];
+
   return (
     <PublicSiteShell
       locale={lang}
@@ -57,116 +71,122 @@ export default async function ForVenuesPage({
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
     >
-      {/* Opening Band — Same Floodlights A split treatment as Home */}
-      <section className="relative overflow-hidden bg-[var(--sf-campaign-bg)] text-[var(--sf-campaign-text)]">
-        <div className="mx-auto grid max-w-[var(--sf-container-public)] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-stretch">
-          <div className="relative z-10 flex flex-col justify-center gap-4 px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14 lg:pe-10">
-            <span className="inline-flex w-fit items-center gap-2 rounded-[var(--sf-radius-xs)] bg-[var(--sf-campaign-accent)] px-3 py-1 text-xs font-bold text-[var(--sf-campaign-on-accent)]">
-              {copy.s05TrialBadge}
-            </span>
+      {/* Distinct owner opening band — calm dark Floodlights typography + illustrative day-schedule preview */}
+      <section className="sf-on-dark-band bg-[var(--sf-campaign-bg)] text-white">
+        <div className="mx-auto grid max-w-[var(--sf-container-public)] grid-cols-1 gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-center lg:gap-12 lg:px-8 lg:py-20">
+          <div className="max-w-[38rem] space-y-5">
+            <div className="flex items-center gap-2.5 text-xs font-bold text-[#CBE2D8]">
+              <span
+                aria-hidden="true"
+                className="inline-block h-[2px] w-7 bg-[var(--sf-campaign-accent)]"
+              />
+              <span>{copy.s05TrialBadge}</span>
+            </div>
 
             <h1
               className={
                 isEnglish
-                  ? "font-[family-name:var(--font-barlow-condensed)] text-[2.375rem] font-bold leading-[1.06] text-white sm:text-[3.5rem]"
-                  : "text-[1.875rem] font-extrabold leading-[1.3] text-white sm:text-[2.75rem]"
+                  ? "font-[family-name:var(--font-barlow-condensed)] text-[2.75rem] font-bold leading-[1.02] text-white sm:text-[3.75rem]"
+                  : "text-[2.125rem] font-extrabold leading-[1.3] text-white sm:text-[3rem]"
               }
             >
               {copy.s05HeroTitle}
             </h1>
 
-            <p className="max-w-[50ch] text-sm leading-relaxed text-[#E1F2E9] sm:text-base">
+            <p className="max-w-[48ch] text-base leading-relaxed text-[#E1F2E9]">
               {copy.s05HeroSubtitle}
             </p>
 
-            {/* Connected primary owner application action (S06) */}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-4 pt-1">
               <Link
                 href={localizePath(lang, "/for-venues/apply")}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-5 text-sm font-bold text-[var(--sf-campaign-on-accent)] transition-opacity hover:opacity-90"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-6 text-sm font-extrabold text-[var(--sf-campaign-on-accent)] transition-opacity hover:opacity-90"
               >
-                {lang === "ar" ? "قدّم طلب تسجيل ملعبك" : "Apply to list your venue"}
+                {isEnglish ? "Apply to list your venue" : "قدّم طلب تسجيل ملعبك"}
               </Link>
               <Link
                 href={localizePath(lang, "/explore")}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[#25483F] bg-[var(--sf-pitch-950)] px-5 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-[#092C29]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#CBE2D8] underline-offset-4 hover:text-white hover:underline"
               >
-                {copy.s05HeroSecondaryCta}
+                <span>{copy.s05HeroSecondaryCta}</span>
+                <span aria-hidden="true" className="rtl:rotate-180">
+                  →
+                </span>
               </Link>
             </div>
           </div>
 
-          <div className="relative min-h-[12.5rem] overflow-hidden sm:min-h-[17rem] lg:min-h-[24rem]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/suffara/hero-floodlights.jpg"
-              alt={copy.s05HeroTitle}
-              className="h-full w-full object-cover object-center"
-            />
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 120 480"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute inset-y-0 hidden h-full w-20 text-[var(--sf-campaign-bg)] lg:block lg:start-0 rtl:scale-x-[-1]"
-            >
-              <path d="M0 0 H76 C12 140 8 340 0 480 Z" fill="currentColor" />
-              <path
-                d="M96 0 C32 144 26 344 16 480"
-                fill="none"
-                stroke="#CBFA53"
-                strokeWidth="2.5"
-                strokeOpacity="0.55"
-              />
-            </svg>
-          </div>
+          {/* Compact illustrative preview — clearly labeled illustrative, zero fake metrics/prices */}
+          <figure className="rounded-[var(--sf-radius-panel)] bg-white p-5 text-[var(--sf-text)]" style={{ boxShadow: "var(--sf-shadow-menu)" }}>
+            <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--sf-divider)] pb-3">
+              <figcaption className="text-xs font-bold text-[var(--sf-text)]">
+                {isEnglish ? "Example day schedule" : "مثال لجدول اليوم"}
+              </figcaption>
+              <span className="rounded-[var(--sf-radius-xs)] bg-[var(--sf-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sf-text-secondary)]">
+                {isEnglish ? "Illustrative" : "توضيحي"}
+              </span>
+            </div>
+
+            <ul className="divide-y divide-[var(--sf-divider)]">
+              {previewRows.map((row) => (
+                <li key={row.time} className="flex items-center justify-between gap-3 py-3 text-sm">
+                  <bdi dir="ltr" className="sf-tabular font-bold text-[var(--sf-text)]">
+                    {row.time}
+                  </bdi>
+                  <span
+                    className={
+                      row.tone === "available"
+                        ? "rounded-[var(--sf-radius-xs)] bg-[var(--sf-surface-selected)] px-2.5 py-1 text-xs font-bold text-[var(--sf-action)]"
+                        : row.tone === "weekly"
+                        ? "rounded-[var(--sf-radius-xs)] bg-[#FEF7E8] px-2.5 py-1 text-xs font-bold text-[#6E3B00]"
+                        : "rounded-[var(--sf-radius-xs)] bg-[var(--sf-canvas)] px-2.5 py-1 text-xs font-semibold text-[var(--sf-text-secondary)]"
+                    }
+                  >
+                    {row.state}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </figure>
         </div>
       </section>
 
-      {/* Clear honest trial & review status */}
-      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 pt-6 sm:px-6 lg:px-8">
-        <InlineAlert
-          tone="info"
-          title={copy.s05TrialBadge}
-          description={copy.s05TrialBody}
-        />
-      </div>
-
-      {/* Trial & Negotiated Terms (ZERO invented prices!) */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <div className="space-y-2.5 rounded-[var(--sf-radius-panel)] border-2 border-[var(--sf-action)] bg-[var(--sf-surface-selected)] p-6">
+      {/* Trial & Negotiated Terms — hairline-separated editorial columns (ZERO invented prices!) */}
+      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-2 md:gap-12">
+          <div className="space-y-2.5 border-t-2 border-[var(--sf-action)] pt-5">
             <span className="text-xs font-bold text-[var(--sf-action)]">
               {copy.s05TrialBadge}
             </span>
-            <h2 className="text-xl font-bold text-[var(--sf-text)]">
+            <h2 className="text-xl font-extrabold text-[var(--sf-text)] sm:text-2xl">
               {copy.s05TrialTitle}
             </h2>
-            <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+            <p className="max-w-[50ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
               {copy.s05TrialBody}
             </p>
           </div>
 
-          <div className="space-y-2.5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6">
+          <div className="space-y-2.5 border-t border-[var(--sf-divider)] pt-5">
             <span className="text-xs font-bold text-[var(--sf-text-secondary)]">
               {copy.s05HeroEyebrow}
             </span>
-            <h2 className="text-xl font-bold text-[var(--sf-text)]">
+            <h2 className="text-xl font-extrabold text-[var(--sf-text)] sm:text-2xl">
               {copy.s05TermsTitle}
             </h2>
-            <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+            <p className="max-w-[50ch] text-sm leading-relaxed text-[var(--sf-text-secondary)] sm:text-base">
               {copy.s05TermsBody}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Operational Benefits */}
-      <section className="border-y border-[var(--sf-divider)] bg-[var(--sf-surface)]">
-        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 lg:px-8">
-          <h2 className="mb-6 text-2xl font-bold text-[var(--sf-text)]">
+      {/* Operational Benefits — clean hairline typography */}
+      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+          <h2 className="mb-8 text-2xl font-extrabold text-[var(--sf-text)]">
             {copy.s05BenefitsHeading}
           </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-12 gap-y-8 sm:grid-cols-2">
             {[
               { title: copy.s05Benefit1Title, body: copy.s05Benefit1Body },
               { title: copy.s05Benefit2Title, body: copy.s05Benefit2Body },
@@ -175,10 +195,10 @@ export default async function ForVenuesPage({
             ].map((item) => (
               <div
                 key={item.title}
-                className="space-y-1.5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-5"
+                className="space-y-1.5 border-t border-[var(--sf-divider)] pt-4"
               >
                 <h3 className="text-base font-bold text-[var(--sf-text)]">{item.title}</h3>
-                <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+                <p className="max-w-[52ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]">
                   {item.body}
                 </p>
               </div>
@@ -188,50 +208,56 @@ export default async function ForVenuesPage({
       </section>
 
       {/* Onboarding Steps */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 lg:px-8">
-        <h2 className="mb-6 text-2xl font-bold text-[var(--sf-text)]">
-          {copy.s05StepsHeading}
-        </h2>
-        <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {[
-            { num: "01", title: copy.s05Step1Title, body: copy.s05Step1Body },
-            { num: "02", title: copy.s05Step2Title, body: copy.s05Step2Body },
-            { num: "03", title: copy.s05Step3Title, body: copy.s05Step3Body },
-          ].map((s) => (
-            <li
-              key={s.num}
-              className="space-y-2 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5"
-            >
-              <span className="sf-tabular inline-flex h-8 w-8 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] text-xs font-bold text-[var(--sf-action)]">
-                {s.num}
-              </span>
-              <h3 className="text-base font-bold text-[var(--sf-text)]">{s.title}</h3>
-              <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
-                {s.body}
-              </p>
-            </li>
-          ))}
-        </ol>
+      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-canvas)]">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+          <h2 className="mb-8 text-2xl font-extrabold text-[var(--sf-text)]">
+            {copy.s05StepsHeading}
+          </h2>
+          <ol className="grid grid-cols-1 gap-8 md:grid-cols-3 md:gap-10">
+            {[
+              { num: "01", title: copy.s05Step1Title, body: copy.s05Step1Body },
+              { num: "02", title: copy.s05Step2Title, body: copy.s05Step2Body },
+              { num: "03", title: copy.s05Step3Title, body: copy.s05Step3Body },
+            ].map((s) => (
+              <li
+                key={s.num}
+                className="space-y-2 border-t-2 border-[var(--sf-action)]/25 pt-4"
+              >
+                <span className="sf-tabular text-xs font-bold text-[var(--sf-action)]">
+                  {s.num}
+                </span>
+                <h3 className="text-base font-bold text-[var(--sf-text)]">{s.title}</h3>
+                <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+                  {s.body}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </div>
       </section>
 
-      {/* Concise FAQ */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 pb-12 sm:px-6 lg:px-8">
-        <h2 className="mb-5 text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
-          {copy.s05FaqHeading}
-        </h2>
-        <div className="divide-y divide-[var(--sf-divider)] rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]">
-          {[
-            { q: copy.s05Faq1Q, a: copy.s05Faq1A },
-            { q: copy.s05Faq2Q, a: copy.s05Faq2A },
-            { q: copy.s05Faq3Q, a: copy.s05Faq3A },
-          ].map((item) => (
-            <div key={item.q} className="space-y-1.5 p-5 sm:p-6">
-              <h3 className="text-base font-bold text-[var(--sf-text)]">{item.q}</h3>
-              <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]">
-                {item.a}
-              </p>
+      {/* Concise FAQ — calm single-column hairline list */}
+      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+          <div className="max-w-[46rem]">
+            <h2 className="mb-6 text-2xl font-extrabold text-[var(--sf-text)]">
+              {copy.s05FaqHeading}
+            </h2>
+            <div className="divide-y divide-[var(--sf-divider)] border-y border-[var(--sf-divider)]">
+              {[
+                { q: copy.s05Faq1Q, a: copy.s05Faq1A },
+                { q: copy.s05Faq2Q, a: copy.s05Faq2A },
+                { q: copy.s05Faq3Q, a: copy.s05Faq3A },
+              ].map((item) => (
+                <div key={item.q} className="space-y-1.5 py-5">
+                  <h3 className="text-base font-bold text-[var(--sf-text)]">{item.q}</h3>
+                  <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+                    {item.a}
+                  </p>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
         </div>
       </section>
     </PublicSiteShell>

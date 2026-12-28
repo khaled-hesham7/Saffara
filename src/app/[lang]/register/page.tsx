@@ -67,7 +67,7 @@ export default async function RegisterPage({
       showReviewBanner={isReviewMode}
       isAuthenticated={userState.status === "authenticated"}
     >
-      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+      <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
         <RegisterPlayerForm
           locale={lang}
           returnTo={safeReturnTo}

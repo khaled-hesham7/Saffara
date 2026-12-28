@@ -256,12 +256,19 @@ function RegisterPlayerFormSessionView({
   };
 
   return (
-    <section className="mx-auto max-w-[36rem] rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8 space-y-6">
+    <section
+      className="mx-auto max-w-[28rem] space-y-6 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
+      style={{ boxShadow: "var(--sf-shadow-nav)" }}
+    >
       <div className="space-y-2">
-        <p className="text-xs font-bold uppercase tracking-wide text-[var(--sf-action)]">
-          {copy.registerEyebrow}
-        </p>
-        <h1 className="text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
+        <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+          <span
+            aria-hidden="true"
+            className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+          />
+          <span>{copy.registerEyebrow}</span>
+        </div>
+        <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-[1.75rem]">
           {copy.registerTitle}
         </h1>
         <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
@@ -277,11 +284,16 @@ function RegisterPlayerFormSessionView({
         />
       ) : null}
 
-      <InlineAlert
-        tone="info"
-        title={copy.venueOwnerPrompt}
-        description={copy.venueOwnerGuidance}
-      />
+      <p className="border-t border-[var(--sf-divider)] pt-4 text-xs leading-relaxed text-[var(--sf-text-secondary)]">
+        <strong className="text-[var(--sf-text)]">{copy.venueOwnerPrompt} </strong>
+        {copy.venueOwnerGuidance}{" "}
+        <Link
+          href={localizePath(locale, "/for-venues/apply")}
+          className="font-bold text-[var(--sf-action)] underline underline-offset-4"
+        >
+          {copy.venueOwnerApplyLink}
+        </Link>
+      </p>
 
       {logoutNotice ? (
         <div role="alert" aria-live="polite">
@@ -392,7 +404,7 @@ function RegisterPlayerFormSessionView({
         <p>
           <Link
             href={localizePath(locale, "/explore")}
-            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
+            className="font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
           >
             {copy.browseGuestLink}
           </Link>
@@ -401,18 +413,9 @@ function RegisterPlayerFormSessionView({
           {copy.haveAccountPrompt}{" "}
           <Link
             href={localizePath(locale, "/login")}
-            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
+            className="font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
           >
             {copy.signInLink}
-          </Link>
-        </p>
-        <p className="text-[var(--sf-text-secondary)]">
-          {copy.venueOwnerPrompt}{" "}
-          <Link
-            href={localizePath(locale, "/for-venues/apply")}
-            className="font-bold text-[var(--sf-action)] underline-offset-2 hover:underline"
-          >
-            {copy.venueOwnerApplyLink}
           </Link>
         </p>
       </div>

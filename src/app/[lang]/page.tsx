@@ -54,10 +54,12 @@ export default async function HomePage({
   const venuesHref = localizePath(lang, "/for-venues");
 
   const cities = [
-    { key: "Cairo", label: lang === "ar" ? "القاهرة" : "Cairo", note: lang === "ar" ? "مدينة نصر · التجمع · المعادي" : "Nasr City · New Cairo · Maadi" },
-    { key: "Giza", label: lang === "ar" ? "الجيزة" : "Giza", note: lang === "ar" ? "الشيخ زايد · أكتوبر · الدقي" : "Sheikh Zayed · October · Dokki" },
-    { key: "Alexandria", label: lang === "ar" ? "الإسكندرية" : "Alexandria", note: lang === "ar" ? "سموحة · سيدي جابر · لوران" : "Smouha · Sidi Gaber · Laurent" },
+    { key: "Cairo", label: lang === "ar" ? "القاهرة" : "Cairo" },
+    { key: "Giza", label: lang === "ar" ? "الجيزة" : "Giza" },
+    { key: "Alexandria", label: lang === "ar" ? "الإسكندرية" : "Alexandria" },
   ];
+
+  const headlineLines = copy.s01HeroTitle.split("\n");
 
   return (
     <PublicSiteShell
@@ -67,93 +69,95 @@ export default async function HomePage({
       showReviewBanner={showReviewBanner}
       isAuthenticated={userState.status === "authenticated"}
     >
-      {/* HERO — Split Floodlights A composition: solid #092C29 text beside bright cropped night pitch */}
-      <section className="relative overflow-hidden bg-[var(--sf-campaign-bg)] text-[var(--sf-campaign-text)]">
-        <div className="mx-auto grid max-w-[var(--sf-container-public)] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-stretch">
-          {/* Text block: START side (right in AR, left in EN) */}
-          <div className="relative z-10 flex flex-col justify-center gap-3.5 px-4 pt-4 pb-4 sm:gap-5 sm:px-6 sm:py-10 lg:px-8 lg:py-14 lg:pe-10">
-            <div className="inline-flex w-fit items-center gap-2 rounded-[var(--sf-radius-xs)] bg-[var(--sf-pitch-950)] px-2.5 py-1 text-xs font-semibold text-[var(--sf-campaign-accent)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--sf-campaign-accent)]" aria-hidden="true" />
+      {/* S01 HERO — Single quiet full-bleed Cairo dusk photograph with open shadow behind type.
+          No scribbles, no duplicate CTAs, no brush underlines, one lime accent on Search only! */}
+      <section className="sf-on-dark-band relative flex min-h-[34rem] w-full flex-col justify-end overflow-hidden bg-[var(--sf-campaign-bg)] text-white sm:min-h-[36rem] lg:min-h-[38rem]">
+        {/* Full-bleed edge-to-edge photograph even at 1920px */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/suffara/hero-floodlights.jpg"
+            alt={
+              isEnglish
+                ? "Players walking onto a floodlit football pitch in Cairo at dusk"
+                : "لاعبون يدخلون ملعب كرة قدم مضاء بالكشافات في القاهرة عند الغروب"
+            }
+            className={
+              isEnglish
+                ? "h-full w-full scale-x-[-1] object-cover object-[28%_45%] sm:object-[25%_48%]"
+                : "h-full w-full object-cover object-[28%_45%] sm:object-[24%_48%]"
+            }
+          />
+          {/* Smooth atmospheric deep-emerald dusk gradient: rich dark shadow behind type, open over players */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#062320] via-[#062320]/70 to-[#062320]/45 lg:hidden"
+          />
+          <div
+            aria-hidden="true"
+            className={
+              isEnglish
+                ? "absolute inset-0 hidden bg-gradient-to-r from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15 lg:block"
+                : "absolute inset-0 hidden bg-gradient-to-l from-[#062320]/96 via-[#062320]/72 via-48% to-[#062320]/15 lg:block"
+            }
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#062320]/80 to-transparent"
+          />
+        </div>
+
+        {/* Hero foreground content inside compact 1280px grid */}
+        <div className="relative z-10 mx-auto flex w-full max-w-[var(--sf-container-public)] flex-col gap-6 px-4 pt-24 pb-8 sm:gap-7 sm:px-6 sm:pt-28 sm:pb-12 lg:px-8 lg:pt-32 lg:pb-14">
+          <div className="max-w-[38rem] space-y-4 sm:space-y-5">
+            {/* Restrained single pitch-line signature */}
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-[#CBE2D8] sm:text-sm">
+              <span
+                aria-hidden="true"
+                className="inline-block h-[2px] w-7 bg-[var(--sf-campaign-accent)]"
+              />
               <span>{copy.s01HeroEyebrow}</span>
             </div>
 
             <h1
               className={
                 isEnglish
-                  ? "font-[family-name:var(--font-barlow-condensed)] text-[2.65rem] font-bold leading-[1.02] tracking-[-0.01em] text-white sm:text-[3.75rem] lg:text-[4.25rem]"
-                  : "text-[2.125rem] font-extrabold leading-[1.28] text-white sm:text-[3.125rem] lg:text-[3.5rem]"
+                  ? "font-[family-name:var(--font-barlow-condensed)] text-[3rem] font-bold leading-[0.98] tracking-[-0.01em] text-white sm:text-[4rem] lg:text-[4.5rem]"
+                  : "text-[2.375rem] font-extrabold leading-[1.28] text-white sm:text-[3.5rem] lg:text-[4rem]"
               }
             >
-              {copy.s01HeroTitle}
+              {headlineLines.map((line, i) => (
+                <span key={i} className="block">
+                  {line}
+                </span>
+              ))}
             </h1>
 
-            <p className="max-w-[44ch] text-sm leading-relaxed text-[#E1F2E9] sm:text-base lg:text-lg">
+            <p className="max-w-[40ch] text-base leading-relaxed text-[#E3EFE9] sm:text-lg">
               {copy.s01HeroSubtitle}
             </p>
-
-            {/* Equal-weight audience actions: IDENTICAL lime fill, dark text, weight, width, height & states */}
-            <div className="grid grid-cols-2 gap-2.5 pt-1 sm:max-w-[26rem] sm:gap-3">
-              <Link
-                href={exploreHref}
-                className="flex min-h-[48px] w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-3 text-center text-sm font-bold text-[var(--sf-campaign-on-accent)] transition-opacity duration-[var(--sf-duration-hover)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-h-[52px] sm:px-5 sm:text-base"
-              >
-                {copy.s01CtaFindPitch}
-              </Link>
-              <Link
-                href={venuesHref}
-                className="flex min-h-[48px] w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-3 text-center text-sm font-bold text-[var(--sf-campaign-on-accent)] transition-opacity duration-[var(--sf-duration-hover)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-h-[52px] sm:px-5 sm:text-base"
-              >
-                {copy.s01CtaListVenue}
-              </Link>
-            </div>
           </div>
 
-          {/* Bright, deliberately cropped night-pitch photography with single Floodlights curve/arc accent */}
-          <div className="relative min-h-[11.5rem] overflow-hidden sm:min-h-[18rem] lg:min-h-[27rem]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/suffara/hero-floodlights.jpg"
-              alt={isEnglish ? "Players walking onto a floodlit pitch at night" : "لاعبون داخل ملعب كرة قدم مضاء بالكشافات ليلاً"}
-              className="h-full w-full object-cover object-center"
-            />
-            {/* Single graceful curved edge echo matching Floodlights A board (zero heavy overlay!) */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 120 480"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute inset-y-0 hidden h-full w-20 text-[var(--sf-campaign-bg)] lg:block lg:start-0 rtl:scale-x-[-1]"
-            >
-              <path d="M0 0 H76 C12 140 8 340 0 480 Z" fill="currentColor" />
-              <path
-                d="M96 0 C32 144 26 344 16 480"
-                fill="none"
-                stroke="#CBFA53"
-                strokeWidth="2.5"
-                strokeOpacity="0.55"
-              />
-            </svg>
-          </div>
-        </div>
-      </section>
-
-      {/* Compact labelled City & Sport search strip right at the transition into the light canvas */}
-      <section className="border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]">
-        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-4 sm:px-6 lg:px-8">
+          {/* Single flat elevated search surface — City + Sport (optional) + ONE lime action! */}
           <form
             action={exploreHref}
             method="get"
             aria-label={copy.s01QuickSearchLabel}
-            className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+            className="grid w-full max-w-[46rem] grid-cols-1 gap-3 rounded-[var(--sf-radius-panel)] bg-white p-3 text-[var(--sf-text)] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end sm:p-3.5"
+            style={{ boxShadow: "var(--sf-shadow-menu)" }}
           >
             <div className="space-y-1">
-              <label htmlFor="home-city" className="block text-xs font-semibold text-[var(--sf-text-secondary)]">
+              <label
+                htmlFor="home-city"
+                className="block px-1 text-[11px] font-bold text-[var(--sf-text-secondary)]"
+              >
                 {copy.s01QuickCityLabel}
               </label>
               <select
                 id="home-city"
                 name="city"
                 defaultValue=""
-                className="min-h-[44px] w-full rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-medium text-[var(--sf-text)]"
+                className="min-h-[44px] w-full rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 text-sm font-semibold text-[var(--sf-text)] hover:border-[var(--sf-action)] ltr:pe-9 rtl:bg-[position:left_0.65rem_center] rtl:pe-3 rtl:ps-9"
               >
                 <option value="">{copy.s01QuickAllCities}</option>
                 <option value="Cairo">{lang === "ar" ? "القاهرة" : "Cairo"}</option>
@@ -163,14 +167,17 @@ export default async function HomePage({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="home-sport" className="block text-xs font-semibold text-[var(--sf-text-secondary)]">
+              <label
+                htmlFor="home-sport"
+                className="block px-1 text-[11px] font-bold text-[var(--sf-text-secondary)]"
+              >
                 {copy.s01QuickSportLabel}
               </label>
               <select
                 id="home-sport"
                 name="sport_type"
                 defaultValue=""
-                className="min-h-[44px] w-full rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-canvas)] px-3 text-sm font-medium text-[var(--sf-text)]"
+                className="min-h-[44px] w-full rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 text-sm font-semibold text-[var(--sf-text)] hover:border-[var(--sf-action)] ltr:pe-9 rtl:bg-[position:left_0.65rem_center] rtl:pe-3 rtl:ps-9"
               >
                 <option value="">{copy.s01QuickAllSports}</option>
                 <option value="football">{lang === "ar" ? "كرة قدم" : "Football"}</option>
@@ -180,7 +187,7 @@ export default async function HomePage({
 
             <button
               type="submit"
-              className="min-h-[44px] rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-6 text-sm font-bold text-[var(--sf-on-action)] transition-colors hover:bg-[var(--sf-action-hover)] sm:whitespace-nowrap"
+              className="min-h-[48px] rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-7 text-sm font-extrabold text-[var(--sf-campaign-on-accent)] transition-opacity hover:opacity-90 sm:whitespace-nowrap sm:text-[15px]"
             >
               {copy.s01QuickSubmit}
             </button>
@@ -188,23 +195,35 @@ export default async function HomePage({
         </div>
       </section>
 
-      {/* Sports Discovery Section (Football & Padel with real generated sports photography) */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
-        <div className="mb-6 space-y-1.5">
-          <h2 className="text-2xl font-bold text-[var(--sf-text)]">
-            {copy.s01SportsHeading}
-          </h2>
-          <p className="max-w-[60ch] text-sm text-[var(--sf-text-secondary)]">
-            {copy.s01SportsSubheading}
-          </p>
+      {/* ONE quiet discovery section: Football & Padel + simple city links (NO second wall of photos!) */}
+      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-1.5">
+            <h2 className="text-2xl font-bold text-[var(--sf-text)] sm:text-[1.75rem]">
+              {copy.s01SportsHeading}
+            </h2>
+            <p className="max-w-[56ch] text-sm text-[var(--sf-text-secondary)] sm:text-base">
+              {copy.s01SportsSubheading}
+            </p>
+          </div>
+
+          <Link
+            href={exploreHref}
+            className="inline-flex min-h-[44px] w-fit items-center gap-1.5 text-sm font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
+          >
+            <span>{isEnglish ? "Browse all pitches" : "تصفّح كل الملاعب"}</span>
+            <span aria-hidden="true" className="rtl:rotate-180">
+              →
+            </span>
+          </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <Link
             href={buildExploreHref(lang, { sportType: "football" })}
-            className="group overflow-hidden rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] transition-colors hover:border-[var(--sf-action)]"
+            className="group block space-y-3"
           >
-            <div className="aspect-[16/9] w-full overflow-hidden bg-[var(--sf-surface-selected)]">
+            <div className="aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-media)] bg-[var(--sf-surface-selected)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/suffara/sport-football.jpg"
@@ -212,26 +231,26 @@ export default async function HomePage({
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
               />
             </div>
-            <div className="space-y-1.5 p-5">
-              <div className="flex items-center justify-between gap-3">
+            <div className="flex items-baseline justify-between gap-4 px-0.5">
+              <div className="space-y-1">
                 <h3 className="text-lg font-bold text-[var(--sf-text)] group-hover:text-[var(--sf-action)]">
                   {copy.s01FootballTitle}
                 </h3>
-                <span aria-hidden="true" className="text-lg font-bold text-[var(--sf-action)] rtl:rotate-180">
-                  →
-                </span>
+                <p className="text-sm text-[var(--sf-text-secondary)]">
+                  {copy.s01FootballDesc}
+                </p>
               </div>
-              <p className="text-sm text-[var(--sf-text-secondary)]">
-                {copy.s01FootballDesc}
-              </p>
+              <span aria-hidden="true" className="text-lg font-bold text-[var(--sf-action)] rtl:rotate-180">
+                →
+              </span>
             </div>
           </Link>
 
           <Link
             href={buildExploreHref(lang, { sportType: "padel" })}
-            className="group overflow-hidden rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] transition-colors hover:border-[var(--sf-action)]"
+            className="group block space-y-3"
           >
-            <div className="aspect-[16/9] w-full overflow-hidden bg-[var(--sf-surface-selected)]">
+            <div className="aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-media)] bg-[var(--sf-surface-selected)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/suffara/sport-padel.jpg"
@@ -239,106 +258,95 @@ export default async function HomePage({
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
               />
             </div>
-            <div className="space-y-1.5 p-5">
-              <div className="flex items-center justify-between gap-3">
+            <div className="flex items-baseline justify-between gap-4 px-0.5">
+              <div className="space-y-1">
                 <h3 className="text-lg font-bold text-[var(--sf-text)] group-hover:text-[var(--sf-action)]">
                   {copy.s01PadelTitle}
                 </h3>
-                <span aria-hidden="true" className="text-lg font-bold text-[var(--sf-action)] rtl:rotate-180">
-                  →
-                </span>
+                <p className="text-sm text-[var(--sf-text-secondary)]">
+                  {copy.s01PadelDesc}
+                </p>
               </div>
-              <p className="text-sm text-[var(--sf-text-secondary)]">
-                {copy.s01PadelDesc}
-              </p>
+              <span aria-hidden="true" className="text-lg font-bold text-[var(--sf-action)] rtl:rotate-180">
+                →
+              </span>
             </div>
           </Link>
         </div>
+
+        {/* Simple, restrained city links below sports (NO bulky photo wall!) */}
+        <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--sf-divider)] pt-6">
+          <span className="text-sm font-bold text-[var(--sf-text-secondary)]">
+            {copy.s01CitiesHeading}:
+          </span>
+          {cities.map((c) => (
+            <Link
+              key={c.key}
+              href={buildExploreHref(lang, { city: c.key })}
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-base font-bold text-[var(--sf-text)] underline-offset-4 hover:text-[var(--sf-action)] hover:underline"
+            >
+              <span>{c.label}</span>
+              <span aria-hidden="true" className="text-sm text-[var(--sf-action)] rtl:rotate-180">
+                →
+              </span>
+            </Link>
+          ))}
+        </div>
       </section>
 
-      {/* Quick City Entry Points (opens Explore pre-filtered — zero fake inventory claims) */}
-      <section className="border-y border-[var(--sf-divider)] bg-[var(--sf-surface)]">
-        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 lg:px-8">
-          <div className="mb-5 space-y-1">
-            <h2 className="text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
-              {copy.s01CitiesHeading}
+      {/* Hairline-divided 3-step explanation (editorial typography, zero boxy card clutter) */}
+      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+          <div className="mb-8 space-y-1">
+            <h2 className="text-2xl font-bold text-[var(--sf-text)]">
+              {copy.s01HowHeading}
             </h2>
-            <p className="text-sm text-[var(--sf-text-secondary)]">
-              {copy.s01CitiesSubheading}
+            <p className="max-w-[58ch] text-sm text-[var(--sf-text-secondary)]">
+              {copy.s01HowSubheading}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {cities.map((c) => (
-              <Link
-                key={c.key}
-                href={buildExploreHref(lang, { city: c.key })}
-                className="flex flex-col justify-between gap-1.5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-4 transition-colors hover:border-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
+          <ol className="grid grid-cols-1 gap-8 md:grid-cols-3 md:gap-10">
+            {[
+              { num: "01", title: copy.s01Step1Title, body: copy.s01Step1Body },
+              { num: "02", title: copy.s01Step2Title, body: copy.s01Step2Body },
+              { num: "03", title: copy.s01Step3Title, body: copy.s01Step3Body },
+            ].map((step) => (
+              <li
+                key={step.num}
+                className="space-y-2 border-t-2 border-[var(--sf-action)]/25 pt-4"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-base font-bold text-[var(--sf-text)]">{c.label}</span>
-                  <span aria-hidden="true" className="font-bold text-[var(--sf-action)] rtl:rotate-180">
-                    →
-                  </span>
-                </div>
-                <span className="text-xs text-[var(--sf-text-secondary)]">{c.note}</span>
-              </Link>
+                <span className="sf-tabular text-xs font-bold text-[var(--sf-action)]">
+                  {step.num}
+                </span>
+                <h3 className="text-base font-bold text-[var(--sf-text)]">{step.title}</h3>
+                <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+                  {step.body}
+                </p>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
 
-      {/* Short Phone-Confirmation Explanation + Venue Invitation */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
-        <div className="mb-6 space-y-1">
-          <h2 className="text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
-            {copy.s01HowHeading}
-          </h2>
-          <p className="max-w-[60ch] text-sm text-[var(--sf-text-secondary)]">
-            {copy.s01HowSubheading}
-          </p>
-        </div>
-
-        <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {[
-            { num: "01", title: copy.s01Step1Title, body: copy.s01Step1Body },
-            { num: "02", title: copy.s01Step2Title, body: copy.s01Step2Body },
-            { num: "03", title: copy.s01Step3Title, body: copy.s01Step3Body },
-          ].map((step) => (
-            <li
-              key={step.num}
-              className="space-y-2 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5"
-            >
-              <span className="sf-tabular inline-flex h-8 w-8 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] text-xs font-bold text-[var(--sf-action)]">
-                {step.num}
-              </span>
-              <h3 className="text-base font-bold text-[var(--sf-text)]">{step.title}</h3>
-              <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">
-                {step.body}
-              </p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {/* Concise Venue Owner Invitation (no repeated stock image!) */}
-      <section className="mx-auto max-w-[var(--sf-container-public)] px-4 pb-12 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-5 rounded-[var(--sf-radius-media)] bg-[var(--sf-campaign-bg)] p-6 text-[var(--sf-campaign-text)] sm:flex-row sm:items-center sm:justify-between sm:p-8">
-          <div className="space-y-2">
-            <span className="inline-flex rounded-[var(--sf-radius-xs)] bg-[var(--sf-campaign-accent)] px-2.5 py-0.5 text-xs font-bold text-[var(--sf-campaign-on-accent)]">
+      {/* Calm owner invitation band (quiet typographic row, no second lime slab!) */}
+      <section className="border-t border-[var(--sf-divider)] bg-[var(--sf-canvas)]">
+        <div className="mx-auto flex max-w-[var(--sf-container-public)] flex-col gap-5 px-4 py-12 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-14 lg:px-8">
+          <div className="space-y-1.5">
+            <p className="text-xs font-bold text-[var(--sf-action)]">
               {copy.s05TrialBadge}
-            </span>
-            <h2 className="text-xl font-bold text-white sm:text-2xl">
+            </p>
+            <h2 className="text-xl font-bold text-[var(--sf-text)] sm:text-2xl">
               {copy.s01OwnerBandTitle}
             </h2>
-            <p className="max-w-[54ch] text-sm leading-relaxed text-[#E1F2E9]">
+            <p className="max-w-[54ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]">
               {copy.s01OwnerBandBody}
             </p>
           </div>
 
           <Link
             href={venuesHref}
-            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-6 text-sm font-bold text-[var(--sf-campaign-on-accent)] transition-opacity hover:opacity-90"
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-6 text-sm font-bold text-[var(--sf-on-action)] transition-colors hover:bg-[var(--sf-action-hover)]"
           >
             <span>{copy.s01OwnerBandCta}</span>
             <span aria-hidden="true" className="rtl:rotate-180">

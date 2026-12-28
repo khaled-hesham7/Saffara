@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useSyncExternalStore } from "react";
+import { twMerge } from "tailwind-merge";
 import {
   LOCALE_METADATA,
   getAlternateLocale,
@@ -13,6 +14,7 @@ import { switchLocaleHref } from "@/i18n/routing";
 interface LocaleSwitcherProps {
   currentLocale: Locale;
   label: string;
+  className?: string;
 }
 
 function subscribeHash(onStoreChange: () => void) {
@@ -30,7 +32,11 @@ function getServerHashSnapshot(): string {
   return "";
 }
 
-export function LocaleSwitcher({ currentLocale, label }: LocaleSwitcherProps) {
+export function LocaleSwitcher({
+  currentLocale,
+  label,
+  className,
+}: LocaleSwitcherProps) {
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
   const hash = useSyncExternalStore(
@@ -50,7 +56,10 @@ export function LocaleSwitcher({ currentLocale, label }: LocaleSwitcherProps) {
       lang={targetMeta.code}
       dir={targetMeta.dir}
       aria-label={`${label}: ${targetMeta.nativeName}`}
-      className="sf-touch-target inline-flex items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] transition-colors duration-[var(--sf-duration-hover)] hover:bg-[var(--sf-surface-selected)]"
+      className={twMerge(
+        "sf-touch-target inline-flex items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] transition-colors duration-[var(--sf-duration-hover)] hover:bg-[var(--sf-surface-selected)]",
+        className
+      )}
     >
       {targetMeta.nativeName}
     </Link>

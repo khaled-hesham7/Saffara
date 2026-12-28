@@ -571,7 +571,7 @@ export function VenueApplicationForm({
     <form
       onSubmit={handleReviewStep}
       noValidate
-      className="mx-auto max-w-[46rem] space-y-6"
+      className="mx-auto max-w-[44rem] space-y-8 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-8"
     >
       {submitBanner ? (
         <InlineAlert
@@ -582,8 +582,8 @@ export function VenueApplicationForm({
       ) : null}
 
       {/* Section 1: Owner credentials & private contact */}
-      <fieldset className="space-y-4 rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6">
-        <legend className="px-1 text-lg font-bold text-[var(--sf-text)]">
+      <fieldset className="space-y-4">
+        <legend className="text-lg font-extrabold text-[var(--sf-text)]">
           {copy.ownerSectionTitle}
         </legend>
         <p className="text-xs leading-relaxed text-[var(--sf-text-secondary)]">
@@ -673,11 +673,12 @@ export function VenueApplicationForm({
         </div>
       </fieldset>
 
-      {/* Section 2: Venue information (public) */}
-      <fieldset className="space-y-4 rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6">
-        <legend className="px-1 text-lg font-bold text-[var(--sf-text)]">
-          {copy.venueSectionTitle}
-        </legend>
+      {/* Section 2: Venue information (public) — hairline sits ABOVE legend, never strikes through */}
+      <div className="border-t border-[var(--sf-divider)] pt-6">
+        <fieldset className="space-y-4">
+          <legend className="mb-1 text-lg font-extrabold text-[var(--sf-text)]">
+            {copy.venueSectionTitle}
+          </legend>
         <p className="text-xs leading-relaxed text-[var(--sf-text-secondary)]">
           {copy.venueSectionNote}
         </p>
@@ -804,11 +805,14 @@ export function VenueApplicationForm({
         </div>
       </fieldset>
 
-      {/* Section 3: Optional plan preference & logo upload */}
-      <fieldset className="space-y-4 rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6">
-        <legend className="px-1 text-lg font-bold text-[var(--sf-text)]">
-          {copy.preferencesSectionTitle}
-        </legend>
+      </div>
+
+      {/* Section 3: Optional plan preference & logo upload — hairline sits ABOVE legend, never strikes through */}
+      <div className="border-t border-[var(--sf-divider)] pt-6">
+        <fieldset className="space-y-4">
+          <legend className="mb-1 text-lg font-extrabold text-[var(--sf-text)]">
+            {copy.preferencesSectionTitle}
+          </legend>
 
         <SelectField
           id={fieldIdFor("preferred_plan")}
@@ -895,12 +899,13 @@ export function VenueApplicationForm({
           ) : null}
         </div>
       </fieldset>
+      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button type="submit" variant="primary">
+      <div className="flex flex-col-reverse gap-3 border-t border-[var(--sf-divider)] pt-6 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-[var(--sf-text-secondary)]">{copy.trialTitle}</p>
+        <Button type="submit" variant="primary" size="lg" className="w-full sm:w-auto">
           {copy.reviewStepButton}
         </Button>
-        <p className="text-xs text-[var(--sf-text-secondary)]">{copy.trialTitle}</p>
       </div>
     </form>
   );

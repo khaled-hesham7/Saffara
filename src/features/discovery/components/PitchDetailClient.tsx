@@ -478,12 +478,12 @@ export function PitchDetailClient({
   };
 
   return (
-    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
+    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 pt-5 pb-28 sm:px-6 sm:pt-7 lg:px-8 lg:py-8">
       {/* Back navigation restoring validated Explore filters & pagination */}
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
         <Link
           href={safeBackHref}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-3.5 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius-control)] px-2 text-sm font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
         >
           <span aria-hidden="true" className="rtl:rotate-180">
             ←
@@ -491,7 +491,7 @@ export function PitchDetailClient({
           <span>{copy.s04BackToExplore}</span>
         </Link>
 
-        <span className="rounded-[var(--sf-radius-xs)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--sf-text)]">
+        <span className="text-xs font-bold text-[var(--sf-action)]">
           {formatSportLabel(pitch.sportType, locale)}
           {pitch.courtSize ? ` · ${formatCourtSizeLabel(pitch.courtSize, locale)}` : ""}
         </span>
@@ -508,10 +508,7 @@ export function PitchDetailClient({
         {/* 1. Title, 1-tap mobile jumps & compact gallery */}
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
           <div className="space-y-1.5">
-            <h1
-              dir="auto"
-              className="text-xl font-bold leading-snug text-[var(--sf-text)] sm:text-3xl"
-            >
+            <h1 className="text-xl font-bold leading-snug text-[var(--sf-text)] sm:text-3xl">
               <MixedTitle text={pitch.name} />
             </h1>
             <p className="text-xs text-[var(--sf-text-secondary)] sm:text-sm">
@@ -544,10 +541,10 @@ export function PitchDetailClient({
             </div>
           </div>
 
-          {/* Gallery */}
+          {/* Gallery — restrained borderless frame */}
           <section
             aria-label={copy.s04GalleryLabel}
-            className="overflow-hidden rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]"
+            className="overflow-hidden rounded-[var(--sf-radius-media)] bg-[var(--sf-surface)]"
           >
             <div className="relative aspect-[16/9] w-full bg-[var(--sf-surface-selected)] sm:aspect-[16/10]">
               {activeImage ? (
@@ -621,10 +618,10 @@ export function PitchDetailClient({
           </section>
         </div>
 
-        {/* 2. Call & Availability Panel (DOM #2 on phone = right after gallery; sticky end rail on desktop) */}
+        {/* 2. Call & Availability Panel (DOM #2 on phone = right after gallery; never height-clipped on desktop!) */}
         <aside
           aria-labelledby="s04-times-heading"
-          className="space-y-4 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 sm:p-5 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-20 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
+          className="space-y-4 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 sm:p-5 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-20"
           style={{ boxShadow: "var(--sf-shadow-nav)" }}
         >
           <div className="space-y-1 border-b border-[var(--sf-divider)] pb-3">
@@ -1053,11 +1050,11 @@ export function PitchDetailClient({
           </div>
         </aside>
 
-        {/* 3. Full Specifications, Amenities & Address (DOM #3 on phone = after times & contact; below gallery on desktop) */}
-        <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
-          <section className="rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6 space-y-5">
+        {/* 3. Full Specifications, Amenities & Address — calm hairline rhythm (zero nested box grids!) */}
+        <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-2">
+          <section className="space-y-5 border-t border-[var(--sf-divider)] pt-6">
             <div className="space-y-2">
-              <h2 className="text-lg font-bold text-[var(--sf-text)]">
+              <h2 className="text-lg font-extrabold text-[var(--sf-text)]">
                 {copy.s04DetailsHeading}
               </h2>
               {pitch.description ? (
@@ -1070,7 +1067,7 @@ export function PitchDetailClient({
               ) : null}
             </div>
 
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
               <SpecCell
                 label={copy.s04OperatingHours}
                 value={
@@ -1129,7 +1126,7 @@ export function PitchDetailClient({
             </dl>
 
             {pitch.amenities.length > 0 ? (
-              <div className="space-y-2 border-t border-[var(--sf-divider)] pt-4">
+              <div className="space-y-2.5 border-t border-[var(--sf-divider)] pt-5">
                 <h3 className="text-sm font-bold text-[var(--sf-text)]">
                   {copy.s04AmenitiesHeading}
                 </h3>
@@ -1137,7 +1134,7 @@ export function PitchDetailClient({
                   {pitch.amenities.map((a) => (
                     <li
                       key={a}
-                      className="rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 py-1.5 text-xs font-semibold text-[var(--sf-text)]"
+                      className="rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] px-3 py-1.5 text-xs font-semibold text-[var(--sf-text)]"
                     >
                       {formatAmenityLabel(a, locale)}
                     </li>
@@ -1147,12 +1144,12 @@ export function PitchDetailClient({
             ) : null}
           </section>
 
-          <section className="rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-5 sm:p-6 space-y-2">
-            <h2 className="text-lg font-bold text-[var(--sf-text)]">
+          <section className="space-y-2 border-t border-[var(--sf-divider)] pt-6">
+            <h2 className="text-lg font-extrabold text-[var(--sf-text)]">
               {copy.s04VenueHeading}
             </h2>
-            <p dir="auto" className="text-sm font-semibold text-[var(--sf-text)]">
-              <bdi>{pitch.venue.name ?? copy.unavailableValue}</bdi>
+            <p className="text-sm font-bold text-[var(--sf-text)]">
+              <bdi dir="auto">{pitch.venue.name ?? copy.unavailableValue}</bdi>
             </p>
             <p className="text-sm text-[var(--sf-text-secondary)]">
               <span>{formatCityLabel(pitch.venue.city, locale)}</span>
@@ -1174,6 +1171,57 @@ export function PitchDetailClient({
           </section>
         </div>
       </div>
+
+      {/* Compact safe-area mobile sticky summary & jump bar — visible below lg only.
+          Keeps a SINGLE authoritative tel: CTA next to the venue-confirms disclaimer in #s04-contact-section! */}
+      {dialable && pitch.venue.phone ? (
+        <div
+          className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--sf-divider)] bg-[var(--sf-surface)]/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-sm lg:hidden"
+          style={{ boxShadow: "0 -4px 16px rgba(9,44,41,0.08)" }}
+        >
+          <div className="mx-auto flex max-w-[var(--sf-container-public)] items-center justify-between gap-3">
+            <div className="min-w-0">
+              {isSelectionVerifiedAndCallReady && selectedSlot ? (
+                <>
+                  <p className="truncate text-xs font-bold text-[var(--sf-text)]">
+                    <bdi dir="ltr" className="sf-tabular">
+                      {formatTime(selectedSlot.startTime, locale, "player")} –{" "}
+                      {formatTime(selectedSlot.endTime, locale, "player")}
+                    </bdi>
+                  </p>
+                  <p className="sf-bidi-isolate sf-tabular text-[11px] font-bold text-[var(--sf-action)]">
+                    {formatOnlineRate(
+                      selectedSlot.onlinePrice,
+                      locale,
+                      copy.freePriceLabel,
+                      copy.unavailableValue
+                    )}
+                  </p>
+                </>
+              ) : (
+                <p className="truncate text-xs font-semibold text-[var(--sf-text-secondary)]">
+                  {copy.s04CallGeneralCta}
+                </p>
+              )}
+            </div>
+            <a
+              href={isSelectionVerifiedAndCallReady ? "#s04-contact-section" : "#s04-times-heading"}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--sf-radius-control)] bg-[var(--sf-call)] px-4 text-xs font-bold text-[var(--sf-on-call)] whitespace-nowrap hover:opacity-95"
+            >
+              <span>
+                {isSelectionVerifiedAndCallReady
+                  ? locale === "ar"
+                    ? "كمّل للاتصال"
+                    : "Continue to call"
+                  : copy.s04JumpToTimes}
+              </span>
+              <span aria-hidden="true" className="text-[var(--sf-accent)] rtl:rotate-180">
+                →
+              </span>
+            </a>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1186,7 +1234,7 @@ function SpecCell({
   value: React.ReactNode;
 }) {
   return (
-    <div className="rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-3">
+    <div className="border-t border-[var(--sf-divider)] pt-2.5">
       <dt className="text-[11px] font-medium text-[var(--sf-text-secondary)]">
         {label}
       </dt>

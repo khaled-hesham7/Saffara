@@ -23,11 +23,11 @@ export interface PublicSiteShellProps {
 }
 
 /**
- * Custom Floodlights (D31) public shell for S01, S02, S04, and S05.
- * Visually independent from TailAdmin dashboard views.
- * - Real <Link> navigation only (zero links to unfinished M07/M08 routes).
- * - Equal-weight primary audience actions (Find a pitch & List your venue)
- *   visible on both desktop and narrow phones without burying inside a menu.
+ * Redesigned Floodlights public shell (S01–S08):
+ * - Single compact header row on BOTH desktop and mobile (zero double stacked bars!).
+ * - Transparent dusk overlay header on Home; calm solid surface header on inner pages.
+ * - Direct owner entry ("سجّل ملعبك" / "List venue") stays visible on mobile without opening a menu.
+ * - Clean, quiet footer with zero duplicated marketing copy.
  */
 export function PublicSiteShell({
   locale,
@@ -41,6 +41,8 @@ export function PublicSiteShell({
   const authCopy = getAuthCopy(locale);
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const isHomeHeroHeader = activeRoute === "home";
 
   // Sync cross-tab sign-in / sign-out cleanly without transmitting any account data
   useEffect(() => {
@@ -68,13 +70,27 @@ export function PublicSiteShell({
       fallback={
         <Link
           href={locale === "ar" ? "/en" : "/"}
-          className="sf-touch-target inline-flex items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-3 text-xs font-semibold text-[var(--sf-text)]"
+          className={twMerge(
+            "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-xs font-bold transition-colors",
+            isHomeHeroHeader
+              ? "text-white/90 hover:bg-white/10 hover:text-white"
+              : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+          )}
         >
-          {locale === "ar" ? "English" : "العربية"}
+          {locale === "ar" ? "EN" : "ع"}
         </Link>
       }
     >
-      <LocaleSwitcher currentLocale={locale} label={switchLabel} />
+      <LocaleSwitcher
+        currentLocale={locale}
+        label={switchLabel}
+        className={twMerge(
+          "border-0 bg-transparent px-2.5 text-xs font-bold shadow-none",
+          isHomeHeroHeader
+            ? "text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-white"
+            : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+        )}
+      />
     </Suspense>
   );
 
@@ -83,241 +99,221 @@ export function PublicSiteShell({
       {showReviewBanner ? (
         <div
           role="note"
-          className="border-b border-[var(--sf-warning)] bg-[var(--sf-surface)] px-3 py-1.5 text-center text-[11px] leading-snug text-[var(--sf-warning)]"
+          className="relative z-30 border-b border-[var(--sf-warning)]/30 bg-[#FEF7E8] px-3 py-1.5 text-center text-[11px] leading-snug text-[#6E3B00]"
         >
-          <span className="font-bold">{copy.reviewBannerTitle}: </span>
+          <span className="font-bold">{copy.reviewBannerTitle} · </span>
           <span>{copy.reviewBannerBody}</span>
         </div>
       ) : null}
 
+      <div className="relative flex flex-1 flex-col">
       <header
-        className="sticky top-0 z-[var(--sf-z-header)] border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]"
-        style={{ boxShadow: "var(--sf-shadow-nav)" }}
+        className={twMerge(
+          "z-[var(--sf-z-header)] w-full",
+          isHomeHeroHeader
+            ? "absolute inset-x-0 top-0 bg-transparent text-white"
+            : "sticky top-0 border-b border-[var(--sf-divider)] bg-[var(--sf-surface)]/95 backdrop-blur-sm text-[var(--sf-text)]"
+        )}
       >
-        <div className="mx-auto flex max-w-[var(--sf-container-public)] flex-col gap-2 px-4 py-2 sm:px-6 sm:py-2.5 lg:px-8">
-          <div className="flex items-center justify-between gap-2.5">
-            {/* Brand mark + mobile drawer trigger */}
-            <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                aria-label={copy.navMenuOpen}
-                onClick={() => setDrawerOpen(true)}
-                className="sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)] lg:hidden"
-              >
-                <MenuIcon className="h-5 w-5" />
-              </button>
+        <div className="mx-auto flex h-16 max-w-[var(--sf-container-public)] items-center justify-between gap-1.5 px-3 sm:h-[4.5rem] sm:gap-2 sm:px-6 lg:px-8">
+          {/* START: Mobile menu + Brand mark */}
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-5">
+            <button
+              type="button"
+              aria-label={copy.navMenuOpen}
+              onClick={() => setDrawerOpen(true)}
+              className={twMerge(
+                "sf-touch-target inline-flex shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] transition-colors lg:hidden",
+                isHomeHeroHeader
+                  ? "text-white hover:bg-white/10 focus-visible:outline-white"
+                  : "text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+              )}
+            >
+              <MenuIcon className="h-5 w-5" />
+            </button>
 
-              <Link
-                href={homeHref}
-                className="inline-flex min-h-[44px] items-center gap-2.5 rounded-[var(--sf-radius-control)] pe-2 transition-opacity duration-[var(--sf-duration-hover)] hover:opacity-90"
+            <Link
+              href={homeHref}
+              className={twMerge(
+                "inline-flex min-h-[44px] items-center gap-2.5 rounded-[var(--sf-radius-control)] pe-1 transition-opacity hover:opacity-90",
+                isHomeHeroHeader ? "focus-visible:outline-white" : ""
+              )}
+            >
+              <span
+                className={twMerge(
+                  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--sf-radius-control)]",
+                  isHomeHeroHeader
+                    ? "bg-[var(--sf-campaign-accent)] text-[var(--sf-campaign-on-accent)]"
+                    : "bg-[var(--sf-call)] text-[var(--sf-accent)]"
+                )}
               >
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-call)] text-[var(--sf-accent)]">
-                  <WhistleMark className="h-5 w-5" />
-                </span>
-                <span className="flex flex-col leading-none">
-                  <span
-                    lang="en"
-                    className="sf-bidi-isolate text-base font-extrabold tracking-tight text-[var(--sf-text)]"
-                  >
-                    Suffara
-                  </span>
-                  <span className="mt-1 hidden text-[11px] font-medium text-[var(--sf-text-secondary)] sm:block">
-                    {locale === "ar" ? "صفّارة" : "Egypt sports discovery"}
-                  </span>
-                </span>
-              </Link>
-            </div>
+                <WhistleMark className="h-[18px] w-[18px]" />
+              </span>
+              <span
+                lang="en"
+                className={twMerge(
+                  "sf-bidi-isolate text-[15px] font-extrabold tracking-tight sm:text-lg",
+                  isHomeHeroHeader ? "text-white" : "text-[var(--sf-text)]"
+                )}
+              >
+                Suffara
+              </span>
+            </Link>
 
-            {/* Desktop equal-weight primary navigation (identical weight on Home; active indication elsewhere) */}
-            <nav aria-label={copy.navMainAria} className="hidden items-center gap-2.5 lg:flex">
+            {/* Desktop primary navigation — quiet text link (no crowded boxes!) */}
+            <nav aria-label={copy.navMainAria} className="hidden items-center gap-1 lg:flex">
               <Link
                 href={exploreHref}
                 aria-current={activeRoute === "explore" ? "page" : undefined}
                 className={twMerge(
-                  "sf-touch-target inline-flex min-w-[10.5rem] items-center justify-center rounded-[var(--sf-radius-control)] border px-5 text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
-                  activeRoute === "explore"
-                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
-                    : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+                  "inline-flex min-h-[44px] items-center rounded-[var(--sf-radius-control)] px-3.5 text-sm font-semibold transition-colors",
+                  isHomeHeroHeader
+                    ? "text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-white"
+                    : activeRoute === "explore"
+                    ? "bg-[var(--sf-surface-selected)] text-[var(--sf-action)]"
+                    : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
                 )}
               >
                 {copy.navExplore}
               </Link>
-              <Link
-                href={venuesHref}
-                aria-current={activeRoute === "for-venues" ? "page" : undefined}
-                className={twMerge(
-                  "sf-touch-target inline-flex min-w-[10.5rem] items-center justify-center rounded-[var(--sf-radius-control)] border px-5 text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
-                  activeRoute === "for-venues"
-                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
-                    : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
-                )}
-              >
-                {copy.navForVenues}
-              </Link>
             </nav>
-
-            {/* Auth entry + Locale switch */}
-            <div className="flex shrink-0 items-center gap-2">
-              {isAuthenticated ? (
-                <Link
-                  href={loginHref}
-                  className="sf-touch-target hidden items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface-selected)] px-3 text-xs font-bold text-[var(--sf-action)] hover:bg-[var(--sf-surface)] sm:inline-flex"
-                >
-                  {authCopy.navAccountLabel}
-                </Link>
-              ) : (
-                <Link
-                  href={loginHref}
-                  aria-current={activeRoute === "login" ? "page" : undefined}
-                  className="sf-touch-target hidden items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-3 text-xs font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)] sm:inline-flex"
-                >
-                  {authCopy.navSignIn}
-                </Link>
-              )}
-              {languageControl}
-            </div>
           </div>
 
-          {/* Mobile & tablet primary links (omitted on Home so hero buttons are NOT duplicated above the fold) */}
-          {activeRoute !== "home" ? (
-            <nav
-              aria-label={copy.navMainAria}
-              className="grid grid-cols-2 gap-2 lg:hidden"
+          {/* END: Distinct owner entry (always visible, even on 360px/390px!) + Auth + Locale */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <Link
+              href={venuesHref}
+              aria-current={activeRoute === "for-venues" ? "page" : undefined}
+              className={twMerge(
+                "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-sm",
+                isHomeHeroHeader
+                  ? "border border-white/35 bg-white/10 text-white backdrop-blur-[2px] hover:bg-white/20 focus-visible:outline-white"
+                  : activeRoute === "for-venues"
+                  ? "bg-[var(--sf-action)] text-[var(--sf-on-action)]"
+                  : "border border-[var(--sf-action)]/30 bg-[var(--sf-surface-selected)] text-[var(--sf-action)] hover:bg-[var(--sf-action)] hover:text-[var(--sf-on-action)]"
+              )}
             >
-              <Link
-                href={exploreHref}
-                aria-current={activeRoute === "explore" ? "page" : undefined}
-                className={twMerge(
-                  "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border px-3 text-center text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
-                  activeRoute === "explore"
-                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)]"
-                    : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)]"
-                )}
-              >
-                {copy.navExplore}
-              </Link>
-              <Link
-                href={venuesHref}
-                aria-current={activeRoute === "for-venues" ? "page" : undefined}
-                className={twMerge(
-                  "inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border px-3 text-center text-sm font-semibold transition-colors duration-[var(--sf-duration-hover)]",
-                  activeRoute === "for-venues"
-                    ? "border-transparent bg-[var(--sf-action)] text-[var(--sf-on-action)]"
-                    : "border-[var(--sf-border-control)] bg-[var(--sf-surface)] text-[var(--sf-text)]"
-                )}
-              >
-                {copy.navForVenues}
-              </Link>
-            </nav>
-          ) : null}
+              {copy.navForVenues}
+            </Link>
+
+            <Link
+              href={loginHref}
+              aria-current={activeRoute === "login" ? "page" : undefined}
+              className={twMerge(
+                "hidden min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] px-3 text-xs font-semibold whitespace-nowrap transition-colors sm:inline-flex sm:text-sm",
+                isHomeHeroHeader
+                  ? "text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-white"
+                  : isAuthenticated
+                  ? "bg-[var(--sf-surface-selected)] font-bold text-[var(--sf-action)]"
+                  : activeRoute === "login"
+                  ? "bg-[var(--sf-surface-selected)] font-bold text-[var(--sf-action)]"
+                  : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+              )}
+            >
+              {isAuthenticated ? authCopy.navAccountLabel : authCopy.navSignIn}
+            </Link>
+
+            {languageControl}
+          </div>
         </div>
       </header>
 
       <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
         {children}
       </main>
+      </div>
 
       <footer className="border-t border-[var(--sf-divider)] bg-[var(--sf-campaign-bg)] text-[var(--sf-campaign-text)]">
-        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-9 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-            <div className="col-span-2 space-y-2.5 md:col-span-1">
+        <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+          <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
+            <div className="space-y-2.5">
               <div className="inline-flex items-center gap-2.5">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-accent)] text-[var(--sf-on-accent)]">
-                  <WhistleMark className="h-5 w-5" />
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-accent)] text-[var(--sf-on-accent)]">
+                  <WhistleMark className="h-4 w-4" />
                 </span>
-                <span lang="en" className="sf-bidi-isolate text-lg font-extrabold">
+                <span lang="en" className="sf-bidi-isolate text-base font-extrabold">
                   Suffara
                 </span>
               </div>
-              <p className="max-w-[34ch] text-sm leading-relaxed text-[#BED2C9]">
+              <p className="max-w-[38ch] text-xs leading-relaxed text-[#BED2C9] sm:text-sm">
                 {copy.footerDescription}
               </p>
             </div>
 
-            <div className="space-y-3">
-              <h2 className="text-sm font-bold text-[var(--sf-accent)]">
-                {copy.footerDiscoverHeading}
-              </h2>
-              <ul className="space-y-2 text-sm text-[#F3F7F2]">
-                <li>
-                  <Link href={homeHref} className="hover:underline">
-                    {copy.navHome}
-                  </Link>
-                </li>
-                <li>
-                  <Link href={exploreHref} className="hover:underline">
-                    {copy.navExplore}
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href={buildExploreHref(locale, { sportType: "football" })}
-                    className="hover:underline"
-                  >
-                    {copy.s01FootballTitle}
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href={buildExploreHref(locale, { sportType: "padel" })}
-                    className="hover:underline"
-                  >
-                    {copy.s01PadelTitle}
-                  </Link>
-                </li>
-              </ul>
-            </div>
+            <div className="flex flex-wrap gap-x-10 gap-y-5 text-sm">
+              <div className="space-y-2">
+                <h2 className="text-xs font-bold text-[var(--sf-accent)]">
+                  {copy.footerDiscoverHeading}
+                </h2>
+                <ul className="space-y-1.5 text-[#F3F7F2]">
+                  <li>
+                    <Link href={exploreHref} className="hover:underline">
+                      {copy.navExplore}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href={buildExploreHref(locale, { sportType: "football" })}
+                      className="hover:underline"
+                    >
+                      {locale === "ar" ? "كرة قدم" : "Football"}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href={buildExploreHref(locale, { sportType: "padel" })}
+                      className="hover:underline"
+                    >
+                      {locale === "ar" ? "بادل" : "Padel"}
+                    </Link>
+                  </li>
+                </ul>
+              </div>
 
-            <div className="space-y-3">
-              <h2 className="text-sm font-bold text-[var(--sf-accent)]">
-                {copy.footerCitiesHeading}
-              </h2>
-              <ul className="space-y-2 text-sm text-[#F3F7F2]">
-                <li>
-                  <Link
-                    href={buildExploreHref(locale, { city: "Cairo" })}
-                    className="hover:underline"
-                  >
-                    {locale === "ar" ? "القاهرة" : "Cairo"}
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href={buildExploreHref(locale, { city: "Giza" })}
-                    className="hover:underline"
-                  >
-                    {locale === "ar" ? "الجيزة" : "Giza"}
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href={buildExploreHref(locale, { city: "Alexandria" })}
-                    className="hover:underline"
-                  >
-                    {locale === "ar" ? "الإسكندرية" : "Alexandria"}
-                  </Link>
-                </li>
-              </ul>
-            </div>
+              <div className="space-y-2">
+                <h2 className="text-xs font-bold text-[var(--sf-accent)]">
+                  {copy.footerCitiesHeading}
+                </h2>
+                <ul className="space-y-1.5 text-[#F3F7F2]">
+                  <li>
+                    <Link href={buildExploreHref(locale, { city: "Cairo" })} className="hover:underline">
+                      {locale === "ar" ? "القاهرة" : "Cairo"}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href={buildExploreHref(locale, { city: "Giza" })} className="hover:underline">
+                      {locale === "ar" ? "الجيزة" : "Giza"}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href={buildExploreHref(locale, { city: "Alexandria" })} className="hover:underline">
+                      {locale === "ar" ? "الإسكندرية" : "Alexandria"}
+                    </Link>
+                  </li>
+                </ul>
+              </div>
 
-            <div className="space-y-3">
-              <h2 className="text-sm font-bold text-[var(--sf-accent)]">
-                {copy.footerOwnersHeading}
-              </h2>
-              <ul className="space-y-2 text-sm text-[#F3F7F2]">
-                <li>
-                  <Link href={venuesHref} className="hover:underline">
-                    {copy.navForVenues}
-                  </Link>
-                </li>
-                <li className="text-xs leading-relaxed text-[#BED2C9]">
-                  {copy.s05TrialBadge}
-                </li>
-              </ul>
+              <div className="space-y-2">
+                <h2 className="text-xs font-bold text-[var(--sf-accent)]">
+                  {copy.footerOwnersHeading}
+                </h2>
+                <ul className="space-y-1.5 text-[#F3F7F2]">
+                  <li>
+                    <Link href={venuesHref} className="hover:underline">
+                      {copy.navForVenues}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href={loginHref} className="hover:underline">
+                      {isAuthenticated ? authCopy.navAccountLabel : authCopy.navSignIn}
+                    </Link>
+                  </li>
+                </ul>
+              </div>
             </div>
           </div>
 
-          <div className="mt-7 border-t border-[#25483F] pt-5 text-xs text-[#BED2C9]">
+          <div className="mt-7 border-t border-white/10 pt-4 text-xs text-[#BED2C9]">
             {copy.footerBottomNote}
           </div>
         </div>
@@ -334,21 +330,21 @@ export function PublicSiteShell({
           <Link
             href={homeHref}
             onClick={() => setDrawerOpen(false)}
-            className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+            className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
           >
             {copy.navHome}
           </Link>
           <Link
             href={exploreHref}
             onClick={() => setDrawerOpen(false)}
-            className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-4 text-sm font-semibold text-[var(--sf-on-action)]"
+            className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-4 text-sm font-bold text-[var(--sf-on-action)]"
           >
             {copy.navExplore}
           </Link>
           <Link
             href={venuesHref}
             onClick={() => setDrawerOpen(false)}
-            className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+            className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
           >
             {copy.navForVenues}
           </Link>

@@ -273,12 +273,19 @@ function LoginFormSessionView({
   };
 
   return (
-    <section className="mx-auto max-w-[34rem] rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8 space-y-6">
+    <section
+      className="mx-auto max-w-[28rem] space-y-6 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
+      style={{ boxShadow: "var(--sf-shadow-nav)" }}
+    >
       <div className="space-y-2">
-        <p className="text-xs font-bold uppercase tracking-wide text-[var(--sf-action)]">
-          {copy.loginEyebrow}
-        </p>
-        <h1 className="text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
+        <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+          <span
+            aria-hidden="true"
+            className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+          />
+          <span>{copy.loginEyebrow}</span>
+        </div>
+        <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-[1.75rem]">
           {copy.loginTitle}
         </h1>
         <p className="text-sm leading-relaxed text-[var(--sf-text-secondary)]">

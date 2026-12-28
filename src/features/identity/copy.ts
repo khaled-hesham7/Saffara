@@ -207,16 +207,16 @@ const AR: AuthCopy = {
     tenant_staff: "موظف ملعب",
     super_admin: "إدارة المنصة",
   },
-  deferredPartnerTitle: "لوحة إدارة الملعب قيد التنفيذ (المرحلة القادمة)",
+  deferredPartnerTitle: "لوحة إدارة الملعب قريباً",
   deferredPartnerBody:
-    "تم التحقق من هويتك ودورك بنجاح، لكن شاشات التشغيل اليومي (الجدول والملاعب والموظفين) تُستكمل في المراحل التالية (M11+). يمكنك حالياً تصفّح الموقع أو تسجيل الخروج بأمان.",
-  deferredAdminTitle: "لوحة إدارة المنصة قيد التنفيذ (المرحلة القادمة)",
+    "تم التحقق من حسابك بنجاح، وستُتاح أدوات إدارة الجدول والملاعب والموظفين في التحديث القادم. يمكنك الآن تصفّح الملاعب أو تسجيل الخروج بأمان.",
+  deferredAdminTitle: "لوحة مراجعة المنصة قريباً",
   deferredAdminBody:
-    "تم التحقق من صلاحية إدارة المنصة بنجاح، لكن طابور مراجعة الطلبات يُفعّل في المرحلة (M16+). لا تُمنح الإدارة وصولاً لمساحات الملاعب.",
+    "تم التحقق من صلاحية إدارة المنصة بنجاح، وستُتاح أدوات مراجعة طلبات الملاعب في التحديث القادم.",
   ownerBillingAwaitingTitle: "حسابك مقبول وبانتظار إتمام الاشتراك",
   ownerBillingSuspendedTitle: "اشتراك ملعبك معلّق ويحتاج لتجديد",
   ownerBillingBody:
-    "هذا الدخول المقيّد مخصّص لصاحب الملعب فقط لإدارة حالة الاشتراك. شاشة تفاصيل الاشتراك (S17) تُستكمل في المرحلة التالية (M09)، ولا توجد أي عمليات دفع أو تجديد متصلة حالياً.",
+    "هذا الدخول المقيّد مخصّص لصاحب الملعب فقط لإدارة الاشتراك. صفحة سداد وتفاصيل الاشتراك ستُتاح في التحديث القادم، ولا توجد عمليات دفع متصلة حالياً.",
   ownerBillingPriceLabel: "قيمة الاشتراك المسجّلة:",
   ownerBillingExpiryLabel: "تاريخ الانتهاء المسجّل:",
   ownerBillingNoExpiry: "غير محدد بعد",
@@ -362,16 +362,16 @@ const EN: AuthCopy = {
     tenant_staff: "Venue staff",
     super_admin: "Platform admin",
   },
-  deferredPartnerTitle: "Venue workspace arrives in an upcoming milestone",
+  deferredPartnerTitle: "Your venue workspace is coming soon",
   deferredPartnerBody:
-    "Your identity and role were verified safely, but the operational dashboard screens (schedule, pitches, staff) are implemented in M11+. You can browse the public site or sign out safely.",
-  deferredAdminTitle: "Admin review workspace arrives in an upcoming milestone",
+    "Your account is verified. Daily schedule, pitch management, and staff tools are launching in an upcoming update. You can browse pitches or sign out safely.",
+  deferredAdminTitle: "Admin review queue is coming soon",
   deferredAdminBody:
-    "Your platform admin role was verified safely, but the venue review queue is implemented in M16+. Administrators never receive partner workspace access.",
+    "Your platform admin account is verified. Venue application review tools are launching in an upcoming update.",
   ownerBillingAwaitingTitle: "Approved — subscription activation required",
   ownerBillingSuspendedTitle: "Venue subscription suspended",
   ownerBillingBody:
-    "This restricted session grants owner-only subscription visibility. The full subscription screen (S17) arrives in M09 — no live payments or renewals are processed here.",
+    "This restricted session is reserved for the venue owner. Full subscription details and renewal options are launching in an upcoming update — no payments are processed here.",
   ownerBillingPriceLabel: "Recorded fee:",
   ownerBillingExpiryLabel: "Recorded expiry:",
   ownerBillingNoExpiry: "Not set yet",

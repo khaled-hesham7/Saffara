@@ -142,13 +142,13 @@ export default async function SportCityDiscoveryPage({
         <nav aria-label="Breadcrumb" className="text-xs font-medium text-[var(--sf-text-secondary)]">
           <ol className="flex flex-wrap items-center gap-1.5">
             <li>
-              <Link href={localizePath(lang, "/")} className="hover:underline">
+              <Link href={localizePath(lang, "/")} className="hover:text-[var(--sf-action)] hover:underline">
                 {copy.breadcrumbHome}
               </Link>
             </li>
             <li aria-hidden="true">/</li>
             <li>
-              <Link href={localizePath(lang, "/explore")} className="hover:underline">
+              <Link href={localizePath(lang, "/explore")} className="hover:text-[var(--sf-action)] hover:underline">
                 {copy.breadcrumbExplore}
               </Link>
             </li>
@@ -161,17 +161,26 @@ export default async function SportCityDiscoveryPage({
 
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--sf-divider)] pb-5">
           <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+              <span
+                aria-hidden="true"
+                className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+              />
+              <span>
+                {combo.sport.labels[lang]} · {combo.city.labels[lang]}
+              </span>
+            </div>
             <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-3xl">
               {copy.heading}
             </h1>
-            <p className="max-w-[62ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]">
+            <p className="max-w-[58ch] text-sm leading-relaxed text-[var(--sf-text-secondary)]">
               {copy.subtitle}
             </p>
           </div>
 
           <Link
             href={refineHref}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] transition-colors hover:bg-[var(--sf-surface-selected)]"
           >
             {copy.refineInExplore}
           </Link>
@@ -215,15 +224,15 @@ export default async function SportCityDiscoveryPage({
             </div>
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {outcome.data.venues.map((venue) => (
               <article
                 key={venue.id}
                 className="overflow-hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]"
               >
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-4 py-3 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sf-divider)] px-4 py-3.5 sm:px-6 sm:py-4">
                   <div className="min-w-0 space-y-0.5">
-                    <h2 dir="auto" className="text-base font-bold text-[var(--sf-text)] sm:text-lg">
+                    <h2 className="text-base font-extrabold text-[var(--sf-text)] sm:text-lg">
                       <MixedTitle text={venue.name} />
                     </h2>
                     <p className="text-xs text-[var(--sf-text-secondary)]">
@@ -237,10 +246,10 @@ export default async function SportCityDiscoveryPage({
                     </p>
                   </div>
                   <div className="shrink-0 text-start sm:text-end">
-                    <span className="block text-[11px] text-[var(--sf-text-secondary)]">
+                    <span className="block text-[11px] font-medium text-[var(--sf-text-secondary)]">
                       {copy.startingFrom}
                     </span>
-                    <span className="sf-bidi-isolate sf-tabular text-base font-bold text-[var(--sf-action)]">
+                    <span className="sf-bidi-isolate sf-tabular text-base font-extrabold text-[var(--sf-action)]">
                       {formatRate(venue.startingPrice, lang, copy.freeLabel, copy.unavailableLabel)}
                     </span>
                   </div>
@@ -255,29 +264,34 @@ export default async function SportCityDiscoveryPage({
                     return (
                       <div
                         key={pitch.id}
-                        className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-[minmax(9rem,24%)_minmax(0,1fr)_auto] sm:items-center"
+                        className="grid grid-cols-1 gap-3.5 px-4 py-4 sm:grid-cols-[minmax(8.5rem,22%)_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:px-6"
                       >
-                        <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-surface-selected)] sm:aspect-[4/3]">
+                        <Link
+                          href={detailHref}
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          className="relative block aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] sm:aspect-[4/3]"
+                        >
                           {pitch.primaryImageUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={pitch.primaryImageUrl}
-                              alt={pitch.name}
+                              alt=""
                               className="h-full w-full object-cover"
                             />
                           ) : (
                             <div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center text-[var(--sf-action)]">
-                              <WhistleMark className="h-7 w-7 opacity-80" />
+                              <WhistleMark className="h-7 w-7 opacity-75" />
                               <span className="text-[11px] font-semibold">
                                 {formatSportLabel(pitch.sportType, lang)}
                               </span>
                             </div>
                           )}
-                        </div>
+                        </Link>
 
                         <div className="min-w-0 space-y-1.5">
-                          <h3 dir="auto" className="text-base font-bold text-[var(--sf-text)]">
-                            <Link href={detailHref} className="hover:underline">
+                          <h3 className="text-[15px] font-bold text-[var(--sf-text)] sm:text-base">
+                            <Link href={detailHref} className="hover:text-[var(--sf-action)] hover:underline">
                               <MixedTitle text={pitch.name} />
                             </Link>
                           </h3>
@@ -289,16 +303,16 @@ export default async function SportCityDiscoveryPage({
                               .filter(Boolean)
                               .join(" · ")}
                           </p>
-                          <dl className="inline-grid grid-cols-[auto_auto] gap-x-5 text-xs">
+                          <dl className="inline-grid grid-cols-[auto_auto] gap-x-6 pt-0.5 text-xs">
                             <div>
                               <dt className="text-[11px] text-[var(--sf-text-secondary)]">{copy.dayRate}</dt>
-                              <dd className="sf-bidi-isolate sf-tabular font-bold text-[var(--sf-text)]">
+                              <dd className="sf-bidi-isolate sf-tabular text-sm font-bold text-[var(--sf-text)]">
                                 {formatRate(pitch.onlineDayPrice, lang, copy.freeLabel, copy.unavailableLabel)}
                               </dd>
                             </div>
                             <div>
                               <dt className="text-[11px] text-[var(--sf-text-secondary)]">{copy.nightRate}</dt>
-                              <dd className="sf-bidi-isolate sf-tabular font-bold text-[var(--sf-text)]">
+                              <dd className="sf-bidi-isolate sf-tabular text-sm font-bold text-[var(--sf-text)]">
                                 {formatRate(pitch.onlineNightPrice, lang, copy.freeLabel, copy.unavailableLabel)}
                               </dd>
                             </div>
@@ -307,7 +321,7 @@ export default async function SportCityDiscoveryPage({
 
                         <Link
                           href={detailHref}
-                          className="sf-touch-target inline-flex w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-4 text-sm font-semibold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)] sm:w-auto sm:whitespace-nowrap"
+                          className="sf-touch-target inline-flex w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-5 text-sm font-bold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)] sm:w-auto sm:whitespace-nowrap"
                         >
                           {copy.viewPitch}
                         </Link>

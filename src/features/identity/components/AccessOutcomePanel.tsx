@@ -107,12 +107,19 @@ export function AccessOutcomePanel({
   }
 
   return (
-    <section className="mx-auto max-w-[42rem] rounded-[var(--sf-radius-media)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8 space-y-5">
-      <div className="space-y-1.5">
-        <span className="inline-flex rounded-[var(--sf-radius-xs)] bg-[var(--sf-surface-selected)] px-3 py-1 text-xs font-bold text-[var(--sf-action)]">
-          {copy.roleNames[identity.role]}
-        </span>
-        <h1 className="text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
+    <section
+      className="mx-auto max-w-[36rem] space-y-5 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-6 sm:p-8"
+      style={{ boxShadow: "var(--sf-shadow-nav)" }}
+    >
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+          <span
+            aria-hidden="true"
+            className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+          />
+          <span>{copy.roleNames[identity.role]}</span>
+        </div>
+        <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-3xl">
           {outcomeTitle}
         </h1>
         {outcomeBody ? (

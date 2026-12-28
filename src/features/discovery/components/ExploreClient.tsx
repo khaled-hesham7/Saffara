@@ -487,14 +487,21 @@ export function ExploreClient({
   );
 
   return (
-    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
-      {/* Header strip — compact so results sit right above the fold */}
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--sf-divider)] pb-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-[var(--sf-text)] sm:text-3xl">
+    <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      {/* Calm editorial header strip — results appear immediately below */}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--sf-divider)] pb-5">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-[var(--sf-action)]">
+            <span
+              aria-hidden="true"
+              className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
+            />
+            <span>{copy.navExplore}</span>
+          </div>
+          <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-3xl">
             {copy.s02Title}
           </h1>
-          <p className="max-w-[60ch] text-xs leading-relaxed text-[var(--sf-text-secondary)] sm:text-sm">
+          <p className="max-w-[58ch] text-xs leading-relaxed text-[var(--sf-text-secondary)] sm:text-sm">
             {copy.s02Subtitle}
           </p>
         </div>
@@ -510,23 +517,23 @@ export function ExploreClient({
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[17.5rem_minmax(0,1fr)] lg:items-start">
-        {/* Desktop filter column */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[16.5rem_minmax(0,1fr)] lg:items-start">
+        {/* Quiet unboxed desktop filter rail with hairline divider */}
         <aside
           aria-label={copy.s02FiltersHeading}
-          className="hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 lg:block lg:sticky lg:top-20 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
+          className="hidden lg:block lg:border-e lg:border-[var(--sf-divider)] lg:pe-6"
         >
-          <h2 className="mb-4 text-base font-bold text-[var(--sf-text)]">
+          <h2 className="mb-4 text-sm font-bold text-[var(--sf-text)]">
             {copy.s02FiltersHeading}
           </h2>
           {filtersForm}
         </aside>
 
         {/* Results column */}
-        <section aria-label={copy.s02Title} className="space-y-4">
+        <section aria-label={copy.s02Title} className="min-w-0 space-y-5">
           {/* Active filter chips & live result count */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p role="status" aria-live="polite" className="text-sm font-semibold text-[var(--sf-text)]">
+            <p role="status" aria-live="polite" className="text-sm font-bold text-[var(--sf-text)]">
               {isLoading ? (
                 copy.s02UpdatingLabel
               ) : errorMsg || source === "unconfigured" ? null : result ? (
@@ -561,7 +568,7 @@ export function ExploreClient({
                   type="button"
                   aria-label={`${copy.s02RemoveFilterPrefix}: ${chip.label}`}
                   onClick={() => removeFilterKey(chip.key)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--sf-radius-control)] border border-[var(--sf-action)] bg-[var(--sf-surface-selected)] px-3 text-xs font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface)]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--sf-radius-control)] border border-[var(--sf-action)]/35 bg-[var(--sf-surface-selected)] px-3 text-xs font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface)]"
                 >
                   <span>{chip.label}</span>
                   <span aria-hidden="true">×</span>
@@ -613,19 +620,16 @@ export function ExploreClient({
               />
             </div>
           ) : (
-            <div className={isLoading ? "space-y-5 opacity-70 transition-opacity" : "space-y-5"}>
+            <div className={isLoading ? "space-y-6 opacity-70 transition-opacity" : "space-y-6"}>
               {result.venues.map((venue) => (
                 <article
                   key={venue.id}
                   className="overflow-hidden rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-surface)]"
                 >
-                  {/* Venue header — single heading per group */}
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-4 py-3 sm:px-5 sm:py-3.5">
+                  {/* Venue header — calm single heading with hairline bottom rule */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sf-divider)] px-4 py-3.5 sm:px-6 sm:py-4">
                     <div className="min-w-0 space-y-0.5">
-                      <h2
-                        dir="auto"
-                        className="text-base font-bold text-[var(--sf-text)] sm:text-lg"
-                      >
+                      <h2 className="text-base font-extrabold text-[var(--sf-text)] sm:text-lg">
                         <MixedTitle text={venue.name} />
                       </h2>
                       <p className="text-xs text-[var(--sf-text-secondary)]">
@@ -651,7 +655,7 @@ export function ExploreClient({
                       <span className="block text-[11px] font-medium text-[var(--sf-text-secondary)]">
                         {copy.s02StartingFrom}
                       </span>
-                      <span className="sf-bidi-isolate sf-tabular text-base font-bold text-[var(--sf-action)]">
+                      <span className="sf-bidi-isolate sf-tabular text-base font-extrabold text-[var(--sf-action)]">
                         {formatRate(
                           venue.startingPrice,
                           locale,
@@ -662,7 +666,7 @@ export function ExploreClient({
                     </div>
                   </div>
 
-                  {/* Individual pitches inside venue group */}
+                  {/* Individual pitches — hairline rows with zero nested box clutter */}
                   <div className="divide-y divide-[var(--sf-divider)]">
                     {venue.pitches.map((pitch) => {
                       const detailParams = new URLSearchParams();
@@ -678,42 +682,45 @@ export function ExploreClient({
                       return (
                         <div
                           key={pitch.id}
-                          className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-[minmax(9rem,24%)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:p-4"
+                          className="grid grid-cols-1 gap-3.5 px-4 py-4 sm:grid-cols-[minmax(8.5rem,22%)_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:px-6"
                         >
-                          {/* Pitch photo: shallow landscape on phone, ~24% width on desktop */}
-                          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-surface-selected)] sm:aspect-[4/3]">
+                          {/* Pitch photo: clean borderless rounded thumbnail */}
+                          <Link
+                            href={detailHref}
+                            onClick={saveScrollPosition}
+                            tabIndex={-1}
+                            aria-hidden="true"
+                            className="relative block aspect-[16/9] w-full overflow-hidden rounded-[var(--sf-radius-control)] bg-[var(--sf-surface-selected)] sm:aspect-[4/3]"
+                          >
                             {pitch.primaryImageUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={pitch.primaryImageUrl}
-                                alt={pitch.name}
+                                alt=""
                                 className="h-full w-full object-cover"
                               />
                             ) : (
                               <div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center text-[var(--sf-action)]">
-                                <WhistleMark className="h-7 w-7 opacity-80" />
+                                <WhistleMark className="h-7 w-7 opacity-75" />
                                 <span className="text-[11px] font-semibold">
                                   {formatSportLabel(pitch.sportType, locale)}
                                 </span>
                               </div>
                             )}
-                          </div>
+                          </Link>
 
                           <div className="min-w-0 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3
-                                dir="auto"
-                                className="text-[15px] font-bold leading-snug text-[var(--sf-text)] sm:text-base"
-                              >
+                              <h3 className="text-[15px] font-bold leading-snug text-[var(--sf-text)] sm:text-base">
                                 <Link
                                   href={detailHref}
                                   onClick={saveScrollPosition}
-                                  className="hover:underline"
+                                  className="hover:text-[var(--sf-action)] hover:underline"
                                 >
                                   <MixedTitle text={pitch.name} />
                                 </Link>
                               </h3>
-                              <span className="rounded-[var(--sf-radius-xs)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sf-text)]">
+                              <span className="text-[11px] font-bold text-[var(--sf-action)]">
                                 {formatSportLabel(pitch.sportType, locale)}
                               </span>
                             </div>
@@ -728,9 +735,9 @@ export function ExploreClient({
                                 .join(" · ")}
                             </p>
 
-                            {/* Match Clock aligned day/night online rates close to pitch info */}
-                            <dl className="grid grid-cols-2 gap-2 pt-0.5 sm:inline-grid sm:grid-cols-[auto_auto] sm:gap-x-5">
-                              <div className="rounded-[var(--sf-radius-xs)] bg-[var(--sf-canvas)] px-2.5 py-1 sm:bg-transparent sm:p-0">
+                            {/* Aligned day/night online rates directly in typography */}
+                            <dl className="inline-grid grid-cols-[auto_auto] gap-x-6 pt-0.5">
+                              <div>
                                 <dt className="text-[11px] font-medium text-[var(--sf-text-secondary)]">
                                   {copy.s02DayRate}
                                 </dt>
@@ -743,7 +750,7 @@ export function ExploreClient({
                                   )}
                                 </dd>
                               </div>
-                              <div className="rounded-[var(--sf-radius-xs)] bg-[var(--sf-canvas)] px-2.5 py-1 sm:bg-transparent sm:p-0">
+                              <div>
                                 <dt className="text-[11px] font-medium text-[var(--sf-text-secondary)]">
                                   {copy.s02NightRate}
                                 </dt>
@@ -763,7 +770,7 @@ export function ExploreClient({
                             <Link
                               href={detailHref}
                               onClick={saveScrollPosition}
-                              className="sf-touch-target inline-flex w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-4 text-sm font-semibold text-[var(--sf-on-action)] transition-colors duration-[var(--sf-duration-hover)] hover:bg-[var(--sf-action-hover)] sm:w-auto sm:whitespace-nowrap"
+                              className="sf-touch-target inline-flex w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-5 text-sm font-bold text-[var(--sf-on-action)] transition-colors duration-[var(--sf-duration-hover)] hover:bg-[var(--sf-action-hover)] sm:w-auto sm:whitespace-nowrap"
                             >
                               {copy.s02ViewPitchAndTimes}
                             </Link>
