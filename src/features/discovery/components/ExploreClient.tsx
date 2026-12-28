@@ -8,11 +8,11 @@ import {
   ErrorState,
   InlineAlert,
   LoadingRegion,
-  SelectField,
   Sheet,
   TextField,
   WhistleMark,
 } from "@/components/suffara";
+import { CustomSelect } from "./CustomSelect";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import { createStaleResponseGuard } from "@/lib/results";
 import type { Locale } from "@/i18n/config";
@@ -305,10 +305,10 @@ export function ExploreClient({
         onChange={(e) => setDraft((d) => ({ ...d, search: e.target.value || undefined }))}
       />
 
-      <SelectField
+      <CustomSelect
         label={copy.s02CityLabel}
         value={draft.city ?? ""}
-        onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value || undefined }))}
+        onChange={(val) => setDraft((d) => ({ ...d, city: val || undefined }))}
         options={[
           { value: "", label: copy.s01QuickAllCities },
           { value: "Cairo", label: locale === "ar" ? "القاهرة" : "Cairo" },
@@ -317,11 +317,11 @@ export function ExploreClient({
         ]}
       />
 
-      <SelectField
+      <CustomSelect
         label={copy.s02SportLabel}
         value={draft.sportType ?? ""}
-        onChange={(e) =>
-          setDraft((d) => ({ ...d, sportType: e.target.value || undefined }))
+        onChange={(val) =>
+          setDraft((d) => ({ ...d, sportType: val || undefined }))
         }
         options={[
           { value: "", label: copy.s01QuickAllSports },
@@ -331,11 +331,11 @@ export function ExploreClient({
       />
 
       <div className="grid grid-cols-1 gap-3.5">
-        <SelectField
+        <CustomSelect
           label={copy.s02SizeLabel}
           value={draft.courtSize ?? ""}
-          onChange={(e) =>
-            setDraft((d) => ({ ...d, courtSize: e.target.value || undefined }))
+          onChange={(val) =>
+            setDraft((d) => ({ ...d, courtSize: val || undefined }))
           }
           options={[
             { value: "", label: copy.s02IndoorAny },
@@ -344,16 +344,15 @@ export function ExploreClient({
             { value: "double", label: locale === "ar" ? "زوجي" : "Double" },
           ]}
         />
-        <SelectField
+        <CustomSelect
           label={copy.s02IndoorLabel}
           value={
             draft.isIndoor === true ? "1" : draft.isIndoor === false ? "0" : ""
           }
-          onChange={(e) =>
+          onChange={(val) =>
             setDraft((d) => ({
               ...d,
-              isIndoor:
-                e.target.value === "1" ? true : e.target.value === "0" ? false : undefined,
+              isIndoor: val === "1" ? true : val === "0" ? false : undefined,
             }))
           }
           options={[
@@ -442,10 +441,10 @@ export function ExploreClient({
         </div>
       ) : null}
 
-      <SelectField
+      <CustomSelect
         label={copy.s02SortLabel}
         value={draft.sort ?? ""}
-        onChange={(e) => setDraft((d) => ({ ...d, sort: e.target.value || undefined }))}
+        onChange={(val) => setDraft((d) => ({ ...d, sort: val || undefined }))}
         options={[
           { value: "", label: copy.s02SortNewest },
           { value: "name", label: copy.s02SortName },

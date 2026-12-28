@@ -364,7 +364,8 @@ describe("M06 follow-up UI regression tests (items 2 & 3)", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent(/Found 1 venue/i);
-    await user.selectOptions(screen.getByLabelText("Sport"), "football");
+    await user.click(screen.getByLabelText("Sport"));
+    await user.click(await screen.findByRole("option", { name: "Football" }));
     await user.click(screen.getByRole("button", { name: "Apply filters" }));
 
     await screen.findByRole("button", { name: "Retry" });

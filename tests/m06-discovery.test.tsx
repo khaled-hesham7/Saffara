@@ -201,7 +201,8 @@ describe("M06 discovery utilities & P06 Explore behavior", () => {
     expect(screen.getByText(/Location permission was denied/i)).toBeInTheDocument();
 
     // Changing city filter resets page back to 1
-    await user.selectOptions(screen.getByLabelText("City"), "Cairo");
+    await user.click(screen.getByLabelText("City"));
+    await user.click(await screen.findByRole("option", { name: "Cairo" }));
     await user.click(screen.getByRole("button", { name: "Apply filters" }));
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     const calledUrl = String(fetchSpy.mock.calls[0][0]);

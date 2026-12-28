@@ -287,7 +287,8 @@ describe("M06 corrections TDD regression suite (items 1–6)", () => {
       />
     );
 
-    await user.selectOptions(screen.getByLabelText("City"), "Cairo");
+    await user.click(screen.getByLabelText("City"));
+    await user.click(await screen.findByRole("option", { name: "Cairo" }));
     await user.click(screen.getByRole("button", { name: "Apply filters" }));
 
     const retryBtn = await screen.findByRole("button", { name: "Retry" });
@@ -324,7 +325,8 @@ describe("M06 corrections TDD regression suite (items 1–6)", () => {
       />
     );
 
-    await user.selectOptions(screen.getByLabelText("Sport"), "football");
+    await user.click(screen.getByLabelText("Sport"));
+    await user.click(await screen.findByRole("option", { name: "Football" }));
     await user.click(screen.getByRole("button", { name: "Apply filters" }));
 
     const retryBtn = await screen.findByRole("button", { name: "Retry" });
