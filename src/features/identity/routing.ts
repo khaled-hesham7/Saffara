@@ -16,6 +16,8 @@ import type { PostAuthDestination, SafeUserIdentity } from "./types";
 const ALLOWED_PUBLIC_PREFIXES = [
   "/",
   "/explore",
+  "/about",
+  "/contact",
   "/for-venues",
   "/for-venues/apply",
   "/pitches/",
@@ -91,6 +93,25 @@ export function sanitizeReturnTo(raw: unknown, locale: Locale): string | null {
 
   const localized = localizePath(locale, normalizedPath);
   return `${localized}${parsed.search}${parsed.hash}`;
+}
+
+/**
+ * Builds a localized player login or registration URL with a single-encoded,
+ * validated internal `return_to` path. Never double-encodes or emits unsafe targets.
+ */
+export function buildAuthHref(
+  locale: Locale,
+  mode: "login" | "register",
+  returnTo?: string | null
+): string {
+  const base = localizePath(locale, `/${mode}`);
+  const safe = sanitizeReturnTo(returnTo, locale);
+  if (!safe || safe === localizePath(locale, "/")) {
+    return base;
+  }
+  const params = new URLSearchParams();
+  params.set("return_to", safe);
+  return `${base}?${params.toString()}`;
 }
 
 /**

@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { twMerge } from "tailwind-merge";
 import { logoutAction } from "@/actions/auth/logout-action";
 import { ChevronDownIcon } from "@/components/suffara";
+import { clearGuestSelectionDraft } from "@/features/discovery/selection-draft";
 import type { PublicNavigationConfig } from "../../config/navigation";
 import { LogOutNavIcon, UserNavIcon } from "./icons";
 
@@ -82,10 +83,13 @@ export function PlayerAccountMenu({
     setIsLoggingOut(true);
     try {
       const result = await logoutAction();
-      if (result.localCleared && typeof BroadcastChannel !== "undefined") {
-        const ch = new BroadcastChannel("suffara_auth_events");
-        ch.postMessage({ type: "signed_out" });
-        ch.close();
+      if (result.localCleared) {
+        clearGuestSelectionDraft();
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("suffara_auth_events");
+          ch.postMessage({ type: "signed_out" });
+          ch.close();
+        }
       }
       setOpen(false);
       router.refresh();

@@ -83,6 +83,14 @@ export default async function PitchDetailPage({
   ]);
   const isAuthenticated = userState.status === "authenticated";
   const userName = isAuthenticated ? userState.identity.name : null;
+  const authRole: "guest" | "player" | "other" =
+    userState.status === "authenticated"
+      ? userState.identity.role === "player" && userState.identity.status === "active"
+        ? "player"
+        : "other"
+      : userState.status === "restricted_checkout"
+      ? "other"
+      : "guest";
   const publicChannels = getApprovedPublicChannels();
 
   if (!detailOutcome.ok) {
@@ -146,6 +154,7 @@ export default async function PitchDetailPage({
           initialSlotsResult={null}
           initialSlotsError={`${copy.s04InvalidDateTitle}: ${copy.s04InvalidDateBody}`}
           returnToHref={returnToHref}
+          authRole={authRole}
           source={detailOutcome.source}
         />
       </PublicSiteShell>
@@ -185,6 +194,7 @@ export default async function PitchDetailPage({
             : null
         }
         returnToHref={returnToHref}
+        authRole={authRole}
         source={detailOutcome.source}
       />
     </PublicSiteShell>

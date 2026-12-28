@@ -6,8 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { loginAction } from "@/actions/auth/login-action";
 import { Button, InlineAlert, TextField } from "@/components/suffara";
 import { localizePath } from "@/features/discovery/utils";
+import { clearGuestSelectionDraft } from "@/features/discovery/selection-draft";
 import type { Locale } from "@/i18n/config";
 import { getAuthCopy } from "../copy";
+import { buildAuthHref } from "../routing";
 import type {
   AuthOutcomeKind,
   ClientIdentitySummary,
@@ -238,6 +240,13 @@ function LoginFormSessionView({
 
       if (res.ok && res.identity && res.destination) {
         setPassword("");
+        if (
+          res.identity.role !== "player" ||
+          res.identity.isBillingRestricted ||
+          res.destination.kind !== "redirect"
+        ) {
+          clearGuestSelectionDraft();
+        }
         broadcastAuthEvent("signed_in");
         if (res.destination.kind === "redirect") {
           router.push(res.destination.href);
@@ -426,7 +435,7 @@ function LoginFormSessionView({
           <p className="text-[var(--sf-text-secondary)]">
             {copy.noAccountPrompt}{" "}
             <Link
-              href={localizePath(locale, "/register")}
+              href={buildAuthHref(locale, "register", returnTo)}
               className="font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
             >
               {copy.createPlayerLink}

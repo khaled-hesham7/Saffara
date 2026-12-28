@@ -7,6 +7,10 @@ import { twMerge } from "tailwind-merge";
 import { logoutAction } from "@/actions/auth/logout-action";
 import { LocaleFlag, LocaleSwitcher } from "@/components/foundation/LocaleSwitcher";
 import { ChevronDownIcon, Sheet, WhistleMark } from "@/components/suffara";
+import {
+  clearGuestSelectionDraft,
+  persistActiveGuestSelection,
+} from "@/features/discovery/selection-draft";
 import type { PublicNavigationConfig, PublicRouteKey } from "../../config/navigation";
 import { LogOutNavIcon, renderNavIcon, UserNavIcon } from "./icons";
 
@@ -43,10 +47,13 @@ export function MobileNavigation({
     setIsLoggingOut(true);
     try {
       const result = await logoutAction();
-      if (result.localCleared && typeof BroadcastChannel !== "undefined") {
-        const ch = new BroadcastChannel("suffara_auth_events");
-        ch.postMessage({ type: "signed_out" });
-        ch.close();
+      if (result.localCleared) {
+        clearGuestSelectionDraft();
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("suffara_auth_events");
+          ch.postMessage({ type: "signed_out" });
+          ch.close();
+        }
       }
       onClose();
       router.refresh();
@@ -123,14 +130,20 @@ export function MobileNavigation({
             <div className="grid grid-cols-1 gap-2">
               <Link
                 href={nav.registerItem.href}
-                onClick={onClose}
+                onClick={() => {
+                  persistActiveGuestSelection();
+                  onClose();
+                }}
                 className="sf-touch-target flex items-center justify-center rounded-[10px] bg-[#062320] px-4 text-sm font-extrabold text-[#CBFA53] transition-opacity hover:opacity-95"
               >
                 {nav.registerItem.label}
               </Link>
               <Link
                 href={nav.signInItem.href}
-                onClick={onClose}
+                onClick={() => {
+                  persistActiveGuestSelection();
+                  onClose();
+                }}
                 className="sf-touch-target flex items-center justify-center rounded-[10px] border border-[var(--sf-border-control)] bg-white px-4 text-sm font-bold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
               >
                 {nav.signInItem.label}

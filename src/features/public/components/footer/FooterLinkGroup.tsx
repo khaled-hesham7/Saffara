@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import { ChevronDownIcon } from "@/components/suffara";
+import { persistActiveGuestSelection } from "@/features/discovery/selection-draft";
 import type { FooterGroupConfig } from "../../config/navigation";
 
 export interface FooterLinkGroupProps {
@@ -28,6 +31,11 @@ export function FooterLinkGroup({
             <li key={item.id}>
               <Link
                 href={item.href}
+                onClick={
+                  item.id === "login" || item.id === "register"
+                    ? () => persistActiveGuestSelection()
+                    : undefined
+                }
                 className="group inline-flex items-center gap-1.5 text-[#DFECE6] transition-colors duration-150 hover:text-[#CBFA53] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#CBFA53]"
               >
                 <span className="transition-transform duration-150 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 motion-reduce:transition-none">
@@ -53,6 +61,11 @@ export function FooterLinkGroup({
             <li key={item.id}>
               <Link
                 href={item.href}
+                onClick={
+                  item.id === "login" || item.id === "register"
+                    ? () => persistActiveGuestSelection()
+                    : undefined
+                }
                 className="flex min-h-[40px] items-center text-[#DFECE6] transition-colors hover:text-[#CBFA53] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#CBFA53]"
               >
                 {item.label}

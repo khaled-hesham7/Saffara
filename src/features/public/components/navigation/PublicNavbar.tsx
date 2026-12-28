@@ -6,6 +6,7 @@ import { twMerge } from "tailwind-merge";
 import { LocaleFlag, LocaleSwitcher } from "@/components/foundation/LocaleSwitcher";
 import { MenuIcon } from "@/components/shells/ShellIcons";
 import { WhistleMark } from "@/components/suffara";
+import { persistActiveGuestSelection } from "@/features/discovery/selection-draft";
 import type { PublicNavigationConfig, PublicRouteKey } from "../../config/navigation";
 import { DesktopNavigation } from "./DesktopNavigation";
 import { MobileNavigation } from "./MobileNavigation";
@@ -209,6 +210,7 @@ export function PublicNavbar({
                 <Link
                   href={nav.signInItem.href}
                   aria-current={activeRoute === "login" ? "page" : undefined}
+                  onClick={() => persistActiveGuestSelection()}
                   className={twMerge(
                     "hidden min-h-[38px] items-center justify-center whitespace-nowrap rounded-[10px] px-2.5 text-[12.5px] font-semibold transition-colors sm:inline-flex xl:px-3 xl:text-[13px]",
                     onDarkSurface
@@ -223,6 +225,7 @@ export function PublicNavbar({
                 <Link
                   href={nav.registerItem.href}
                   aria-current={activeRoute === "register" ? "page" : undefined}
+                  onClick={() => persistActiveGuestSelection()}
                   className={twMerge(
                     "inline-flex min-h-[38px] items-center justify-center whitespace-nowrap rounded-[10px] px-2.5 text-[11.5px] font-extrabold transition-all duration-150 sm:min-h-[40px] sm:px-4 sm:text-[13px]",
                     onDarkSurface

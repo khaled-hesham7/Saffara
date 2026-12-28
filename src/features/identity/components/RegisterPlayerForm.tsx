@@ -8,6 +8,7 @@ import { Button, InlineAlert, TextField } from "@/components/suffara";
 import { localizePath } from "@/features/discovery/utils";
 import type { Locale } from "@/i18n/config";
 import { getAuthCopy } from "../copy";
+import { buildAuthHref } from "../routing";
 import type {
   AuthOutcomeKind,
   ClientIdentitySummary,
@@ -448,7 +449,7 @@ function RegisterPlayerFormSessionView({
         <p className="text-[var(--sf-text-secondary)]">
           {copy.haveAccountPrompt}{" "}
           <Link
-            href={localizePath(locale, "/login")}
+            href={buildAuthHref(locale, "login", returnTo)}
             className="font-bold text-[var(--sf-action)] underline-offset-4 hover:underline"
           >
             {copy.signInLink}

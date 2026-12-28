@@ -14,6 +14,7 @@ import {
 } from "@/components/suffara";
 import { formatCurrency, formatDate, formatTime } from "@/lib/format";
 import { createStaleResponseGuard } from "@/lib/results";
+import { buildAuthHref } from "@/features/identity/routing";
 import type { Locale } from "@/i18n/config";
 import type {
   PlayerAvailableSlotsResult,
@@ -21,6 +22,14 @@ import type {
 } from "../adapters/types";
 import { fetchPlayingDateAvailabilityClient } from "../client/discovery-api";
 import { getDiscoveryCopy } from "../copy";
+import {
+  clearGuestSelectionDraft,
+  isDraftMatchingContext,
+  persistActiveGuestSelection,
+  readGuestSelectionDraft,
+  registerActiveSelectionProvider,
+  type GuestSelectionDraftInput,
+} from "../selection-draft";
 import { MixedTitle } from "./MixedTitle";
 import {
   assemblePlayingDateAvailability,
@@ -70,6 +79,8 @@ export interface PitchDetailClientProps {
   returnToHref?: string | null;
   /** Optional injectable clock (ISO string or Date factory) for deterministic elapsed checks. */
   nowIso?: string;
+  /** Minimal role classification for M08 draft isolation & restoration (zero PII). */
+  authRole?: "guest" | "player" | "other";
   source: "live" | "review_fixture" | "unconfigured";
 }
 
@@ -148,6 +159,7 @@ export function PitchDetailClient({
   initialSlotsError,
   returnToHref,
   nowIso,
+  authRole = "guest",
   source,
 }: PitchDetailClientProps) {
   const copy = getDiscoveryCopy(locale);
@@ -245,6 +257,67 @@ export function PitchDetailClient({
   const abortRef = useRef<AbortController | null>(null);
   const continuationAbortRef = useRef<AbortController | null>(null);
   const hasReturnedOnceRef = useRef(false);
+  const selectedDateRef = useRef(selectedDate);
+  const recoveredDraftKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    selectedDateRef.current = selectedDate;
+  }, [selectedDate]);
+
+  const buildCurrentPitchAuthPath = useCallback((): string => {
+    const params = new URLSearchParams();
+    params.set("date", selectedDate);
+    if (typeof window !== "undefined") {
+      const existing = new URLSearchParams(window.location.search);
+      const rawReturn = existing.get("return_to");
+      if (rawReturn) {
+        params.set("return_to", rawReturn);
+      }
+    } else if (returnToHref && returnToHref !== localizePath(locale, "/explore")) {
+      params.set("return_to", returnToHref);
+    }
+    return `${localizePath(locale, `/pitches/${pitch.id}`)}?${params.toString()}`;
+  }, [locale, pitch.id, returnToHref, selectedDate]);
+
+  const syncPlayingDateInUrl = useCallback(
+    (nextDate: string, mode: "push" | "replace") => {
+      if (typeof window === "undefined") return;
+      const url = new URL(window.location.href);
+      url.searchParams.set("date", nextDate);
+      const nextHref = `${url.pathname}${url.search}${url.hash}`;
+      const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextHref === currentHref) return;
+      if (mode === "push") {
+        window.history.pushState(null, "", nextHref);
+      } else {
+        window.history.replaceState(null, "", nextHref);
+      }
+      window.dispatchEvent(new Event("suffara:url-change"));
+    },
+    []
+  );
+
+  // Register active guest selection provider so Navbar/Mobile/Footer player auth links
+  // persist ONLY intentional selections without leaking state across pitches.
+  useEffect(() => {
+    if (authRole !== "guest" || selectedRange.length === 0) {
+      return;
+    }
+    const provider = (): GuestSelectionDraftInput => ({
+      pitchId: pitch.id,
+      playingDate: selectedDate,
+      orderedSlotIds: selectedRange.map((item) => item.id),
+      operatingDates: selectedRange.map((item) => item.operatingDate),
+      slotActualDates: selectedRange.map((item) => item.actualDate),
+      expectedPriceHints: selectedRange.map((item) =>
+        typeof item.onlinePrice === "number" && Number.isFinite(item.onlinePrice)
+          ? item.onlinePrice
+          : null
+      ),
+      expectedCurrencyHints: selectedRange.map((item) => item.currency ?? pitch.currency ?? "EGP"),
+    });
+    return registerActiveSelectionProvider(provider);
+  }, [authRole, pitch.currency, pitch.id, selectedDate, selectedRange]);
 
   const visibleSlots = availability ? availability.slots : [];
   const selectedSlots = useMemo(
@@ -499,6 +572,7 @@ export function PitchDetailClient({
     guardRef.current.nextToken();
     continuationAbortRef.current?.abort();
     continuationGuardRef.current.nextToken();
+    clearGuestSelectionDraft();
     setIsLoadingSlots(false);
     setSelectedRange([]);
     setContinuationDate(null);
@@ -514,37 +588,278 @@ export function PitchDetailClient({
     setLiveAnnouncement(copy.s04LiveRangeCleared);
   };
 
+  const applyDateChange = useCallback(
+    (nextDate: string, syncHistory: "push" | "none") => {
+      if (
+        !nextDate ||
+        !isValidIsoCalendarDate(nextDate) ||
+        nextDate < todayIsoDate ||
+        nextDate > maxDate
+      ) {
+        return;
+      }
+      if (syncHistory === "push") {
+        clearGuestSelectionDraft();
+        syncPlayingDateInUrl(nextDate, "push");
+      }
+      continuationAbortRef.current?.abort();
+      continuationGuardRef.current.nextToken();
+      setSelectedDate(nextDate);
+      setSelectedRange([]);
+      setContinuationDate(null);
+      setContinuationPayload(null);
+      setContinuationFailed(false);
+      setContinuationError(null);
+      setIsLoadingContinuation(false);
+      setRangeNotice(null);
+      setRevalidationIssues([]);
+      setAvailabilityStatus("idle");
+      setVerificationState("idle");
+      setDialNotice(null);
+      void fetchSlotsForDate(
+        nextDate,
+        simulateRefreshChange,
+        simulatePriorDayFail,
+        simulateCurrentDayFail,
+        []
+      );
+    },
+    [
+      fetchSlotsForDate,
+      maxDate,
+      simulateCurrentDayFail,
+      simulatePriorDayFail,
+      simulateRefreshChange,
+      syncPlayingDateInUrl,
+      todayIsoDate,
+    ]
+  );
+
   const handleDateChange = (nextDate: string) => {
-    if (
-      !nextDate ||
-      !isValidIsoCalendarDate(nextDate) ||
-      nextDate < todayIsoDate ||
-      nextDate > maxDate
-    ) {
+    applyDateChange(nextDate, "push");
+  };
+
+  // Sync browser Back/Forward date navigation without pushing duplicate history entries
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const rawDate = params.get("date")?.trim();
+      const targetDate =
+        rawDate && isValidIsoCalendarDate(rawDate) && rawDate >= todayIsoDate && rawDate <= maxDate
+          ? rawDate
+          : initialDate;
+      if (targetDate !== selectedDateRef.current) {
+        applyDateChange(targetDate, "none");
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [applyDateChange, initialDate, maxDate, todayIsoDate]);
+
+  // Recover & strictly revalidate a matching guest selection draft when an active player returns
+  useEffect(() => {
+    if (authRole === "other") {
+      clearGuestSelectionDraft();
       return;
     }
-    continuationAbortRef.current?.abort();
-    continuationGuardRef.current.nextToken();
-    setSelectedDate(nextDate);
-    setSelectedRange([]);
-    setContinuationDate(null);
-    setContinuationPayload(null);
-    setContinuationFailed(false);
-    setContinuationError(null);
-    setIsLoadingContinuation(false);
-    setRangeNotice(null);
-    setRevalidationIssues([]);
-    setAvailabilityStatus("idle");
-    setVerificationState("idle");
-    setDialNotice(null);
-    void fetchSlotsForDate(
-      nextDate,
-      simulateRefreshChange,
-      simulatePriorDayFail,
-      simulateCurrentDayFail,
-      []
-    );
-  };
+    if (authRole !== "player") {
+      return;
+    }
+    const key = `${pitch.id}:${initialDate}`;
+    if (recoveredDraftKeyRef.current === key) {
+      return;
+    }
+    const draft = readGuestSelectionDraft();
+    if (!draft || !isDraftMatchingContext(draft, pitch.id, initialDate)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+    const token = guardRef.current.nextToken();
+
+    const actualDatesToFetch = Array.from(
+      new Set<string>([draft.playingDate, ...draft.slotActualDates])
+    ).sort();
+    const extraDates = actualDatesToFetch.filter((d) => d !== draft.playingDate);
+    const targetContinuationDate = extraDates[0] ?? null;
+
+    let cancelled = false;
+
+    const runRecovery = async () => {
+      setIsLoadingSlots(true);
+      setAvailabilityStatus("verifying");
+      setVerificationState("verifying");
+      setSlotsError(null);
+      setRangeNotice(null);
+
+      const fetchedByDate = new Map<string, PlayingDateAvailabilityPayload | null>();
+      let primaryErrorMessage: string | null = null;
+
+      await Promise.all(
+        actualDatesToFetch.map(async (d) => {
+          try {
+            const res = await fetchPlayingDateAvailabilityClient({
+              pitchId: pitch.id,
+              playingDate: d,
+              signal: controller.signal,
+              isReviewFixture: source === "review_fixture",
+            });
+            if (res.ok && res.payload.ok && res.payload.data) {
+              fetchedByDate.set(d, res.payload.data);
+            } else {
+              if (d === draft.playingDate) {
+                primaryErrorMessage = res.payload?.error?.message ?? null;
+              }
+              fetchedByDate.set(d, null);
+            }
+          } catch {
+            fetchedByDate.set(d, null);
+          }
+        })
+      );
+
+      if (cancelled || !guardRef.current.isCurrent(token)) {
+        return;
+      }
+
+      recoveredDraftKeyRef.current = key;
+      clearGuestSelectionDraft();
+      setIsLoadingSlots(false);
+
+      const primaryPayload = fetchedByDate.get(draft.playingDate) ?? null;
+      if (primaryPayload) {
+        setAvailability(primaryPayload);
+      } else if (primaryErrorMessage) {
+        setSlotsError(primaryErrorMessage);
+      }
+
+      if (targetContinuationDate) {
+        const contData = fetchedByDate.get(targetContinuationDate) ?? null;
+        setContinuationDate(targetContinuationDate);
+        if (contData) {
+          setContinuationPayload(contData);
+          setContinuationFailed(false);
+        } else {
+          setContinuationFailed(true);
+        }
+      }
+
+      const c = getDiscoveryCopy(locale);
+      const fallbackCurrency = pitch.currency ?? "EGP";
+      const missingOrFailed = actualDatesToFetch.some(
+        (d) => !fetchedByDate.get(d)
+      );
+
+      const resolvedSlots: ResolvedPlayingSlot[] = [];
+      let invalidated = false;
+      const currencies = new Set<string>();
+
+      for (let i = 0; i < draft.orderedSlotIds.length; i++) {
+        const expectedId = draft.orderedSlotIds[i];
+        const expectedOp = draft.operatingDates[i];
+        const expectedAct = draft.slotActualDates[i];
+        const payload = fetchedByDate.get(expectedAct) ?? null;
+        if (!payload) {
+          continue;
+        }
+        const fresh = payload.slots.find((s) => s.id === expectedId) ?? null;
+        if (
+          !fresh ||
+          !isSlotSelectable(fresh) ||
+          (fresh.operatingDate ?? expectedAct) !== expectedOp ||
+          (fresh.actualDate ?? expectedAct) !== expectedAct
+        ) {
+          invalidated = true;
+          continue;
+        }
+        if (payload.pitch.id !== draft.pitchId) {
+          invalidated = true;
+          continue;
+        }
+        currencies.add((fresh.currency ?? fallbackCurrency).trim().toUpperCase());
+        resolvedSlots.push(fresh);
+      }
+
+      if (missingOrFailed) {
+        setRevalidationIssues([]);
+        setAvailabilityStatus("failed");
+        setVerificationState("failed");
+        setRangeNotice({ tone: "warning", text: c.s04SelectionRecoveryFailed });
+        return;
+      }
+
+      if (
+        invalidated ||
+        resolvedSlots.length !== draft.orderedSlotIds.length ||
+        currencies.size > 1
+      ) {
+        setRevalidationIssues([]);
+        setAvailabilityStatus("failed");
+        setVerificationState("needs_review");
+        setRangeNotice({ tone: "warning", text: c.s04SelectionRecoveryChanged });
+        return;
+      }
+
+      // Verify exact adjacency across the entire restored range (never silently shorten!)
+      let orderedRange: readonly ResolvedPlayingSlot[] = [];
+      for (const slot of resolvedSlots) {
+        const toggle = evaluateRangeToggle(orderedRange, slot, {
+          expectedPitchId: pitch.id,
+          candidatePitchId: pitch.id,
+        });
+        if (toggle.action === "rejected") {
+          setRevalidationIssues([]);
+          setAvailabilityStatus("failed");
+          setVerificationState("needs_review");
+          setRangeNotice({ tone: "warning", text: c.s04SelectionRecoveryChanged });
+          return;
+        }
+        orderedRange = toggle.range;
+      }
+
+      // Build snapshot with untrusted draft price hints strictly as review baseline
+      const baselineSnapshot: SlotRangeSnapshotItem[] = createSnapshotFromRange(
+        orderedRange,
+        draft.playingDate,
+        fallbackCurrency
+      ).map((item) => {
+        const idx = draft.orderedSlotIds.indexOf(item.id);
+        const hintPrice = idx >= 0 ? draft.expectedPriceHints[idx] : item.onlinePrice;
+        const hintCurrency = idx >= 0 ? draft.expectedCurrencyHints[idx] : item.currency;
+        return {
+          ...item,
+          lastAcceptedPrice: hintPrice,
+          lastAcceptedCurrency: hintCurrency ?? fallbackCurrency,
+        };
+      });
+
+      const pendingPriceIssues = getPendingPriceIssues(
+        baselineSnapshot,
+        fallbackCurrency
+      );
+
+      setSelectedRange(baselineSnapshot);
+      setRevalidationIssues(pendingPriceIssues);
+      setAvailabilityStatus("verified");
+
+      if (pendingPriceIssues.length > 0) {
+        setVerificationState("needs_review");
+        setRangeNotice({ tone: "warning", text: c.s04ReviewRequiredTitle });
+      } else {
+        setVerificationState("verified");
+        setRangeNotice({ tone: "info", text: c.s04SelectionRestoredTitle });
+      }
+    };
+
+    void runRecovery();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [authRole, initialDate, locale, pitch.currency, pitch.id, source]);
 
   const handleLoadAfterMidnight = async () => {
     const targetNextDate = rangeSummary?.midnightContinuationDate;
@@ -683,6 +998,7 @@ export function PitchDetailClient({
     setDialNotice(null);
 
     if (nextSnapshot.length === 0) {
+      clearGuestSelectionDraft();
       setRevalidationIssues([]);
       setAvailabilityStatus("idle");
       setVerificationState("idle");
@@ -1649,6 +1965,16 @@ export function PitchDetailClient({
 
                 {dialNotice ? (
                   <InlineAlert tone="info" title={dialNotice} />
+                ) : null}
+
+                {authRole === "guest" && selectedRange.length > 0 ? (
+                  <Link
+                    href={buildAuthHref(locale, "login", buildCurrentPitchAuthPath())}
+                    onClick={() => persistActiveGuestSelection()}
+                    className="flex min-h-[36px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] px-3 text-xs font-semibold text-[var(--sf-action)] underline-offset-4 transition-colors hover:bg-[var(--sf-surface-selected)] hover:underline"
+                  >
+                    {copy.s04SignInToKeepSelection}
+                  </Link>
                 ) : null}
 
                 <p className="text-[11px] leading-relaxed text-[var(--sf-text-secondary)]">

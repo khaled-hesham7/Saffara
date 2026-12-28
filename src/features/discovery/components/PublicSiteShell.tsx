@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { PublicFooter } from "@/features/public/components/footer/PublicFooter";
 import { PublicNavbar } from "@/features/public/components/navigation/PublicNavbar";
 import {
@@ -11,6 +11,35 @@ import {
 import type { Locale } from "@/i18n/config";
 import type { PublicSocialLink, PublicSupportChannels } from "@/lib/public-support";
 import { getDiscoveryCopy } from "../copy";
+
+function AuthReturnObserver({
+  onChange,
+}: {
+  onChange: (pathWithQuery: string) => void;
+}) {
+  const pathname = usePathname() || "/";
+  const searchParams = useSearchParams();
+  const qs = searchParams.toString();
+
+  useEffect(() => {
+    const compute = () => {
+      if (typeof window !== "undefined") {
+        onChange(`${window.location.pathname}${window.location.search}`);
+        return;
+      }
+      onChange(qs ? `${pathname}?${qs}` : pathname);
+    };
+    compute();
+    window.addEventListener("popstate", compute);
+    window.addEventListener("suffara:url-change", compute);
+    return () => {
+      window.removeEventListener("popstate", compute);
+      window.removeEventListener("suffara:url-change", compute);
+    };
+  }, [pathname, qs, onChange]);
+
+  return null;
+}
 
 export interface PublicSiteShellProps {
   locale: Locale;
@@ -49,10 +78,11 @@ export function PublicSiteShell({
   const copy = getDiscoveryCopy(locale);
   const router = useRouter();
   const isHeroHeader = transparentHeroHeader ?? activeRoute === "home";
+  const [authReturnTo, setAuthReturnTo] = useState<string | null>(null);
 
   const nav = useMemo(
-    () => buildPublicNavigation(locale, isAuthenticated),
-    [locale, isAuthenticated]
+    () => buildPublicNavigation(locale, isAuthenticated, authReturnTo),
+    [locale, isAuthenticated, authReturnTo]
   );
 
   // Sync cross-tab sign-in / sign-out cleanly without transmitting any account data
@@ -73,6 +103,10 @@ export function PublicSiteShell({
 
   return (
     <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[var(--sf-canvas)] text-[var(--sf-text)]">
+      <Suspense fallback={null}>
+        <AuthReturnObserver onChange={setAuthReturnTo} />
+      </Suspense>
+
       {showReviewBanner ? (
         <div
           role="note"

@@ -1,5 +1,6 @@
 import type { Locale } from "@/i18n/config";
 import { buildExploreHref, localizePath } from "@/features/discovery/utils";
+import { buildAuthHref } from "@/features/identity/routing";
 
 export type PublicRouteKey =
   | "home"
@@ -78,7 +79,8 @@ export interface PublicNavigationConfig {
  */
 export function buildPublicNavigation(
   locale: Locale,
-  isAuthenticated: boolean
+  isAuthenticated: boolean,
+  authReturnTo?: string | null
 ): PublicNavigationConfig {
   const isArabic = locale === "ar";
   const homeHref = localizePath(locale, "/");
@@ -95,7 +97,6 @@ export function buildPublicNavigation(
   const venuesHref = localizePath(locale, "/for-venues");
   const applyHref = localizePath(locale, "/for-venues/apply");
   const loginHref = localizePath(locale, "/login");
-  const registerHref = localizePath(locale, "/register");
 
   const homeItem: NavItemConfig = {
     id: "home",
@@ -199,14 +200,14 @@ export function buildPublicNavigation(
   const signInItem: NavItemConfig = {
     id: "login",
     label: isArabic ? "تسجيل الدخول" : "Sign in",
-    href: loginHref,
+    href: buildAuthHref(locale, "login", authReturnTo),
     activeMatch: "login",
   };
 
   const registerItem: NavItemConfig = {
     id: "register",
     label: isArabic ? "إنشاء حساب" : "Create account",
-    href: registerHref,
+    href: buildAuthHref(locale, "register", authReturnTo),
     activeMatch: "register",
   };
 

@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { logoutAction } from "@/actions/auth/logout-action";
 import { Button, InlineAlert } from "@/components/suffara";
 import { localizePath } from "@/features/discovery/utils";
+import { clearGuestSelectionDraft } from "@/features/discovery/selection-draft";
 import type { Locale } from "@/i18n/config";
 import { getAuthCopy } from "../copy";
 import type { ClientIdentitySummary, PostAuthDestination } from "../types";
@@ -67,6 +68,7 @@ export function AccessOutcomePanel({
         });
         return;
       }
+      clearGuestSelectionDraft();
       broadcastAuthEvent("signed_out");
       onSignedOut?.(res.uncertain);
       router.refresh();

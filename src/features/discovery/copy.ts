@@ -210,6 +210,10 @@ export interface DiscoveryCopy {
   readonly s04LiveRangeSelected: string;
   readonly s04LiveRangeCleared: string;
   readonly s04LiveRangeTrimmed: string;
+  readonly s04SignInToKeepSelection: string;
+  readonly s04SelectionRestoredTitle: string;
+  readonly s04SelectionRecoveryFailed: string;
+  readonly s04SelectionRecoveryChanged: string;
   // S05 For venues
   readonly s05MetaTitle: string;
   readonly s05MetaDesc: string;
@@ -491,6 +495,12 @@ const AR: DiscoveryCopy = {
   s04LiveRangeSelected: "تم اختيار {range} بإجمالي {duration} دقيقة.",
   s04LiveRangeCleared: "تم مسح اختيار المواعيد.",
   s04LiveRangeTrimmed: "تم تعديل الاختيار إلى {range} بإجمالي {duration} دقيقة.",
+  s04SignInToKeepSelection: "سجّل دخولك للرجوع لنفس الميعاد",
+  s04SelectionRestoredTitle: "تم استرجاع اختيارك والتحقق من أحدث توفر وسعر.",
+  s04SelectionRecoveryFailed:
+    "تعذّر إعادة التحقق من كامل الميعاد الذي اخترته. أعد المحاولة أو اختر الفترات من جديد.",
+  s04SelectionRecoveryChanged:
+    "تغيّر التوفر أو التفاصيل منذ آخر اختيار — لم نختصر الفترة تلقائياً. راجع المواعيد أو اختر من جديد.",
   // S05
   s05MetaTitle: "لأصحاب الملاعب | صفّارة",
   s05MetaDesc:
@@ -777,6 +787,12 @@ const EN: DiscoveryCopy = {
   s04LiveRangeSelected: "Selected {range}, {duration} minutes total.",
   s04LiveRangeCleared: "Slot selection cleared.",
   s04LiveRangeTrimmed: "Updated selection to {range}, {duration} minutes total.",
+  s04SignInToKeepSelection: "Sign in to return to this time",
+  s04SelectionRestoredTitle: "Your selection was restored and re-verified with the latest availability and prices.",
+  s04SelectionRecoveryFailed:
+    "We couldn't re-verify your full selected range right now. Retry or select times again.",
+  s04SelectionRecoveryChanged:
+    "Availability or details changed since you last checked — we did not shorten your range automatically. Review or reselect.",
   // S05
   s05MetaTitle: "For venues | Suffara",
   s05MetaDesc:
