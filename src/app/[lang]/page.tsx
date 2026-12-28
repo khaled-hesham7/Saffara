@@ -53,7 +53,9 @@ export default async function HomePage({
   const isEnglish = lang === "en";
 
   const exploreHref = localizePath(lang, "/explore");
-  const venuesHref = localizePath(lang, "/for-venues");
+  const registerHref = localizePath(lang, "/register");
+  const loginHref = localizePath(lang, "/login");
+  const isAuthenticated = userState.status === "authenticated";
 
   const cities = [
     { key: "Cairo", label: lang === "ar" ? "القاهرة" : "Cairo" },
@@ -347,7 +349,7 @@ export default async function HomePage({
         </div>
       </section>
 
-      {/* Dark emerald owner invitation band matching brand identity */}
+      {/* Dark emerald player-focused closing CTA band */}
       <section className="mx-auto max-w-[var(--sf-container-public)] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
         <div className="relative overflow-hidden rounded-[1.5rem] bg-[#062320] px-6 py-10 text-white sm:px-10 sm:py-12 lg:px-14 lg:py-14">
           <div className="relative z-10 flex flex-col gap-7 lg:flex-row lg:items-center lg:justify-between">
@@ -357,26 +359,60 @@ export default async function HomePage({
               </span>
               <div className="space-y-2">
                 <p className="text-xs font-bold text-[var(--sf-campaign-accent)]">
-                  {copy.s05TrialBadge}
+                  {isEnglish ? "Free player account" : "حساب لاعب مجاني"}
                 </p>
                 <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-[1.75rem]">
-                  {copy.s01OwnerBandTitle}
+                  {isEnglish
+                    ? "Ready to gather the team and play?"
+                    : "جاهز تلمّ الشلة وتلعب؟"}
                 </h2>
                 <p className="max-w-[54ch] text-sm leading-relaxed text-[#CBE2D8] sm:text-base">
-                  {copy.s01OwnerBandBody}
+                  {isEnglish
+                    ? "Create your account in seconds or sign in to pick your pitch, check tonight's open times, and call the venue directly."
+                    : "أنشئ حسابك في ثواني أو سجّل دخولك عشان تختار ملعبك وتشوف المواعيد المتاحة وتتصل بالملعب مباشرة."}
                 </p>
               </div>
             </div>
 
-            <Link
-              href={venuesHref}
-              className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-7 text-[15px] font-extrabold text-[#062320] transition-all hover:brightness-95"
-            >
-              <span>{copy.s01OwnerBandCta}</span>
-              <span aria-hidden="true" className="rtl:rotate-180">
-                →
-              </span>
-            </Link>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              {isAuthenticated ? (
+                <>
+                  <Link
+                    href={exploreHref}
+                    className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-7 text-[15px] font-extrabold text-[#062320] transition-all hover:brightness-95"
+                  >
+                    <span>{isEnglish ? "Browse pitches" : "تصفّح الملاعب"}</span>
+                    <span aria-hidden="true" className="rtl:rotate-180">
+                      →
+                    </span>
+                  </Link>
+                  <Link
+                    href={loginHref}
+                    className="inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] border border-white/25 bg-white/[0.06] px-6 text-sm font-bold text-white transition-colors hover:bg-white/[0.14]"
+                  >
+                    {isEnglish ? "Account" : "الحساب"}
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href={registerHref}
+                    className="inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-[var(--sf-radius-control)] bg-[var(--sf-campaign-accent)] px-7 text-[15px] font-extrabold text-[#062320] transition-all hover:brightness-95"
+                  >
+                    <span>{isEnglish ? "Create account" : "إنشاء حساب"}</span>
+                    <span aria-hidden="true" className="rtl:rotate-180">
+                      →
+                    </span>
+                  </Link>
+                  <Link
+                    href={loginHref}
+                    className="inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-[var(--sf-radius-control)] border border-white/25 bg-white/[0.06] px-6 text-sm font-bold text-white transition-colors hover:bg-white/[0.14]"
+                  >
+                    {isEnglish ? "Sign in" : "دخول"}
+                  </Link>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </section>

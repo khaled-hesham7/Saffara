@@ -52,6 +52,7 @@ export function PublicSiteShell({
   const citiesMenuId = useId();
 
   const isHomeHeroHeader = transparentHeroHeader ?? activeRoute === "home";
+  const isPlayerLandingHeader = activeRoute === "home";
   const isArabic = locale === "ar";
 
   // Sync cross-tab sign-in / sign-out cleanly without transmitting any account data
@@ -377,41 +378,69 @@ export function PublicSiteShell({
               </nav>
             </div>
 
-            {/* END: Distinct owner entry (always visible, even on 360px/390px!) + Auth + Locale */}
+            {/* END: Player-focused auth on Home ("Create account" + "Sign in"); owner entry on other routes */}
             <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 xl:gap-2">
-              <Link
-                href={venuesHref}
-                aria-current={activeRoute === "for-venues" ? "page" : undefined}
-                className={twMerge(
-                  "inline-flex min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:min-h-[42px] sm:px-3.5 sm:text-[13px] xl:px-4 xl:text-sm",
-                  isHomeHeroHeader
-                    ? activeRoute === "for-venues"
-                      ? "border border-[#CBFA53]/50 bg-[#CBFA53]/15 text-[#CBFA53] focus-visible:outline-white"
-                      : "border border-white/30 bg-white/[0.06] text-white backdrop-blur-[2px] hover:bg-white/15 focus-visible:outline-white"
-                    : activeRoute === "for-venues"
-                    ? "bg-[var(--sf-action)] text-[var(--sf-on-action)]"
-                    : "border border-[var(--sf-action)]/30 bg-[var(--sf-surface-selected)] text-[var(--sf-action)] hover:bg-[var(--sf-action)] hover:text-[var(--sf-on-action)]"
-                )}
-              >
-                {copy.navForVenues}
-              </Link>
+              {isPlayerLandingHeader ? (
+                isAuthenticated ? (
+                  <Link
+                    href={loginHref}
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] border border-white/30 bg-white/[0.1] px-3 text-[12px] font-bold whitespace-nowrap text-white backdrop-blur-[2px] transition-colors hover:bg-white/20 focus-visible:outline-white sm:min-h-[42px] sm:px-4 sm:text-sm"
+                  >
+                    {authCopy.navAccountLabel}
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      href={loginHref}
+                      className="hidden min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[13px] font-semibold whitespace-nowrap text-white/90 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-white sm:inline-flex xl:px-3 xl:text-sm"
+                    >
+                      {authCopy.navSignIn}
+                    </Link>
+                    <Link
+                      href={registerHref}
+                      className="inline-flex min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] border border-white/30 bg-white/[0.08] px-3 text-[12px] font-bold whitespace-nowrap text-white backdrop-blur-[2px] transition-colors hover:bg-white/18 focus-visible:outline-white sm:min-h-[42px] sm:px-4 sm:text-[13px] xl:text-sm"
+                    >
+                      {isArabic ? "إنشاء حساب" : "Create account"}
+                    </Link>
+                  </>
+                )
+              ) : (
+                <>
+                  <Link
+                    href={venuesHref}
+                    aria-current={activeRoute === "for-venues" ? "page" : undefined}
+                    className={twMerge(
+                      "inline-flex min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:min-h-[42px] sm:px-3.5 sm:text-[13px] xl:px-4 xl:text-sm",
+                      isHomeHeroHeader
+                        ? activeRoute === "for-venues"
+                          ? "border border-[#CBFA53]/50 bg-[#CBFA53]/15 text-[#CBFA53] focus-visible:outline-white"
+                          : "border border-white/30 bg-white/[0.06] text-white backdrop-blur-[2px] hover:bg-white/15 focus-visible:outline-white"
+                        : activeRoute === "for-venues"
+                        ? "bg-[var(--sf-action)] text-[var(--sf-on-action)]"
+                        : "border border-[var(--sf-action)]/30 bg-[var(--sf-surface-selected)] text-[var(--sf-action)] hover:bg-[var(--sf-action)] hover:text-[var(--sf-on-action)]"
+                    )}
+                  >
+                    {copy.navForVenues}
+                  </Link>
 
-              <Link
-                href={loginHref}
-                aria-current={activeRoute === "login" ? "page" : undefined}
-                className={twMerge(
-                  "hidden min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[13px] font-semibold whitespace-nowrap transition-colors sm:inline-flex xl:px-3 xl:text-sm",
-                  isHomeHeroHeader
-                    ? isAuthenticated || activeRoute === "login"
-                      ? "bg-white/12 font-bold text-white focus-visible:outline-white"
-                      : "text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-white"
-                    : isAuthenticated || activeRoute === "login"
-                    ? "bg-[var(--sf-surface-selected)] font-bold text-[var(--sf-action)]"
-                    : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
-                )}
-              >
-                {isAuthenticated ? authCopy.navAccountLabel : authCopy.navSignIn}
-              </Link>
+                  <Link
+                    href={loginHref}
+                    aria-current={activeRoute === "login" ? "page" : undefined}
+                    className={twMerge(
+                      "hidden min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] px-2.5 text-[13px] font-semibold whitespace-nowrap transition-colors sm:inline-flex xl:px-3 xl:text-sm",
+                      isHomeHeroHeader
+                        ? isAuthenticated || activeRoute === "login"
+                          ? "bg-white/12 font-bold text-white focus-visible:outline-white"
+                          : "text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-white"
+                        : isAuthenticated || activeRoute === "login"
+                        ? "bg-[var(--sf-surface-selected)] font-bold text-[var(--sf-action)]"
+                        : "text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+                    )}
+                  >
+                    {isAuthenticated ? authCopy.navAccountLabel : authCopy.navSignIn}
+                  </Link>
+                </>
+              )}
 
               {languageControl}
             </div>
@@ -609,46 +638,76 @@ export function PublicSiteShell({
             </div>
           </div>
 
-          {/* Owners */}
+          {/* Account (prioritized on Home!) */}
           <div className="flex flex-col gap-2 border-t border-[var(--sf-divider)] pt-4">
             <p className="px-1 text-xs font-bold text-[var(--sf-text-secondary)]">
-              {copy.footerOwnersHeading}
+              {isArabic ? "حسابك" : "Your account"}
             </p>
-            <Link
-              href={venuesHref}
-              onClick={() => setDrawerOpen(false)}
-              className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
-            >
-              {copy.navForVenues}
-            </Link>
-            <Link
-              href={applyHref}
-              onClick={() => setDrawerOpen(false)}
-              className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] bg-[#062320] px-4 text-sm font-bold text-[#CBFA53]"
-            >
-              {isArabic ? "قدّم طلب تسجيل ملعبك" : "Apply to list your venue"}
-            </Link>
+            {isAuthenticated ? (
+              <Link
+                href={loginHref}
+                onClick={() => setDrawerOpen(false)}
+                className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] bg-[#062320] px-4 text-sm font-bold text-[#CBFA53]"
+              >
+                {authCopy.navAccountLabel}
+              </Link>
+            ) : (
+              <>
+                <Link
+                  href={registerHref}
+                  onClick={() => setDrawerOpen(false)}
+                  className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] bg-[#062320] px-4 text-sm font-bold text-[#CBFA53]"
+                >
+                  {isArabic ? "إنشاء حساب" : "Create account"}
+                </Link>
+                <Link
+                  href={loginHref}
+                  onClick={() => setDrawerOpen(false)}
+                  className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
+                >
+                  {authCopy.navSignIn}
+                </Link>
+              </>
+            )}
           </div>
 
-          {/* Account */}
-          <div className="flex flex-col gap-2 border-t border-[var(--sf-divider)] pt-4">
-            <Link
-              href={loginHref}
-              onClick={() => setDrawerOpen(false)}
-              className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-action)] hover:bg-[var(--sf-surface-selected)]"
-            >
-              {isAuthenticated ? authCopy.navAccountLabel : authCopy.navSignIn}
-            </Link>
-            {!isAuthenticated ? (
+          {/* Owners — prominent on non-home routes, subtle secondary link on player homepage */}
+          {isPlayerLandingHeader ? (
+            <div className="border-t border-[var(--sf-divider)] pt-3">
               <Link
-                href={registerHref}
+                href={venuesHref}
                 onClick={() => setDrawerOpen(false)}
-                className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] px-4 text-sm font-semibold text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-text)]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 px-1 text-xs font-semibold text-[var(--sf-text-secondary)] hover:text-[var(--sf-action)]"
               >
-                {isArabic ? "إنشاء حساب لاعب" : "Create player account"}
+                <span>
+                  {isArabic ? "عندك ملعب؟ صفحة أصحاب الملاعب" : "Own a venue? For venues"}
+                </span>
+                <span aria-hidden="true" className="rtl:rotate-180">
+                  →
+                </span>
               </Link>
-            ) : null}
-          </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 border-t border-[var(--sf-divider)] pt-4">
+              <p className="px-1 text-xs font-bold text-[var(--sf-text-secondary)]">
+                {copy.footerOwnersHeading}
+              </p>
+              <Link
+                href={venuesHref}
+                onClick={() => setDrawerOpen(false)}
+                className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] border border-[var(--sf-divider)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+              >
+                {copy.navForVenues}
+              </Link>
+              <Link
+                href={applyHref}
+                onClick={() => setDrawerOpen(false)}
+                className="sf-touch-target flex items-center rounded-[var(--sf-radius-control)] bg-[#062320] px-4 text-sm font-bold text-[#CBFA53]"
+              >
+                {isArabic ? "قدّم طلب تسجيل ملعبك" : "Apply to list your venue"}
+              </Link>
+            </div>
+          )}
         </nav>
       </Sheet>
     </div>
