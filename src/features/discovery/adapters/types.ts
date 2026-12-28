@@ -1,7 +1,7 @@
 import type { OvernightDateUnresolvedReason } from "@/lib/format";
 
 /**
- * Raw wire types aligned with Laravel snapshot c4b9b20.
+ * Raw wire types aligned with Laravel revision 2eaaed5.
  * Kept strictly separated from presentation/domain models below.
  */
 
@@ -28,6 +28,10 @@ export interface ExplorePitchesQueryInput {
   readonly surfaceType?: string | null;
   readonly isIndoor?: boolean | null;
   readonly city?: string | null;
+  /** Optional ISO 3166-1 alpha-2 country filter (Laravel 2eaaed5; launch UI stays Egypt-only). */
+  readonly countryCode?: string | null;
+  /** Optional ISO 4217 3-letter currency filter (Laravel 2eaaed5). */
+  readonly currency?: string | null;
   readonly maxPrice?: number | string | null;
   readonly search?: string | null;
   readonly sort?: ExploreSortOption | string | null;
@@ -41,11 +45,15 @@ export interface PitchDetailQueryInput {
 }
 
 export interface AvailableSlotsQueryInput {
-  /** Business operating date (YYYY-MM-DD). Omit to let backend default to server today. */
+  /** Business operating date (YYYY-MM-DD). Omit to let backend default to venue today. */
   readonly date?: string | null;
   /** Optional verified venue hours from A43 to compute derived D29 display date without mutating raw date. */
   readonly openingTime?: string | null;
   readonly closingTime?: string | null;
+  /** Optional verified IANA timezone from A43 (used to derive venue today). */
+  readonly venueTimeZone?: string | null;
+  /** Permits requesting yesterday (-1 day) ONLY when checking overnight carryover. */
+  readonly allowPriorDayOvernight?: boolean;
 }
 
 /* ---------------- Clean Domain / Screen Models ---------------- */
@@ -61,7 +69,10 @@ export interface ExploreAppliedFilters {
   readonly hasCoordinates: boolean;
   readonly sportType: string | readonly string[] | null;
   readonly city: string | null;
+  readonly countryCode?: string | null;
+  readonly currency?: string | null;
   readonly date: string | null;
+  readonly dateMode?: string | null;
   readonly time: string | null;
   readonly timeFrom: string | null;
   readonly timeTo: string | null;
@@ -75,6 +86,8 @@ export interface ExplorePitchCard {
   readonly courtSize: string | null;
   readonly surfaceType: string | null;
   readonly isIndoor: boolean;
+  readonly slotDurationMinutes?: number | null;
+  readonly currency?: string | null;
   /** Online day rate; preserves 0 vs null vs missing (undefined). */
   readonly onlineDayPrice: number | null | undefined;
   /** Online night rate; preserves 0 vs null vs missing (undefined). */
@@ -89,6 +102,10 @@ export interface ExploreVenueGroup {
   readonly name: string;
   readonly slug: string | null;
   readonly city: string | null;
+  readonly countryCode?: string | null;
+  readonly currency?: string | null;
+  /** Validated IANA timezone when provided by backend, else null. */
+  readonly timezone?: string | null;
   readonly address: string | null;
   /** Preserved verbatim (including leading zeros) or null/undefined if absent. */
   readonly phone: string | null | undefined;
@@ -143,8 +160,10 @@ export interface PlayerPitchDetail {
   readonly openingTime: string | null;
   readonly closingTime: string | null;
   readonly slotDurationMinutes: number | null;
-  /** Verified IANA timezone when supplied (never assumed; omitted by Laravel c4b9b20). */
+  /** Verified IANA timezone when supplied and valid (Laravel 2eaaed5 returns `timezone`). */
   readonly venueTimeZone?: string | null;
+  readonly countryCode?: string | null;
+  readonly currency?: string | null;
   readonly amenities: readonly string[];
   readonly images: readonly PitchMediaImage[];
   readonly videos: readonly PitchMediaVideo[];
@@ -163,6 +182,10 @@ export interface PlayerAvailableSlot {
   readonly startTime: string;
   readonly endTime: string;
   readonly timeLabel: string | null;
+  readonly durationMinutes?: number | null;
+  readonly depositAmount?: number | null | undefined;
+  readonly remainingAmount?: number | null | undefined;
+  readonly currency?: string | null;
   /** Online rate; preserves 0 vs null vs missing (undefined). Note: manual phone price may differ (D05). */
   readonly onlinePrice: number | null | undefined;
 }
@@ -171,11 +194,15 @@ export interface PlayerAvailableSlotsResult {
   readonly pitch: {
     readonly id: number;
     readonly name: string;
+    readonly slotDurationMinutes?: number | null;
   };
   /** Requested or server-defaulted operating date (YYYY-MM-DD). */
   readonly date: string;
+  readonly timezone?: string | null;
+  readonly currency?: string | null;
+  readonly countryCode?: string | null;
   readonly availableCount: number;
   readonly slots: readonly PlayerAvailableSlot[];
-  /** Flags that A44 omits slot status/channel markers (includes available & blocked_manual). */
+  /** Flags that A44 omits slot status/channel markers. */
   readonly channelStatusProvided: false;
 }

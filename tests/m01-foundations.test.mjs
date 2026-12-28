@@ -448,6 +448,13 @@ test("review surface gate blocks normal production deployments and allows explic
     true
   );
   assert.equal(isReviewSurfaceEnabled({ NODE_ENV: "development" }), true);
+  assert.equal(
+    isReviewSurfaceEnabled({
+      NODE_ENV: "development",
+      SUFFARA_ENABLE_FOUNDATION_REVIEW: "false",
+    }),
+    false
+  );
 });
 
 test("exact decimal money parser avoids floats and rejects invalid formats", () => {

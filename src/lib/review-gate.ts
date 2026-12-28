@@ -8,7 +8,8 @@ export function isReviewSurfaceEnabled(
   env: Readonly<Record<string, string | undefined>> = process.env
 ): boolean {
   return (
-    env.NODE_ENV !== "production" ||
+    (env.NODE_ENV !== "production" &&
+      env.SUFFARA_ENABLE_FOUNDATION_REVIEW !== "false") ||
     env.SUFFARA_ENABLE_FOUNDATION_REVIEW === "true"
   );
 }

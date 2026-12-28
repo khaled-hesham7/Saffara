@@ -13,10 +13,11 @@ import { readServerSession } from "@/server/session";
 /**
  * Single authoritative server-only A04 reader (M08 / D33).
  *
+ * - Strictly for full `account` sessions (`k === "account"`).
+ * - NEVER calls A04 with a `subscription_checkout` token (returns `restricted_checkout` directly).
  * - Deduplicated strictly within ONE server render request via `React.cache`.
  * - NEVER uses `unstable_cache` or any shared/public cache tag.
- * - Fails closed on missing, expired, malformed, or contradictory identities —
- *   NEVER assigns a default role.
+ * - Fails closed on missing, expired, malformed, or contradictory identities.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUserState> => {
   assertServerOnly("src/data/identity/get-current-user.ts");
@@ -24,6 +25,11 @@ export const getCurrentUser = cache(async (): Promise<CurrentUserState> => {
   const session = await readServerSession();
   if (!session) {
     return { status: "anonymous", identity: null };
+  }
+
+  // Strictly separate checkout-only credentials from ordinary full account reads!
+  if (session.k === "subscription_checkout") {
+    return { status: "restricted_checkout", identity: null };
   }
 
   // Review simulation branch (strictly gated by BOTH build bundle AND runtime flag)

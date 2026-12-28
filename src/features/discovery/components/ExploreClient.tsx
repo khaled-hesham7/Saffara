@@ -47,7 +47,8 @@ function formatRate(
   value: number | null | undefined,
   locale: Locale,
   freeLabel: string,
-  unavailable: string
+  unavailable: string,
+  currency: string = "EGP"
 ): string {
   if (value === null || value === undefined) {
     return unavailable;
@@ -55,7 +56,7 @@ function formatRate(
   if (value === 0) {
     return freeLabel;
   }
-  return formatCurrency(value, locale, "EGP");
+  return formatCurrency(value, locale, currency || "EGP");
 }
 
 export function ExploreClient({
@@ -660,7 +661,8 @@ export function ExploreClient({
                           venue.startingPrice,
                           locale,
                           copy.freePriceLabel,
-                          copy.unavailableValue
+                          copy.unavailableValue,
+                          venue.currency ?? "EGP"
                         )}
                       </span>
                     </div>
@@ -746,7 +748,8 @@ export function ExploreClient({
                                     pitch.onlineDayPrice,
                                     locale,
                                     copy.freePriceLabel,
-                                    copy.unavailableValue
+                                    copy.unavailableValue,
+                                    pitch.currency ?? venue.currency ?? "EGP"
                                   )}
                                 </dd>
                               </div>
@@ -759,7 +762,8 @@ export function ExploreClient({
                                     pitch.onlineNightPrice,
                                     locale,
                                     copy.freePriceLabel,
-                                    copy.unavailableValue
+                                    copy.unavailableValue,
+                                    pitch.currency ?? venue.currency ?? "EGP"
                                   )}
                                 </dd>
                               </div>

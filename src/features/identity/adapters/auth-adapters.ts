@@ -4,17 +4,19 @@ import { executeApiOperation, type TransportOptions } from "@/server/transport";
 import type { AppRole } from "../access";
 import type {
   AuthOutcomeKind,
+  SafeRestrictedSubscriptionAccess,
   SafeSubscriptionSummary,
   SafeTenantSummary,
   SafeUserIdentity,
 } from "../types";
 
 /**
- * Server-only adapters for Laravel c4b9b20 authentication contracts:
- * - A01 POST /api/v1/auth/login (normal & billing-restricted 200 parsed separately!)
+ * Server-only adapters for Laravel 2eaaed5 authentication & subscription-access contracts:
+ * - A01 POST /api/v1/auth/login (normal account grant vs 30m `subscription:checkout` grant!)
  * - A02 POST /api/v1/auth/register (player immediate session)
- * - A04 GET  /api/v1/auth/me (strict fail-closed verification — zero default role!)
- * - A05 POST /api/v1/auth/logout (single revocation call, honest uncertainty)
+ * - A04 GET  /api/v1/auth/me (requires `account` ability — NEVER call with checkout token!)
+ * - A05 POST /api/v1/auth/logout (accepts both account and checkout tokens, revokes current only)
+ * - A06 GET  /api/v1/partner/subscription (restricted read; omits current actor identity!)
  *
  * SECURITY: Returned tokens are tagged `_serverToken` and MUST NEVER leave the server.
  */
@@ -22,10 +24,15 @@ import type {
 export interface AuthTokenGrant {
   /** Upstream bearer credential — strictly server-only! */
   readonly _serverToken: string;
+  readonly grantKind: "account" | "subscription_checkout";
   readonly userId: number;
+  readonly userStatus: string | null;
   readonly grantRoles: readonly string[] | null;
   readonly isBillingRestricted: boolean;
   readonly restrictedStatus: "awaiting_payment" | "suspended" | null;
+  /** Parsed ms timestamp from `data.token_expires_at` on restricted grants. */
+  readonly tokenExpiresAtMs: number | null;
+  readonly canPay: boolean | null;
   readonly subscription: SafeSubscriptionSummary | null;
   readonly tenant: SafeTenantSummary | null;
 }
@@ -66,12 +73,49 @@ function parseSubscription(raw: unknown): SafeSubscriptionSummary | null {
     typeof raw.price === "number" || typeof raw.price === "string"
       ? raw.price
       : null;
+  const periodDays =
+    typeof raw.subscription_period_days === "number" &&
+    Number.isSafeInteger(raw.subscription_period_days) &&
+    raw.subscription_period_days > 0
+      ? raw.subscription_period_days
+      : null;
   return {
     price,
     billingPeriod: asNullableString(raw.billing_period),
+    subscriptionPeriodDays: periodDays,
     currency: asNullableString(raw.currency) ?? "EGP",
+    countryCode: asNullableString(raw.country_code),
+    timezone: asNullableString(raw.timezone),
     expiresAt: asNullableString(raw.expires_at),
+    expiresAtLocal: asNullableString(raw.expires_at_local),
+    canPay: typeof raw.can_pay === "boolean" ? raw.can_pay : null,
   };
+}
+
+function parseUserResourceRoles(rawUser: Record<string, unknown>): string[] | null {
+  if (!Array.isArray(rawUser.roles)) {
+    return null;
+  }
+  const out: string[] = [];
+  for (const r of rawUser.roles) {
+    if (typeof r === "string" && r.trim().length > 0) {
+      out.push(r.trim());
+    } else if (isRecord(r) && typeof r.name === "string" && r.name.trim().length > 0) {
+      out.push(r.name.trim());
+    }
+  }
+  return out;
+}
+
+function parseIsoExpiryMs(raw: unknown, nowMs: number = Date.now()): number | null {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return null;
+  }
+  const ms = Date.parse(raw.trim());
+  if (!Number.isFinite(ms) || ms <= nowMs) {
+    return null;
+  }
+  return ms;
 }
 
 function parseTenantSubscriptionFields(
@@ -221,33 +265,78 @@ export async function loginWithPassword(
     });
   }
 
-  // Separate parser branch for billing-restricted 200 response
+  // Separate parser branch for billing-restricted 200 response (Laravel 2eaaed5)
   // Root status is "awaiting_payment" or "suspended"; omits top-level roles/permissions arrays!
+  // Reads `data.user.roles` from UserResource, validates `token_expires_at`, `subscription.can_pay`,
+  // user status (allowing legitimate inactive tenant_owner exception), and matching tenant status.
   const rootStatus = typeof body.status === "string" ? body.status.trim() : null;
   if (rootStatus === "awaiting_payment" || rootStatus === "suspended") {
+    const userStatus = asNullableString(data.user.status);
+    const userRoles = parseUserResourceRoles(data.user);
+    const tokenExpiresAtMs = parseIsoExpiryMs(data.token_expires_at);
     const subscription = parseSubscription(data.subscription);
     const tenant = parseTenantSummary(data.tenant, subscription);
+
+    const failGrant = (outcome: AuthOutcomeKind, message: string) =>
+      err({
+        outcome,
+        error: createApiError({ code: "invalid_response", message, operationId: "A01" }),
+        rejectionReason: null,
+      });
+
+    if (!userStatus || !VALID_USER_STATUSES.has(userStatus) || userStatus === "banned") {
+      return failGrant("contradictory_identity", "Invalid user status in restricted login grant.");
+    }
+    if (!userRoles || userRoles.length !== 1) {
+      return failGrant("contradictory_identity", "Restricted login must declare one unambiguous user role.");
+    }
+    const role = userRoles[0];
+    if (role !== "tenant_owner" && role !== "tenant_staff") {
+      return failGrant("contradictory_identity", "Unexpected role in restricted login grant.");
+    }
+    // Inactive is ONLY legitimate for the awaiting/suspended tenant_owner exception!
+    if (role === "tenant_staff" && userStatus !== "active") {
+      return failGrant("contradictory_identity", "Inactive staff cannot hold a restricted checkout session.");
+    }
+    if (!tenant || tenant.status !== rootStatus) {
+      return failGrant("contradictory_identity", "Tenant missing or status mismatch in restricted login grant.");
+    }
+    if (!tokenExpiresAtMs) {
+      return failGrant("contradictory_identity", "Missing, malformed, or expired token_expires_at in restricted grant.");
+    }
+    if (!subscription || typeof subscription.canPay !== "boolean") {
+      return failGrant("contradictory_identity", "Missing subscription.can_pay boolean in restricted grant.");
+    }
+
     return ok({
       _serverToken: token,
+      grantKind: "subscription_checkout",
       userId: data.user.id,
-      grantRoles: null,
+      userStatus,
+      grantRoles: userRoles,
       isBillingRestricted: true,
       restrictedStatus: rootStatus,
-      subscription,
-      tenant,
+      tokenExpiresAtMs,
+      canPay: subscription.canPay,
+      subscription: role === "tenant_owner" ? subscription : null,
+      tenant: role === "tenant_owner" ? tenant : { ...tenant, subscription: null },
     });
   }
 
-  // Normal HTTP 200 branch
+  // Normal HTTP 200 branch (full `account` session verified immediately via A04)
   const grantRoles = Array.isArray(data.roles)
     ? data.roles.filter((r): r is string => typeof r === "string" && r.trim().length > 0).map((r) => r.trim())
     : null;
   return ok({
     _serverToken: token,
+    grantKind: "account",
     userId: data.user.id,
+    userStatus: asNullableString(data.user.status),
     grantRoles,
     isBillingRestricted: false,
     restrictedStatus: null,
+    tokenExpiresAtMs: null,
+    canPay: null,
     subscription: null,
     tenant: parseTenantSummary(data.tenant),
   });
@@ -329,10 +418,14 @@ export async function registerPlayer(
     : null;
   return ok({
     _serverToken: token,
+    grantKind: "account",
     userId: data.user.id,
+    userStatus: asNullableString(data.user.status),
     grantRoles,
     isBillingRestricted: false,
     restrictedStatus: null,
+    tokenExpiresAtMs: null,
+    canPay: null,
     subscription: null,
     tenant: null,
   });
@@ -490,4 +583,94 @@ export async function logoutSession(
     return { upstreamRevoked: true, uncertain: false };
   }
   return { upstreamRevoked: false, uncertain: true };
+}
+
+/**
+ * Strictly parses A06 GET /api/v1/partner/subscription (Laravel 2eaaed5).
+ * IMPORTANT: A06 proves subscription access for the token holder and tenant,
+ * but OMITS current actor ID/roles/abilities. Always marks `actorIdentityVerified: false`!
+ */
+export function parseRestrictedSubscriptionResponse(
+  body: unknown,
+  expectedTenantId?: number
+): Result<SafeRestrictedSubscriptionAccess, AuthRefusal> {
+  assertServerOnly("src/features/identity/adapters/auth-adapters.ts");
+
+  const fail = (outcome: AuthOutcomeKind, message: string) =>
+    err({
+      outcome,
+      error: createApiError({
+        code: "invalid_response",
+        message,
+        operationId: "A06",
+      }),
+      rejectionReason: null,
+    });
+
+  if (!isRecord(body) || body.success !== true || !isRecord(body.data)) {
+    return fail("unverified_identity", "Unexpected subscription access envelope.");
+  }
+
+  const d = body.data;
+  if (!isRecord(d.tenant) || typeof d.tenant.id !== "number" || !Number.isSafeInteger(d.tenant.id) || d.tenant.id <= 0) {
+    return fail("contradictory_identity", "Missing or invalid tenant in subscription response.");
+  }
+  if (expectedTenantId !== undefined && d.tenant.id !== expectedTenantId) {
+    return fail("contradictory_identity", "Subscription tenant ID does not match active checkout session.");
+  }
+  const status = asNullableString(d.status);
+  if (!status || !VALID_TENANT_STATUSES.has(status)) {
+    return fail("contradictory_identity", "Missing or unrecognized subscription status.");
+  }
+  if (typeof d.can_pay !== "boolean") {
+    return fail("contradictory_identity", "Missing can_pay boolean in subscription response.");
+  }
+
+  return ok({
+    tenantId: d.tenant.id,
+    tenantName: asNullableString(d.tenant.name),
+    status,
+    canPay: d.can_pay,
+    currency: asNullableString(d.currency) ?? "EGP",
+    countryCode: asNullableString(d.country_code),
+    timezone: asNullableString(d.timezone),
+    subscriptionPeriodDays:
+      typeof d.subscription_period_days === "number" &&
+      Number.isSafeInteger(d.subscription_period_days) &&
+      d.subscription_period_days > 0
+        ? d.subscription_period_days
+        : null,
+    actorIdentityVerified: false,
+  });
+}
+
+/**
+ * A06 GET /api/v1/partner/subscription
+ * Private, uncached, non-retryable server-only read for `subscription:checkout` sessions.
+ */
+export async function getRestrictedSubscriptionAccess(
+  token: string,
+  options: TransportOptions & { readonly expectedTenantId?: number } = {}
+): Promise<Result<SafeRestrictedSubscriptionAccess, AuthRefusal>> {
+  assertServerOnly("src/features/identity/adapters/auth-adapters.ts");
+
+  const res = await executeApiOperation(
+    { operationId: "A06", pathParams: undefined },
+    { ...options, authToken: token }
+  );
+
+  if (!res.ok) {
+    if (res.error.status === 401 || res.error.code === "unauthorized") {
+      return err({ outcome: "invalid_credentials", error: res.error, rejectionReason: null });
+    }
+    if (res.error.status === 403 || res.error.code === "forbidden") {
+      return err({ outcome: "forbidden", error: res.error, rejectionReason: res.error.rejectionReason ?? null });
+    }
+    if (res.error.code === "config_error") {
+      return err({ outcome: "config_error", error: res.error, rejectionReason: null });
+    }
+    return err({ outcome: "unverified_identity", error: res.error, rejectionReason: null });
+  }
+
+  return parseRestrictedSubscriptionResponse(res.data.body, options.expectedTenantId);
 }

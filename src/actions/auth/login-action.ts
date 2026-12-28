@@ -2,6 +2,7 @@
 
 import {
   getCurrentIdentity,
+  getRestrictedSubscriptionAccess,
   loginWithPassword,
 } from "@/features/identity/adapters/auth-adapters";
 import {
@@ -17,21 +18,22 @@ import { verifyServerActionOrigin } from "@/server/csrf";
 import { resolveServerApiConfig } from "@/server/env";
 import {
   clearServerSession,
+  createCheckoutSessionPayload,
   createSessionPayload,
   isSessionConfigReady,
   writeServerSession,
 } from "@/server/session";
 
 /**
- * D33 Server Action for A01 (POST /api/v1/auth/login) + mandatory A04 verification.
+ * D33 Server Action for A01 (POST /api/v1/auth/login).
  *
- * Security invariants:
- * - Verifies exact same-origin / Sec-Fetch-Site.
- * - Never auto-retries login mutations.
- * - Parses normal vs billing-restricted 200 responses separately.
- * - Always resolves A04 before granting access; clears cookie if A04 fails or contradicts.
- * - Never returns tokens, passwords, or raw upstream responses to the client.
- * - Never touches shared public catalog caches or tags.
+ * Dual-path verification aligned with Laravel 2eaaed5:
+ * - Full `account` grants -> verified via A04 (`GET /api/v1/auth/me`) and cross-checked.
+ * - Restricted `subscription_checkout` grants (30m) -> NEVER call A04/profile APIs!
+ *   Verified once via A06 (`GET /api/v1/partner/subscription`) for matching tenant.
+ *   Because A06 omits current actor identity, S07 renders neutral guidance + sign-out
+ *   ONLY (withholding owner billing details, amounts, payment history, and S17).
+ *   Staff always receive contact-owner guidance.
  */
 export async function loginAction(input: {
   readonly login: string;
@@ -84,11 +86,118 @@ export async function loginAction(input: {
       };
     }
 
-    // Mandatory A04 verification BEFORE committing session or routing!
-    const meRes = await getCurrentIdentity(grantRes.data._serverToken, {
+    const grant = grantRes.data;
+
+    // Path 1: Restricted `subscription:checkout` grant (NEVER calls A04 or /profile!)
+    if (grant.grantKind === "subscription_checkout") {
+      if (
+        !grant.tenant ||
+        !grant.restrictedStatus ||
+        !grant.tokenExpiresAtMs ||
+        !grant.grantRoles ||
+        grant.grantRoles.length !== 1
+      ) {
+        await clearServerSession();
+        return { ok: false, outcome: "contradictory_identity", source: "live" };
+      }
+
+      const role = grant.grantRoles[0];
+      if (role !== "tenant_owner" && role !== "tenant_staff") {
+        await clearServerSession();
+        return { ok: false, outcome: "contradictory_identity", source: "live" };
+      }
+
+      // Verify current subscription access via A06 (never A04!)
+      const subRes = await getRestrictedSubscriptionAccess(grant._serverToken, {
+        config: configRes.data,
+        expectedTenantId: grant.tenant.id,
+      });
+      if (!subRes.ok) {
+        await clearServerSession();
+        return {
+          ok: false,
+          outcome: subRes.error.outcome,
+          source: "live",
+        };
+      }
+
+      if (
+        subRes.data.status !== "awaiting_payment" &&
+        subRes.data.status !== "suspended"
+      ) {
+        await clearServerSession();
+        return {
+          ok: false,
+          outcome: "contradictory_identity",
+          source: "live",
+        };
+      }
+
+      const checkoutPayload = createCheckoutSessionPayload({
+        token: grant._serverToken,
+        mode: "live",
+        userId: grant.userId,
+        tenantId: grant.tenant.id,
+        restrictedStatus: subRes.data.status,
+        tokenExpiresAtMs: grant.tokenExpiresAtMs,
+      });
+      if (!checkoutPayload) {
+        await clearServerSession();
+        return { ok: false, outcome: "contradictory_identity", source: "live" };
+      }
+
+      const stored = await writeServerSession(checkoutPayload);
+      if (!stored) {
+        return { ok: false, outcome: "config_error", source: "live" };
+      }
+
+      // Keep staff completely outside billing with contact-owner guidance (no amounts/history!).
+      if (role === "tenant_staff") {
+        return {
+          ok: true,
+          outcome: subRes.data.status,
+          source: "live",
+          identity: {
+            id: grant.userId,
+            name: null,
+            role: "tenant_staff",
+            tenantName: subRes.data.tenantName,
+            tenantStatus: subRes.data.status,
+            isBillingRestricted: true,
+          },
+          destination: {
+            kind: "staff_contact_owner",
+            reason: subRes.data.status,
+          },
+        };
+      }
+
+      // Owner candidate: A06 omits actor identity (`actorIdentityVerified: false`),
+      // so S07 shows neutral restricted access guidance + sign-out ONLY (no billing amounts/S17!).
+      return {
+        ok: true,
+        outcome: subRes.data.status,
+        source: "live",
+        identity: {
+          id: grant.userId,
+          name: null,
+          role: "tenant_owner",
+          tenantName: subRes.data.tenantName,
+          tenantStatus: subRes.data.status,
+          isBillingRestricted: true,
+        },
+        destination: {
+          kind: "restricted_subscription_checkout",
+          billingStatus: subRes.data.status,
+          identityVerified: false,
+        },
+      };
+    }
+
+    // Path 2: Full `account` grant -> mandatory A04 verification BEFORE committing session!
+    const meRes = await getCurrentIdentity(grant._serverToken, {
       config: configRes.data,
-      expectedUserId: grantRes.data.userId,
-      fallbackSubscription: grantRes.data.subscription,
+      expectedUserId: grant.userId,
     });
     if (!meRes.ok) {
       await clearServerSession();
@@ -101,48 +210,25 @@ export async function loginAction(input: {
 
     // Cross-check A01 grant against authoritative A04 before issuing a session!
     if (
-      grantRes.data.grantRoles !== null &&
-      (grantRes.data.grantRoles.length !== 1 ||
-        grantRes.data.grantRoles[0] !== meRes.data.role)
+      grant.grantRoles !== null &&
+      (grant.grantRoles.length !== 1 ||
+        grant.grantRoles[0] !== meRes.data.role)
     ) {
       await clearServerSession();
       return { ok: false, outcome: "contradictory_identity", source: "live" };
     }
     if (
-      grantRes.data.tenant &&
-      (!meRes.data.tenant || meRes.data.tenant.id !== grantRes.data.tenant.id)
-    ) {
-      await clearServerSession();
-      return { ok: false, outcome: "contradictory_identity", source: "live" };
-    }
-    if (
-      grantRes.data.isBillingRestricted &&
-      meRes.data.tenant?.status !== grantRes.data.restrictedStatus
+      grant.tenant &&
+      (!meRes.data.tenant || meRes.data.tenant.id !== grant.tenant.id)
     ) {
       await clearServerSession();
       return { ok: false, outcome: "contradictory_identity", source: "live" };
     }
 
-    // Never expose owner billing details to staff!
-    const identity =
-      meRes.data.role === "tenant_owner" && grantRes.data.isBillingRestricted
-        ? {
-            ...meRes.data,
-            isBillingRestricted: true,
-            tenant: meRes.data.tenant
-              ? {
-                  ...meRes.data.tenant,
-                  status: grantRes.data.restrictedStatus ?? meRes.data.tenant.status,
-                  subscription:
-                    meRes.data.tenant.subscription ?? grantRes.data.subscription,
-                }
-              : grantRes.data.tenant,
-          }
-        : meRes.data;
-
+    const identity = meRes.data;
     const stored = await writeServerSession(
       createSessionPayload({
-        token: grantRes.data._serverToken,
+        token: grant._serverToken,
         mode: "live",
         userId: identity.id,
       })
@@ -153,7 +239,7 @@ export async function loginAction(input: {
 
     return {
       ok: true,
-      outcome: grantRes.data.restrictedStatus ?? "active",
+      outcome: "active",
       source: "live",
       identity: toClientIdentitySummary(identity),
       destination: resolvePostAuthDestination(identity, locale, input.returnTo),
@@ -170,6 +256,41 @@ export async function loginAction(input: {
         source: "review_fixture",
         fieldErrors: sim?.fieldErrors ?? null,
         rejectionReason: sim?.rejectionReason ?? null,
+      };
+    }
+
+    const isRestrictedSim =
+      sim.identity.tenant &&
+      (sim.identity.tenant.status === "awaiting_payment" ||
+        sim.identity.tenant.status === "suspended");
+
+    if (isRestrictedSim && sim.identity.tenant) {
+      const status = sim.identity.tenant.status as "awaiting_payment" | "suspended";
+      const checkoutPayload = createCheckoutSessionPayload({
+        token: sim.token,
+        mode: "review_fixture",
+        userId: sim.userId,
+        tenantId: sim.identity.tenant.id,
+        restrictedStatus: status,
+        tokenExpiresAtMs: Date.now() + 30 * 60 * 1000,
+        simKey: sim.simKey,
+      });
+      if (!checkoutPayload) {
+        return { ok: false, outcome: "contradictory_identity", source: "review_fixture" };
+      }
+      const stored = await writeServerSession(checkoutPayload);
+      if (!stored) {
+        return { ok: false, outcome: "config_error", source: "review_fixture" };
+      }
+      return {
+        ok: true,
+        outcome: status,
+        source: "review_fixture",
+        identity: toClientIdentitySummary(sim.identity),
+        destination:
+          sim.identity.role === "tenant_staff"
+            ? { kind: "staff_contact_owner", reason: status }
+            : { kind: "restricted_subscription_checkout", billingStatus: status, identityVerified: false },
       };
     }
 

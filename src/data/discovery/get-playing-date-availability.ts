@@ -1,5 +1,6 @@
 import {
   getServerTodayIsoDate,
+  getVenueTodayIsoDate,
   validateAvailableSlotsQuery,
   type PlayerPitchDetail,
 } from "@/features/discovery/adapters";
@@ -45,7 +46,9 @@ export async function getPlayingDateAvailability(
   assertServerOnly("src/data/discovery/get-playing-date-availability.ts");
 
   const apiTodayUtcIso =
-    options?.apiTodayUtcIso ?? getServerTodayIsoDate(options?.now);
+    options?.apiTodayUtcIso ??
+    getVenueTodayIsoDate(pitch.venueTimeZone, options?.now) ??
+    getServerTodayIsoDate(options?.now);
   const trimmedPlayingDate = playingDate.trim();
   const validation = validateAvailableSlotsQuery(
     { date: trimmedPlayingDate },
@@ -58,10 +61,10 @@ export async function getPlayingDateAvailability(
           code: "invalid_request",
           status: 400,
           message:
-            "playing_date must be a valid YYYY-MM-DD calendar date within today..today+60.",
+            "playing_date must be a valid YYYY-MM-DD calendar date within today..today+59.",
           fieldErrors: {
             playing_date: [
-              "Provide a valid YYYY-MM-DD date within 60 days from today.",
+              "Provide a valid YYYY-MM-DD date within 60 days including today.",
             ],
           },
           operationId: "A44",
@@ -127,12 +130,15 @@ export async function getPlayingDateAvailability(
       continue;
     }
 
+    const isOptionalPriorDay = opDate < trimmedPlayingDate;
     const res = await getOperatingDaySlots(
       pitch.id,
       {
         date: opDate,
         openingTime: pitch.openingTime,
         closingTime: pitch.closingTime,
+        venueTimeZone: pitch.venueTimeZone,
+        allowPriorDayOvernight: isOptionalPriorDay,
       },
       {
         signal: options?.signal,
@@ -142,6 +148,10 @@ export async function getPlayingDateAvailability(
     effectiveSource = res.source;
     if (res.ok) {
       entries.push({ operatingDate: opDate, result: res.data, failed: false });
+    } else if (isOptionalPriorDay && (res.error.status === 422 || res.error.code === "validation_error")) {
+      // Optional prior-day overnight carryover rejected by Laravel (no upcoming slots left) —
+      // NEVER erase valid selected-day results!
+      entries.push({ operatingDate: opDate, result: null, failed: true });
     } else {
       entries.push({ operatingDate: opDate, result: null, failed: true });
       lastError = res.error;

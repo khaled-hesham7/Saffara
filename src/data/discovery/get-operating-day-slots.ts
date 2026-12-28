@@ -1,6 +1,7 @@
 import {
   getPlayerPitchAvailableSlots,
   getServerTodayIsoDate,
+  getVenueTodayIsoDate,
   validateAvailableSlotsQuery,
   type AvailableSlotsQueryInput,
   type PlayerAvailableSlotsResult,
@@ -48,9 +49,16 @@ export async function getOperatingDaySlots(
     return { ok: false, error: idRes.error, source: "unconfigured" };
   }
 
-  const todayIso = getServerTodayIsoDate();
+  const todayIso =
+    getVenueTodayIsoDate(query.venueTimeZone) ?? getServerTodayIsoDate();
   const dateStr = query.date?.trim() || todayIso;
-  const validation = validateAvailableSlotsQuery({ date: dateStr }, todayIso);
+  const validation = validateAvailableSlotsQuery(
+    {
+      date: dateStr,
+      allowPriorDayOvernight: query.allowPriorDayOvernight,
+    },
+    todayIso
+  );
   if (!validation.ok) {
     return { ok: false, error: validation.error, source: "unconfigured" };
   }
@@ -63,6 +71,8 @@ export async function getOperatingDaySlots(
         date: dateStr,
         openingTime: query.openingTime,
         closingTime: query.closingTime,
+        venueTimeZone: query.venueTimeZone,
+        allowPriorDayOvernight: query.allowPriorDayOvernight,
       },
       {
         config: configRes.data,

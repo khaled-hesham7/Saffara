@@ -96,6 +96,8 @@ export function classifyPublicBrowseCacheScope(
     } {
   if (
     hasValue(input.search) ||
+    hasValue(input.countryCode) ||
+    hasValue(input.currency) ||
     hasValue(input.courtSize) ||
     hasValue(input.surfaceType) ||
     typeof input.isIndoor === "boolean" ||
@@ -173,6 +175,9 @@ export function projectPublicBrowseResult(
     name: v.name,
     slug: v.slug,
     city: v.city,
+    countryCode: v.countryCode ?? null,
+    currency: v.currency ?? null,
+    timezone: v.timezone ?? null,
     address: v.address,
     phone: null, // Explicitly excluded from shared public browse cache!
     logoUrl: v.logoUrl,
@@ -187,6 +192,8 @@ export function projectPublicBrowseResult(
       courtSize: p.courtSize,
       surfaceType: p.surfaceType,
       isIndoor: p.isIndoor,
+      slotDurationMinutes: p.slotDurationMinutes ?? null,
+      currency: p.currency ?? null,
       onlineDayPrice: p.onlineDayPrice,
       onlineNightPrice: p.onlineNightPrice,
       startingPrice: p.startingPrice,
@@ -256,7 +263,7 @@ async function fetchLiveExploreCached(
       };
     },
     [
-      "a42-public-browse-v2",
+      "a42-public-browse-v3",
       PUBLIC_CATALOG_SCHEMA_VERSION,
       namespace,
       scope.scopeKey,

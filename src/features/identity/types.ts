@@ -29,8 +29,30 @@ export type AuthOutcomeKind =
 export interface SafeSubscriptionSummary {
   readonly price: string | number | null;
   readonly billingPeriod: string | null;
+  readonly subscriptionPeriodDays?: number | null;
   readonly currency: string;
+  readonly countryCode?: string | null;
+  readonly timezone?: string | null;
   readonly expiresAt: string | null;
+  readonly expiresAtLocal?: string | null;
+  readonly canPay?: boolean | null;
+}
+
+/**
+ * Result of server-only A06 GET /api/v1/partner/subscription (Laravel 2eaaed5).
+ * Explicitly records `actorIdentityVerified: false` because A06 omits current
+ * actor id/role/abilities — never infer ownership from `canPay`!
+ */
+export interface SafeRestrictedSubscriptionAccess {
+  readonly tenantId: number;
+  readonly tenantName: string | null;
+  readonly status: string;
+  readonly canPay: boolean;
+  readonly currency: string;
+  readonly countryCode: string | null;
+  readonly timezone: string | null;
+  readonly subscriptionPeriodDays: number | null;
+  readonly actorIdentityVerified: false;
 }
 
 export interface SafeTenantSummary {
@@ -69,6 +91,12 @@ export type PostAuthDestination =
       readonly kind: "owner_billing_restricted";
       readonly billingStatus: "awaiting_payment" | "suspended";
       readonly subscription: SafeSubscriptionSummary | null;
+    }
+  | {
+      readonly kind: "restricted_subscription_checkout";
+      readonly billingStatus: "awaiting_payment" | "suspended";
+      /** Explicitly false until backend returns actor identity on each checkout-scoped read. */
+      readonly identityVerified: false;
     }
   | {
       readonly kind: "staff_contact_owner";
@@ -118,5 +146,19 @@ export interface LogoutActionResult {
 export type CurrentUserState =
   | { readonly status: "anonymous"; readonly identity: null }
   | { readonly status: "expired"; readonly identity: null }
+  | { readonly status: "restricted_checkout"; readonly identity: null }
   | { readonly status: "invalid"; readonly identity: null; readonly reason: AuthOutcomeKind }
   | { readonly status: "authenticated"; readonly identity: SafeUserIdentity };
+
+export type RestrictedCheckoutState =
+  | { readonly status: "none" }
+  | { readonly status: "expired" }
+  | { readonly status: "activation_required" }
+  | { readonly status: "unavailable"; readonly reason: AuthOutcomeKind }
+  | {
+      readonly status: "restricted";
+      readonly tenantName: string | null;
+      readonly billingStatus: "awaiting_payment" | "suspended";
+      /** Explicitly false — A06 does not identify the current token holder. */
+      readonly actorIdentityVerified: false;
+    };

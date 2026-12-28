@@ -27,10 +27,13 @@ const DISABLED_AUTH_FIXTURES = path.resolve(
  */
 export default function createNextConfig(phase: string): NextConfig {
   const isReviewBuildEnabled =
-    phase === PHASE_DEVELOPMENT_SERVER ||
+    (phase === PHASE_DEVELOPMENT_SERVER &&
+      process.env.SUFFARA_ENABLE_FOUNDATION_REVIEW !== "false") ||
     process.env.SUFFARA_ENABLE_FOUNDATION_REVIEW === "true";
 
   return {
+    // Local sign-in and registration actions receive credentials as arguments.
+    logging: { serverFunctions: false, incomingRequests: false },
     experimental: {
       serverActions: {
         // Exact decimal ceiling matching MULTIPART_TRANSPORT_MAX_BYTES (4,500,000 bytes).

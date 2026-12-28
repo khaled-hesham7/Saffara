@@ -53,10 +53,10 @@ afterEach(() => {
 
 describe("D33 tags, cache eligibility, projection, revalidation, and A03 Server Action", () => {
   it("builds deterministic ASCII cache tags and rejects invalid slugs or IDs", () => {
-    expect(CATALOG_PUBLIC_TAG).toBe("catalog:public:v1");
-    expect(CATALOG_DEFAULT_TAG).toBe("catalog:default:v1");
-    expect(catalogSportCityTag("football", "cairo")).toBe("catalog:football:cairo:v1");
-    expect(catalogSportCityTag("PADEL", "Giza")).toBe("catalog:padel:giza:v1");
+    expect(CATALOG_PUBLIC_TAG).toBe("catalog:public:v2");
+    expect(CATALOG_DEFAULT_TAG).toBe("catalog:default:v2");
+    expect(catalogSportCityTag("football", "cairo")).toBe("catalog:football:cairo:v2");
+    expect(catalogSportCityTag("PADEL", "Giza")).toBe("catalog:padel:giza:v2");
     expect(catalogSportCityTag("tennis", "cairo")).toBeNull();
     expect(venueTag(42)).toBe("venue:42");
     expect(pitchTag(901)).toBe("pitch:901");
@@ -71,8 +71,8 @@ describe("D33 tags, cache eligibility, projection, revalidation, and A03 Server 
         pitchIds: [901],
       })
     ).toEqual([
-      "catalog:football:cairo:v1",
-      "catalog:public:v1",
+      "catalog:football:cairo:v2",
+      "catalog:public:v2",
       "pitch:901",
       "venue:42",
     ]);
@@ -184,22 +184,22 @@ describe("D33 tags, cache eligibility, projection, revalidation, and A03 Server 
       mode: "action",
     });
     expect(updateTagMock.mock.calls.map((c) => c[0])).toEqual([
-      "catalog:default:v1",
-      "catalog:football:cairo:v1",
-      "catalog:padel:giza:v1",
+      "catalog:default:v2",
+      "catalog:football:cairo:v2",
+      "catalog:padel:giza:v2",
       "pitch:901",
       "venue:42",
     ]);
     expect(revalidateTagMock).not.toHaveBeenCalled();
 
     revalidateCatalogSportCity("football", "cairo", "background");
-    expect(revalidateTagMock).toHaveBeenCalledWith("catalog:football:cairo:v1", "max");
+    expect(revalidateTagMock).toHaveBeenCalledWith("catalog:football:cairo:v2", "max");
 
     revalidateCatalogDefault("background");
-    expect(revalidateTagMock).toHaveBeenCalledWith("catalog:default:v1", "max");
+    expect(revalidateTagMock).toHaveBeenCalledWith("catalog:default:v2", "max");
 
     revalidatePublicCatalogAll("background");
-    expect(revalidateTagMock).toHaveBeenCalledWith("catalog:public:v1", "max");
+    expect(revalidateTagMock).toHaveBeenCalledWith("catalog:public:v2", "max");
 
     expect(() => revalidateSpecificPublicPath("/")).toThrow();
     revalidateSpecificPublicPath("/sports/football/cairo");

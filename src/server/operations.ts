@@ -7,7 +7,7 @@ export type AllowedHttpMethod = "GET" | "POST";
  * Explicit allowlist of reviewed Laravel operations enabled through M08.
  * All unapproved operations remain intentionally excluded until their milestone.
  */
-export type OperationId = "A01" | "A02" | "A03" | "A04" | "A05" | "A42" | "A43" | "A44";
+export type OperationId = "A01" | "A02" | "A03" | "A04" | "A05" | "A06" | "A42" | "A43" | "A44";
 
 export type PathParamsMap = {
   A01: undefined;
@@ -15,6 +15,7 @@ export type PathParamsMap = {
   A03: undefined;
   A04: undefined;
   A05: undefined;
+  A06: undefined;
   A42: undefined;
   A43: { readonly pitch: number };
   A44: { readonly pitch: number };
@@ -149,6 +150,16 @@ export const OPERATION_ALLOWLIST: {
     mayGenerateRecordsOnRead: false,
     cacheMode: "no-store",
     buildPath: () => ok("/api/v1/auth/logout"),
+  },
+  A06: {
+    id: "A06",
+    method: "GET",
+    access: "self",
+    routeTemplate: "/api/v1/partner/subscription",
+    retryable: false, // Restricted subscription access read is private & never cached/retried
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/partner/subscription"),
   },
   A42: {
     id: "A42",

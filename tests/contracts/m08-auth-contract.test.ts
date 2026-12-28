@@ -67,16 +67,24 @@ describe("M08 A01/A02/A04/A05 auth contract adapters", () => {
       expect(normalRes.data._serverToken).toBe("tok-normal-secret");
     }
 
+    const futureIso = new Date(Date.now() + 25 * 60 * 1000).toISOString();
     const fetchBilling = vi.fn(async () =>
       jsonResponse(200, {
         success: true,
         status: "awaiting_payment",
         message: "Complete payment",
         data: {
-          user: { id: 10, name: "Owner", status: "active" },
+          user: { id: 10, name: "Owner", status: "inactive", roles: ["tenant_owner"] },
           token: "tok-billing-secret",
+          token_expires_at: futureIso,
           redirect_url: "/partner/subscription/checkout",
-          subscription: { price: 0, billing_period: "monthly", currency: "EGP", expires_at: null },
+          subscription: {
+            can_pay: true,
+            price: "0.00",
+            billing_period: "monthly",
+            currency: "EGP",
+            expires_at: null,
+          },
           tenant: { id: 42, name: "Arena 42", status: "awaiting_payment" },
         },
       })
@@ -87,9 +95,11 @@ describe("M08 A01/A02/A04/A05 auth contract adapters", () => {
     );
     expect(billingRes.ok).toBe(true);
     if (billingRes.ok) {
+      expect(billingRes.data.grantKind).toBe("subscription_checkout");
       expect(billingRes.data.isBillingRestricted).toBe(true);
       expect(billingRes.data.restrictedStatus).toBe("awaiting_payment");
-      expect(billingRes.data.subscription?.price).toBe(0);
+      expect(billingRes.data.canPay).toBe(true);
+      expect(billingRes.data.subscription?.price).toBe("0.00");
       expect(billingRes.data.tenant?.id).toBe(42);
     }
   });

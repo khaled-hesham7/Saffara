@@ -52,6 +52,7 @@ export interface AuthCopy {
   readonly signedInTitle: string;
   readonly signedInRoleLabel: string;
   readonly signedInVenueLabel: string;
+  readonly venueStatusLabel: string;
   readonly roleNames: Readonly<{
     player: string;
     tenant_owner: string;
@@ -68,6 +69,12 @@ export interface AuthCopy {
   readonly ownerBillingPriceLabel: string;
   readonly ownerBillingExpiryLabel: string;
   readonly ownerBillingNoExpiry: string;
+  readonly restrictedNeutralTitle: string;
+  readonly restrictedNeutralBody: string;
+  readonly restrictedActivatedTitle: string;
+  readonly restrictedActivatedBody: string;
+  readonly restrictedUnavailableTitle: string;
+  readonly restrictedUnavailableBody: string;
   readonly staffContactOwnerTitle: string;
   readonly staffContactOwnerBody: string;
   readonly staffContactOwnerNote: string;
@@ -201,6 +208,7 @@ const AR: AuthCopy = {
   signedInTitle: "تم التحقق من هويتك بنجاح",
   signedInRoleLabel: "الدور الموثّق:",
   signedInVenueLabel: "المنشأة المرتبطة:",
+  venueStatusLabel: "حالة الاشتراك:",
   roleNames: {
     player: "لاعب",
     tenant_owner: "صاحب ملعب",
@@ -220,6 +228,15 @@ const AR: AuthCopy = {
   ownerBillingPriceLabel: "قيمة الاشتراك المسجّلة:",
   ownerBillingExpiryLabel: "تاريخ الانتهاء المسجّل:",
   ownerBillingNoExpiry: "غير محدد بعد",
+  restrictedNeutralTitle: "وصول مقيّد لحالة الاشتراك",
+  restrictedNeutralBody:
+    "هذا الدخول مؤقت لمتابعة حالة اشتراك المنشأة فقط ولا يمنح وصولاً لحسابك الكامل أو لوحة التشغيل. لا نعرض التفاصيل المالية هنا قبل التحقق الموثوق من هوية صاحب المنشأة.",
+  restrictedActivatedTitle: "تم تفعيل المنشأة — سجّل الدخول مجدداً",
+  restrictedActivatedBody:
+    "انتهت جلسة الاشتراك المؤقتة لأن المنشأة أصبحت مفعّلة. يُرجى تسجيل الخروج ثم تسجيل الدخول من جديد لبدء جلسة حساب كاملة.",
+  restrictedUnavailableTitle: "تعذّر التحقق من حالة الاشتراك حالياً",
+  restrictedUnavailableBody:
+    "حدث عطل مؤقت أثناء مراجعة حالة الوصول. لم نعرض أي بيانات مالية احترازياً — يمكنك إعادة المحاولة أو تسجيل الخروج.",
   staffContactOwnerTitle: "تواصل مع صاحب الملعب",
   staffContactOwnerBody:
     "لا يمتلك حساب الموظف صلاحية الوصول لصفحة الاشتراك أو السداد. يُرجى التواصل مع صاحب الملعب لمراجعة حالة الحساب والمنشأة.",
@@ -356,6 +373,7 @@ const EN: AuthCopy = {
   signedInTitle: "Identity verified",
   signedInRoleLabel: "Verified role:",
   signedInVenueLabel: "Affiliated venue:",
+  venueStatusLabel: "Subscription status:",
   roleNames: {
     player: "Player",
     tenant_owner: "Venue owner",
@@ -375,6 +393,15 @@ const EN: AuthCopy = {
   ownerBillingPriceLabel: "Recorded fee:",
   ownerBillingExpiryLabel: "Recorded expiry:",
   ownerBillingNoExpiry: "Not set yet",
+  restrictedNeutralTitle: "Restricted subscription access",
+  restrictedNeutralBody:
+    "This temporary session is limited to venue subscription status and does not grant full account or dashboard access. Owner billing details stay hidden until the token holder identity is authoritatively verified.",
+  restrictedActivatedTitle: "Venue activated — please sign in again",
+  restrictedActivatedBody:
+    "Your temporary subscription session ended because the venue is now active. Sign out and sign in again to start a full account session.",
+  restrictedUnavailableTitle: "Could not verify subscription access",
+  restrictedUnavailableBody:
+    "A temporary issue prevented checking your access status. Billing details remain hidden — retry or sign out safely.",
   staffContactOwnerTitle: "Contact your venue owner",
   staffContactOwnerBody:
     "Staff accounts do not have billing or subscription access. Please ask your venue owner to review the venue status.",

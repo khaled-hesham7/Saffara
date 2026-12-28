@@ -65,8 +65,8 @@ describe("M06 follow-up server & API validation (item 1)", () => {
     }
   });
 
-  it("readPitchPlayingDateAvailability rejects invalid & out-of-range dates with zero A44 reads and allows day 0, day 60, and Fri 2027-01-01", async () => {
-    for (const bad of ["2026-12-32", "2027-01-00", "2027-02-29", "2026-12-25", "2027-02-25"]) {
+  it("readPitchPlayingDateAvailability rejects invalid & out-of-range dates (+60 rejected) and allows day 0, day +59, and Fri 2027-01-01", async () => {
+    for (const bad of ["2026-12-32", "2027-01-00", "2027-02-29", "2026-12-25", "2027-02-24", "2027-02-25"]) {
       const res = await readPitchPlayingDateAvailability(PITCH_901, bad, {
         apiTodayUtcIso: "2026-12-26",
         now: () => new Date("2026-12-26T10:00:00Z"),
@@ -76,20 +76,19 @@ describe("M06 follow-up server & API validation (item 1)", () => {
       expect(res.error?.code, bad).toBe("invalid_request");
     }
 
-    // Day 0 (2026-12-26), Day 60 (2027-02-24), and Friday 2027-01-01 MUST succeed
+    // Day 0 requests yesterday for overnight carryover; Day +59 (2027-02-23) and Friday 2027-01-01 succeed
     const day0 = await readPitchPlayingDateAvailability(PITCH_901, "2026-12-26", {
       apiTodayUtcIso: "2026-12-26",
       now: () => new Date("2026-12-26T10:00:00Z"),
     });
-    expect(day0.payload.coverageStatus).toBe("partial"); // prior day out of range
-    expect(day0.payload.requestedOperatingDates).toEqual(["2026-12-26"]);
+    expect(day0.payload.requestedOperatingDates).toEqual(["2026-12-25", "2026-12-26"]);
 
-    const day60 = await readPitchPlayingDateAvailability(PITCH_901, "2027-02-24", {
+    const day59 = await readPitchPlayingDateAvailability(PITCH_901, "2027-02-23", {
       apiTodayUtcIso: "2026-12-26",
       now: () => new Date("2026-12-26T10:00:00Z"),
     });
-    expect(day60.payload.coverageStatus).toBe("complete");
-    expect(day60.payload.requestedOperatingDates).toEqual(["2027-02-23", "2027-02-24"]);
+    expect(day59.payload.coverageStatus).toBe("complete");
+    expect(day59.payload.requestedOperatingDates).toEqual(["2027-02-22", "2027-02-23"]);
 
     const fri = await readPitchPlayingDateAvailability(PITCH_901, "2027-01-01", {
       apiTodayUtcIso: "2026-12-26",

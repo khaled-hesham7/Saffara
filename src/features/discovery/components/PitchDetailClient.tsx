@@ -67,7 +67,8 @@ function formatOnlineRate(
   value: number | null | undefined,
   locale: Locale,
   freeLabel: string,
-  unavailable: string
+  unavailable: string,
+  currency: string = "EGP"
 ): string {
   if (value === null || value === undefined) {
     return unavailable;
@@ -75,7 +76,7 @@ function formatOnlineRate(
   if (value === 0) {
     return freeLabel;
   }
-  return formatCurrency(value, locale, "EGP");
+  return formatCurrency(value, locale, currency || "EGP");
 }
 
 function getDisabledReasonLabel(
@@ -138,7 +139,8 @@ export function PitchDetailClient({
   source,
 }: PitchDetailClientProps) {
   const copy = getDiscoveryCopy(locale);
-  const maxDate = addDaysIso(todayIsoDate, 60);
+  // Laravel 2eaaed5 BOOKABLE_DAYS = 60 inclusive => today through today + 59 days
+  const maxDate = addDaysIso(todayIsoDate, 59);
   const safeBackHref = useMemo(
     () =>
       returnToHref
@@ -885,7 +887,8 @@ export function PitchDetailClient({
                           slot.onlinePrice,
                           locale,
                           copy.freePriceLabel,
-                          copy.unavailableValue
+                          copy.unavailableValue,
+                          slot.currency ?? pitch.currency ?? "EGP"
                         )}
                       </span>
                     </button>
@@ -965,7 +968,8 @@ export function PitchDetailClient({
                       selectedSlot.onlinePrice,
                       locale,
                       copy.freePriceLabel,
-                      copy.unavailableValue
+                      copy.unavailableValue,
+                      selectedSlot.currency ?? pitch.currency ?? "EGP"
                     )}
                   </span>
                 </p>
@@ -1113,7 +1117,8 @@ export function PitchDetailClient({
                       pitch.onlineDayPrice,
                       locale,
                       copy.freePriceLabel,
-                      copy.unavailableValue
+                      copy.unavailableValue,
+                      pitch.currency ?? "EGP"
                     )}
                   </span>
                 }
@@ -1126,7 +1131,8 @@ export function PitchDetailClient({
                       pitch.onlineNightPrice,
                       locale,
                       copy.freePriceLabel,
-                      copy.unavailableValue
+                      copy.unavailableValue,
+                      pitch.currency ?? "EGP"
                     )}
                   </span>
                 }

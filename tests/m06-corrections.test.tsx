@@ -346,19 +346,18 @@ describe("M06 corrections TDD regression suite (items 1–6)", () => {
     }
   });
 
-  it("7. playing-date planner & assembler cover year boundary, today prior-day gap, day 60, failed prior day, ambiguous hours, and Cairo elapsed clock", () => {
-    // Today 2026-12-26: prior day 2026-12-25 is OUTSIDE A44's UTC window -> MUST skip yesterday!
+  it("7. playing-date planner & assembler cover year boundary, today prior-day overnight check, day 59 (+60 rejected), failed prior day, ambiguous hours, and Cairo elapsed clock", () => {
+    // Today 2026-12-26: Laravel 2eaaed5 allows requesting yesterday (2026-12-25) for overnight carryover
     const todayPlan = computeRequiredOperatingDates("2026-12-26", "18:00", "03:00", "2026-12-26");
-    expect(todayPlan.permittedDates).toEqual(["2026-12-26"]);
-    expect(todayPlan.skippedDates).toEqual(["2026-12-25"]);
-    expect(todayPlan.partialReasons).toContain("prior_day_out_of_range");
+    expect(todayPlan.permittedDates).toEqual(["2026-12-25", "2026-12-26"]);
+    expect(todayPlan.skippedDates).toEqual([]);
 
-    // Day 60 inclusive (2027-02-24) permitted; day 61 (2027-02-25) rejected
+    // Day +59 inclusive (2027-02-23) permitted; day +60 (2027-02-24) rejected per BOOKABLE_DAYS = 60
+    const day59Plan = computeRequiredOperatingDates("2027-02-23", "18:00", "03:00", "2026-12-26");
+    expect(day59Plan.permittedDates).toEqual(["2027-02-22", "2027-02-23"]);
     const day60Plan = computeRequiredOperatingDates("2027-02-24", "18:00", "03:00", "2026-12-26");
-    expect(day60Plan.permittedDates).toEqual(["2027-02-23", "2027-02-24"]);
-    const day61Plan = computeRequiredOperatingDates("2027-02-25", "18:00", "03:00", "2026-12-26");
-    expect(day61Plan.permittedDates).toEqual([]);
-    expect(day61Plan.partialReasons).toContain("selected_day_out_of_range");
+    expect(day60Plan.permittedDates).toEqual([]);
+    expect(day60Plan.partialReasons).toContain("selected_day_out_of_range");
 
     // Ambiguous equal opening/closing hours never blindly request prior day
     const ambPlan = computeRequiredOperatingDates("2027-01-01", "09:00", "09:00", "2026-12-26");

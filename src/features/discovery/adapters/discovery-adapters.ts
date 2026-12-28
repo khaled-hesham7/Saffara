@@ -15,6 +15,7 @@ import type {
 } from "./types";
 import {
   getServerTodayIsoDate,
+  getVenueTodayIsoDate,
   parseAvailableSlotsResponse,
   parseExploreResponse,
   parsePitchDetailResponse,
@@ -117,7 +118,9 @@ export async function getPlayerPitchAvailableSlots(
   }
 
   const referenceDate =
-    options.todayIsoDate ?? getServerTodayIsoDate(options.now);
+    options.todayIsoDate ??
+    getVenueTodayIsoDate(query.venueTimeZone, options.now) ??
+    getServerTodayIsoDate(options.now);
   const queryRes = validateAvailableSlotsQuery(query, referenceDate);
   if (!queryRes.ok) {
     return queryRes;

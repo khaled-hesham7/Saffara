@@ -416,7 +416,7 @@ const AR: DiscoveryCopy = {
   s04UnverifiedSnapshotLabel: "آخر ميعاد مختار (غير مؤكد حالياً)",
   s04InvalidDateTitle: "التاريخ المطلوب غير صالح أو خارج النطاق المتاح",
   s04InvalidDateBody:
-    "اختر تاريخاً صالحاً بين اليوم وحتى 60 يوماً قادماً، أو اتصل بالملعب مباشرة للاستفسار.",
+    "اختر تاريخاً صالحاً خلال 60 يوماً شاملة اليوم (حتى 59 يوماً قادماً)، أو اتصل بالملعب مباشرة للاستفسار.",
   s04SimulatePriorFailLabel: "محاكاة فشل وردية اليوم السابق",
   s04SimulateCurrentFailLabel: "محاكاة فشل وردية اليوم المختار",
   s04CallCta: "اتصل لتأكيد الميعاد والسعر",
@@ -672,7 +672,7 @@ const EN: DiscoveryCopy = {
   s04UnverifiedSnapshotLabel: "Retained selection (currently unverified)",
   s04InvalidDateTitle: "Requested date is invalid or out of range",
   s04InvalidDateBody:
-    "Choose a valid date between today and 60 days ahead, or call the venue directly for availability.",
+    "Choose a valid date within 60 days including today (up to 59 days ahead), or call the venue directly for availability.",
   s04SimulatePriorFailLabel: "Simulate prior-day read failure",
   s04SimulateCurrentFailLabel: "Simulate selected-day read failure",
   s04CallCta: "Call to confirm time and price",

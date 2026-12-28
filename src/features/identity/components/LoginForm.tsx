@@ -22,6 +22,11 @@ export interface LoginFormProps {
   isReviewMode: boolean;
   initialExpired?: boolean;
   initialInvalidReason?: AuthOutcomeKind | null;
+  initialNotice?: {
+    readonly tone: "warning" | "info";
+    readonly title: string;
+    readonly body: string;
+  } | null;
   initialSignedIn?: {
     readonly identity: ClientIdentitySummary;
     readonly destination: PostAuthDestination;
@@ -87,6 +92,7 @@ function LoginFormSessionView({
   isReviewMode,
   initialExpired = false,
   initialInvalidReason = null,
+  initialNotice = null,
   initialSignedIn = null,
   logoutNotice,
   onSetLogoutNotice,
@@ -114,6 +120,9 @@ function LoginFormSessionView({
     body: string;
     rejectionReason?: string | null;
   } | null>(() => {
+    if (initialNotice) {
+      return initialNotice;
+    }
     if (initialExpired) {
       return {
         tone: "warning",

@@ -235,7 +235,7 @@ describe("M05 discovery contract adapters (A42, A43, A44)", () => {
       expect(emptyRes.data.pagination.total).toBe(0);
     }
 
-    // Partial coordinates, distance sort without coords, inverted time range, per_page > 50, invalid calendar date
+    // Partial coordinates, distance sort without coords, equal time bounds, unpaired time bound, per_page > 50, invalid calendar date
     expect(
       (await explorePitches({ latitude: 30.0 }, { config: TEST_CONFIG })).ok
     ).toBe(false);
@@ -245,7 +245,15 @@ describe("M05 discovery contract adapters (A42, A43, A44)", () => {
     expect(
       (
         await explorePitches(
-          { timeFrom: "22:00", timeTo: "21:00" },
+          { timeFrom: "22:00", timeTo: "22:00" },
+          { config: TEST_CONFIG }
+        )
+      ).ok
+    ).toBe(false);
+    expect(
+      (
+        await explorePitches(
+          { timeFrom: "22:00" },
           { config: TEST_CONFIG }
         )
       ).ok
@@ -818,7 +826,7 @@ describe("M05 corrective pass regression suite (issues 1–5)", () => {
     }
   });
 
-  it("2. enforces UTC server date boundaries even when todayIsoDate is omitted (A42 no +60 cap, A44 0..+60 inclusive)", async () => {
+  it("2. enforces UTC server date boundaries even when todayIsoDate is omitted (A42 no +60 cap, A44 0..+59 inclusive)", async () => {
     const fetchSpy = vi.fn(async () => jsonResponse(FIXTURE_A42_EMPTY));
     const fixedNow = () => new Date("2026-12-26T23:30:00Z"); // UTC date: 2026-12-26
 

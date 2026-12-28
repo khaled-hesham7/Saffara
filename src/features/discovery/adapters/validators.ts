@@ -26,9 +26,26 @@ const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const HH_MM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const CLOCK_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
 const DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
+const COUNTRY_CODE_RE = /^[A-Z]{2}$/;
+const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 
 /** Verified against Saffara/config/app.php ('timezone' => 'UTC'). */
 export const LARAVEL_APP_TIMEZONE = "UTC";
+
+/**
+ * Validates an explicit IANA timezone identifier without ever substituting browser TZ.
+ */
+export function isValidIanaTimeZone(tz: string | null | undefined): tz is string {
+  if (typeof tz !== "string" || !tz.trim()) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz.trim() }).format(new Date(0));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Returns today's YYYY-MM-DD calendar date in the authoritative Laravel app timezone.
@@ -48,6 +65,20 @@ export function getServerTodayIsoDate(
   const m = parts.find((p) => p.type === "month")?.value ?? "";
   const d = parts.find((p) => p.type === "day")?.value ?? "";
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns today's YYYY-MM-DD calendar date inside a verified venue IANA timezone.
+ * Returns null if the timezone is missing or invalid (never falls back to browser TZ).
+ */
+export function getVenueTodayIsoDate(
+  venueTimeZone: string | null | undefined,
+  now: () => Date = () => new Date()
+): string | null {
+  if (!isValidIanaTimeZone(venueTimeZone)) {
+    return null;
+  }
+  return getServerTodayIsoDate(now, venueTimeZone.trim());
 }
 
 const ALLOWED_SORTS = new Set([
@@ -285,8 +316,9 @@ export function validateExploreQuery(
       addFieldError(errors, "date", "date must be a valid YYYY-MM-DD calendar date.");
     } else if (todayIsoDate) {
       const todayDate = isValidCalendarDate(todayIsoDate);
-      if (todayDate && parsedDate.getTime() < todayDate.getTime()) {
-        addFieldError(errors, "date", "date must be today or in the future.");
+      // Laravel 2eaaed5 ExplorePitchesRequest allows `after_or_equal: now('UTC')->subDays(2)`
+      if (todayDate && parsedDate.getTime() < todayDate.getTime() - 2 * 86_400_000) {
+        addFieldError(errors, "date", "date is outside the permitted search range.");
       } else {
         query.date = trimmed;
       }
@@ -306,22 +338,51 @@ export function validateExploreQuery(
 
   const fromTrimmed = input.timeFrom?.trim() ?? "";
   const toTrimmed = input.timeTo?.trim() ?? "";
-  if (fromTrimmed) {
+  if (fromTrimmed && !toTrimmed) {
     if (!HH_MM_RE.test(fromTrimmed)) {
       addFieldError(errors, "time_from", "time_from must be in HH:mm format.");
     } else {
-      query.time_from = fromTrimmed;
+      addFieldError(errors, "time_to", "time_to is required when time_from is supplied.");
     }
-  }
-  if (toTrimmed) {
+  } else if (toTrimmed && !fromTrimmed) {
     if (!HH_MM_RE.test(toTrimmed)) {
       addFieldError(errors, "time_to", "time_to must be in HH:mm format.");
-    } else if (!fromTrimmed || !HH_MM_RE.test(fromTrimmed)) {
-      addFieldError(errors, "time_from", "time_from is required when time_to is supplied.");
-    } else if (toTrimmed <= fromTrimmed) {
-      addFieldError(errors, "time_to", "time_to must be after time_from.");
     } else {
-      query.time_to = toTrimmed;
+      addFieldError(errors, "time_from", "time_from is required when time_to is supplied.");
+    }
+  } else if (fromTrimmed && toTrimmed) {
+    if (!HH_MM_RE.test(fromTrimmed)) {
+      addFieldError(errors, "time_from", "time_from must be in HH:mm format.");
+    }
+    if (!HH_MM_RE.test(toTrimmed)) {
+      addFieldError(errors, "time_to", "time_to must be in HH:mm format.");
+    }
+    if (HH_MM_RE.test(fromTrimmed) && HH_MM_RE.test(toTrimmed)) {
+      // Paired distinct times; `time_from > time_to` is valid (wraps midnight inside same operating date!)
+      if (fromTrimmed === toTrimmed) {
+        addFieldError(errors, "time_to", "time_to must differ from time_from.");
+      } else {
+        query.time_from = fromTrimmed;
+        query.time_to = toTrimmed;
+      }
+    }
+  }
+
+  if (input.countryCode !== undefined && input.countryCode !== null && input.countryCode.trim() !== "") {
+    const cc = input.countryCode.trim().toUpperCase();
+    if (!COUNTRY_CODE_RE.test(cc)) {
+      addFieldError(errors, "country_code", "country_code must be a 2-letter ISO code.");
+    } else {
+      query.country_code = cc;
+    }
+  }
+
+  if (input.currency !== undefined && input.currency !== null && input.currency.trim() !== "") {
+    const cur = input.currency.trim().toUpperCase();
+    if (!CURRENCY_CODE_RE.test(cur)) {
+      addFieldError(errors, "currency", "currency must be a 3-letter ISO code.");
+    } else {
+      query.currency = cur;
     }
   }
 
@@ -436,8 +497,11 @@ export function validatePitchDetailQuery(
 }
 
 /**
- * Validates strict YYYY-MM-DD and optional 0..+60 day window for A44
- * (prevents unvalidated Carbon::parse exceptions in PlayerPitchExploreController::availableSlots).
+ * Validates strict YYYY-MM-DD for A44 aligned with Laravel 2eaaed5 VenueTime:
+ * - Ordinary window: today through today + 59 inclusive (BOOKABLE_DAYS = 60).
+ * - Rejects +60 and beyond.
+ * - Allows yesterday (-1 day) ONLY when `allowPriorDayOvernight` is true so Laravel
+ *   can determine whether upcoming overnight slots remain.
  */
 export function validateAvailableSlotsQuery(
   input: AvailableSlotsQueryInput = {},
@@ -465,7 +529,8 @@ export function validateAvailableSlotsQuery(
       const diffDays = Math.round(
         (parsedDate.getTime() - todayDate.getTime()) / 86_400_000
       );
-      if (diffDays < 0) {
+      const minAllowed = input.allowPriorDayOvernight ? -1 : 0;
+      if (diffDays < minAllowed) {
         return err(
           createApiError({
             code: "invalid_request",
@@ -475,12 +540,12 @@ export function validateAvailableSlotsQuery(
           })
         );
       }
-      if (diffDays > 60) {
+      if (diffDays > 59) {
         return err(
           createApiError({
             code: "invalid_request",
-            message: "Availability date cannot exceed 60 days ahead.",
-            fieldErrors: { date: ["date must be within 60 days from today."] },
+            message: "Availability date cannot exceed 60 days including today.",
+            fieldErrors: { date: ["date must be within today through today + 59 days."] },
             operationId: "A44",
           })
         );
@@ -527,7 +592,10 @@ export function parseExploreResponse(raw: unknown): Result<ExplorePitchesResult>
     hasCoordinates: af.has_coordinates === true,
     sportType,
     city: parseNullableString(af.city),
+    countryCode: parseNullableString(af.country_code),
+    currency: parseNullableString(af.currency),
     date: parseNullableString(af.date),
+    dateMode: parseNullableString(af.date_mode),
     time: parseNullableString(af.time),
     timeFrom: parseNullableString(af.time_from),
     timeTo: parseNullableString(af.time_to),
@@ -572,6 +640,11 @@ export function parseExploreResponse(raw: unknown): Result<ExplorePitchesResult>
         return invalidResponse("A42", "invalid pitch card price");
       }
 
+      const pDurRes = parseOptionalNumber(p, "slot_duration_minutes");
+      if (!pDurRes.ok) {
+        return invalidResponse("A42", "invalid pitch slot_duration_minutes");
+      }
+
       pitches.push({
         id: pId,
         name: p.name,
@@ -579,6 +652,8 @@ export function parseExploreResponse(raw: unknown): Result<ExplorePitchesResult>
         courtSize: parseNullableString(p.court_size),
         surfaceType: parseNullableString(p.surface_type),
         isIndoor: p.is_indoor === true,
+        slotDurationMinutes: typeof pDurRes.value === "number" ? pDurRes.value : null,
+        currency: parseNullableString(p.currency),
         onlineDayPrice: dayRes.value,
         onlineNightPrice: nightRes.value,
         startingPrice: pStartRes.value,
@@ -597,11 +672,17 @@ export function parseExploreResponse(raw: unknown): Result<ExplorePitchesResult>
         ? item.pitches_count
         : pitches.length;
 
+    const rawVenueTz = parseNullableString(item.timezone);
+    const validVenueTz = rawVenueTz && isValidIanaTimeZone(rawVenueTz) ? rawVenueTz : null;
+
     venues.push({
       id,
       name: item.name,
       slug: parseNullableString(item.slug),
       city: parseNullableString(item.city),
+      countryCode: parseNullableString(item.country_code),
+      currency: parseNullableString(item.currency),
+      timezone: validVenueTz,
       address: parseNullableString(item.address),
       phone: phoneRes.value,
       logoUrl: parseNullableString(item.logo_url),
@@ -694,6 +775,12 @@ export function parsePitchDetailResponse(
     return invalidResponse("A43", "invalid venue field");
   }
 
+  const rawDetailTz = parseNullableString(d.timezone);
+  const venueTimeZone =
+    rawDetailTz && isValidIanaTimeZone(rawDetailTz) ? rawDetailTz : null;
+  const rawCountry = parseNullableString(d.country_code);
+  const rawCurrency = parseNullableString(d.currency);
+
   return ok({
     id,
     name: d.name,
@@ -709,6 +796,9 @@ export function parsePitchDetailResponse(
     closingTime: parseNullableString(d.closing_time),
     slotDurationMinutes:
       typeof durRes.value === "number" ? durRes.value : null,
+    venueTimeZone,
+    countryCode: rawCountry && COUNTRY_CODE_RE.test(rawCountry) ? rawCountry : null,
+    currency: rawCurrency && CURRENCY_CODE_RE.test(rawCurrency) ? rawCurrency : null,
     amenities: Array.isArray(d.amenities)
       ? d.amenities.filter((a): a is string => typeof a === "string")
       : [],
@@ -781,6 +871,19 @@ export function parseAvailableSlotsResponse(
     );
   }
 
+  const rawResTz = parseNullableString(d.timezone);
+  if (rawResTz !== null && !isValidIanaTimeZone(rawResTz)) {
+    return invalidResponse("A44", `invalid IANA timezone (${rawResTz})`);
+  }
+  const rawResCurrency = parseNullableString(d.currency);
+  if (rawResCurrency !== null && !CURRENCY_CODE_RE.test(rawResCurrency)) {
+    return invalidResponse("A44", `invalid currency code (${rawResCurrency})`);
+  }
+  const pitchDurRes = parseOptionalNumber(d.pitch, "slot_duration_minutes");
+  if (!pitchDurRes.ok) {
+    return invalidResponse("A44", "invalid pitch.slot_duration_minutes");
+  }
+
   const seenSlotIds = new Set<number>();
   const slots: PlayerAvailableSlot[] = [];
   for (const s of d.slots) {
@@ -806,8 +909,15 @@ export function parseAvailableSlotsResponse(
 
     const dateRes = parseOptionalString(s, "date");
     const priceRes = parseOptionalNumber(s, "online_price");
-    if (!dateRes.ok || !priceRes.ok) {
-      return invalidResponse("A44", "invalid slot date or online_price");
+    const slotDurRes = parseOptionalNumber(s, "duration_minutes");
+    const depositRes = parseOptionalNumber(s, "deposit_amount");
+    const remainingRes = parseOptionalNumber(s, "remaining_amount");
+    if (!dateRes.ok || !priceRes.ok || !slotDurRes.ok || !depositRes.ok || !remainingRes.ok) {
+      return invalidResponse("A44", "invalid slot numeric/date field");
+    }
+    const slotCurrency = parseNullableString(s.currency);
+    if (slotCurrency !== null && !CURRENCY_CODE_RE.test(slotCurrency)) {
+      return invalidResponse("A44", `invalid slot currency (${slotCurrency})`);
     }
 
     const rawOperatingDate = dateRes.value ?? null;
@@ -849,6 +959,10 @@ export function parseAvailableSlotsResponse(
       startTime: s.start_time,
       endTime: s.end_time,
       timeLabel: parseNullableString(s.time_label),
+      durationMinutes: typeof slotDurRes.value === "number" ? slotDurRes.value : null,
+      depositAmount: depositRes.value,
+      remainingAmount: remainingRes.value,
+      currency: slotCurrency ?? rawResCurrency,
       onlinePrice: priceRes.value,
     });
   }
@@ -857,8 +971,12 @@ export function parseAvailableSlotsResponse(
     pitch: {
       id: pitchId,
       name: d.pitch.name,
+      slotDurationMinutes: typeof pitchDurRes.value === "number" ? pitchDurRes.value : null,
     },
     date: d.date,
+    timezone: rawResTz,
+    currency: rawResCurrency,
+    countryCode: parseNullableString(d.country_code),
     availableCount,
     slots,
     channelStatusProvided: false,

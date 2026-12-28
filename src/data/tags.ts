@@ -6,7 +6,7 @@ import { S03_CITIES, S03_SPORTS } from "@/features/discovery/s03-catalog";
  * Server-only: NEVER import this module into client components or public action exports.
  */
 
-export const PUBLIC_CATALOG_SCHEMA_VERSION = "v1";
+export const PUBLIC_CATALOG_SCHEMA_VERSION = "v2";
 export const PUBLIC_CATALOG_REVALIDATE_SECONDS = 30;
 export const PUBLIC_CATALOG_DEFAULT_PER_PAGE = 15;
 

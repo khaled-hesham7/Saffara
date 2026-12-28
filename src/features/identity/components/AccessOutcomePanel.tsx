@@ -91,6 +91,10 @@ export function AccessOutcomePanel({
         ? copy.ownerBillingSuspendedTitle
         : copy.ownerBillingAwaitingTitle;
     outcomeBody = copy.ownerBillingBody;
+  } else if (destination.kind === "restricted_subscription_checkout") {
+    alertTone = "warning";
+    outcomeTitle = copy.restrictedNeutralTitle;
+    outcomeBody = copy.restrictedNeutralBody;
   } else if (destination.kind === "staff_contact_owner") {
     alertTone = "warning";
     outcomeTitle = copy.staffContactOwnerTitle;
@@ -117,7 +121,11 @@ export function AccessOutcomePanel({
             aria-hidden="true"
             className="inline-block h-[2px] w-6 bg-[var(--sf-action)]"
           />
-          <span>{copy.roleNames[identity.role]}</span>
+          <span>
+            {destination.kind === "restricted_subscription_checkout"
+              ? copy.restrictedNeutralTitle
+              : copy.roleNames[identity.role]}
+          </span>
         </div>
         <h1 className="text-2xl font-extrabold text-[var(--sf-text)] sm:text-3xl">
           {outcomeTitle}
@@ -140,23 +148,37 @@ export function AccessOutcomePanel({
       ) : null}
 
       <dl className="grid grid-cols-1 gap-3 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-4 sm:grid-cols-2">
-        <div>
-          <dt className="text-xs text-[var(--sf-text-secondary)]">{copy.nameLabel}</dt>
-          <dd dir="auto" className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
-            {identity.name ?? "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-[var(--sf-text-secondary)]">{copy.signedInRoleLabel}</dt>
-          <dd className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
-            {copy.roleNames[identity.role]}
-          </dd>
-        </div>
+        {destination.kind !== "restricted_subscription_checkout" ? (
+          <>
+            <div>
+              <dt className="text-xs text-[var(--sf-text-secondary)]">{copy.nameLabel}</dt>
+              <dd dir="auto" className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
+                {identity.name ?? "—"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--sf-text-secondary)]">{copy.signedInRoleLabel}</dt>
+              <dd className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
+                {copy.roleNames[identity.role]}
+              </dd>
+            </div>
+          </>
+        ) : null}
         {identity.tenantName ? (
           <div className="sm:col-span-2">
             <dt className="text-xs text-[var(--sf-text-secondary)]">{copy.signedInVenueLabel}</dt>
-            <dd dir="auto" className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
-              {identity.tenantName}
+            <dd className="mt-0.5 text-sm font-bold text-[var(--sf-text)]">
+              <bdi dir="auto">{identity.tenantName}</bdi>
+            </dd>
+          </div>
+        ) : null}
+        {destination.kind === "restricted_subscription_checkout" ? (
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-[var(--sf-text-secondary)]">{copy.venueStatusLabel}</dt>
+            <dd className="mt-0.5 text-sm font-semibold text-[var(--sf-text)]">
+              {destination.billingStatus === "suspended"
+                ? copy.outcomes.suspended.title
+                : copy.outcomes.awaiting_payment.title}
             </dd>
           </div>
         ) : null}

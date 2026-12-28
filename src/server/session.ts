@@ -17,14 +17,19 @@ import { assertServerOnly } from "./assert-server";
 
 export const SESSION_COOKIE_PROD = "__Host-suffara_session";
 export const SESSION_COOKIE_LOCAL = "suffara_session";
-export const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours absolute lifetime
+export const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours absolute lifetime for full account sessions
 export const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
+export const CHECKOUT_SESSION_TTL_MS = 30 * 60 * 1000; // 30 minutes max per Laravel 2eaaed5
+
+export type SessionKind = "account" | "subscription_checkout";
 
 export interface SessionPayload {
   /** Upstream Sanctum bearer token (or isolated synthetic review token). */
   readonly t: string;
   /** Strictly separates live upstream credentials from isolated review simulations. */
   readonly m: "live" | "review_fixture";
+  /** Explicit server-verified session class — never inferred from 403s or client data. */
+  readonly k: SessionKind;
   /** Authenticated user ID bound to this session. */
   readonly u: number;
   /** Issued-at timestamp (ms). */
@@ -33,6 +38,10 @@ export interface SessionPayload {
   readonly exp: number;
   /** Random opaque session ID (prevents identical ciphertexts & tracks replacement). */
   readonly sid: string;
+  /** Required ONLY when `k === "subscription_checkout"`. */
+  readonly tid?: number;
+  /** Required ONLY when `k === "subscription_checkout"`. */
+  readonly rs?: "awaiting_payment" | "suspended";
   /** Optional synthetic profile key ONLY when `m === "review_fixture"`. */
   readonly simKey?: string;
 }
@@ -157,6 +166,11 @@ export function openSessionPayload(
       const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
       const parsed = JSON.parse(decrypted.toString("utf8")) as Record<string, unknown>;
 
+      // Require explicit discriminated session kind; reject ambiguous/obsolete cookies safely!
+      if (parsed.k !== "account" && parsed.k !== "subscription_checkout") {
+        return null;
+      }
+
       if (
         typeof parsed.t !== "string" ||
         !parsed.t.trim() ||
@@ -166,16 +180,34 @@ export function openSessionPayload(
         !Number.isSafeInteger(parsed.u) ||
         parsed.u <= 0 ||
         typeof parsed.iat !== "number" ||
+        !Number.isFinite(parsed.iat) ||
         typeof parsed.exp !== "number" ||
+        !Number.isFinite(parsed.exp) ||
+        parsed.exp <= parsed.iat ||
         typeof parsed.sid !== "string" ||
         !parsed.sid
       ) {
         return null;
       }
 
-      // Enforce absolute lifetime strictly
-      if (nowMs >= parsed.exp || parsed.exp - parsed.iat > SESSION_TTL_MS + 60_000) {
+      // Enforce strict absolute lifetime per session class (never extend checkout TTL!)
+      const maxAllowedTtl =
+        parsed.k === "subscription_checkout"
+          ? CHECKOUT_SESSION_TTL_MS
+          : SESSION_TTL_MS;
+      if (nowMs >= parsed.exp || parsed.exp - parsed.iat > maxAllowedTtl + 60_000) {
         return null;
+      }
+
+      if (parsed.k === "subscription_checkout") {
+        if (
+          typeof parsed.tid !== "number" ||
+          !Number.isSafeInteger(parsed.tid) ||
+          parsed.tid <= 0 ||
+          (parsed.rs !== "awaiting_payment" && parsed.rs !== "suspended")
+        ) {
+          return null;
+        }
       }
 
       // Never trust review_fixture cookies when review surface is disabled!
@@ -186,10 +218,14 @@ export function openSessionPayload(
       return {
         t: parsed.t,
         m: parsed.m,
+        k: parsed.k,
         u: parsed.u,
         iat: parsed.iat,
         exp: parsed.exp,
         sid: parsed.sid,
+        ...(parsed.k === "subscription_checkout"
+          ? { tid: parsed.tid as number, rs: parsed.rs as "awaiting_payment" | "suspended" }
+          : {}),
         ...(typeof parsed.simKey === "string" ? { simKey: parsed.simKey } : {}),
       };
     } catch {
@@ -212,9 +248,53 @@ export function createSessionPayload(input: {
   return {
     t: input.token,
     m: input.mode,
+    k: "account",
     u: input.userId,
     iat: nowMs,
     exp: nowMs + SESSION_TTL_MS,
+    sid: crypto.randomBytes(16).toString("base64url"),
+    ...(input.simKey ? { simKey: input.simKey } : {}),
+  };
+}
+
+/**
+ * Creates a strictly bounded restricted checkout session payload.
+ * Expiry is capped at the earliest of upstream `token_expires_at`, 30 minutes
+ * from issue, and the local account session limit. Never extends on refresh.
+ */
+export function createCheckoutSessionPayload(input: {
+  readonly token: string;
+  readonly mode: "live" | "review_fixture";
+  readonly userId: number;
+  readonly tenantId: number;
+  readonly restrictedStatus: "awaiting_payment" | "suspended";
+  readonly tokenExpiresAtMs: number;
+  readonly simKey?: string;
+  readonly nowMs?: number;
+}): SessionPayload | null {
+  const nowMs = input.nowMs ?? Date.now();
+  if (
+    !Number.isFinite(input.tokenExpiresAtMs) ||
+    input.tokenExpiresAtMs <= nowMs ||
+    !Number.isSafeInteger(input.tenantId) ||
+    input.tenantId <= 0
+  ) {
+    return null;
+  }
+  const cappedExp = Math.min(
+    input.tokenExpiresAtMs,
+    nowMs + CHECKOUT_SESSION_TTL_MS,
+    nowMs + SESSION_TTL_MS
+  );
+  return {
+    t: input.token,
+    m: input.mode,
+    k: "subscription_checkout",
+    u: input.userId,
+    tid: input.tenantId,
+    rs: input.restrictedStatus,
+    iat: nowMs,
+    exp: cappedExp,
     sid: crypto.randomBytes(16).toString("base64url"),
     ...(input.simKey ? { simKey: input.simKey } : {}),
   };
@@ -239,7 +319,10 @@ export async function isLocalHttpLoopbackRequest(): Promise<boolean> {
   }
 }
 
-export function buildSessionCookieConfig(useSecureHostCookie: boolean): {
+export function buildSessionCookieConfig(
+  useSecureHostCookie: boolean,
+  maxAgeSeconds: number = SESSION_TTL_SECONDS
+): {
   readonly name: string;
   readonly options: {
     readonly httpOnly: true;
@@ -256,7 +339,7 @@ export function buildSessionCookieConfig(useSecureHostCookie: boolean): {
       secure: useSecureHostCookie,
       sameSite: "lax",
       path: "/",
-      maxAge: SESSION_TTL_SECONDS,
+      maxAge: Math.max(0, Math.floor(maxAgeSeconds)),
     },
   };
 }
@@ -286,7 +369,8 @@ export async function writeServerSession(payload: SessionPayload): Promise<boole
   }
   const isLoopbackHttp = await isLocalHttpLoopbackRequest();
   const useSecure = !isLoopbackHttp;
-  const { name, options } = buildSessionCookieConfig(useSecure);
+  const remainingSec = Math.max(1, Math.floor((payload.exp - Date.now()) / 1000));
+  const { name, options } = buildSessionCookieConfig(useSecure, remainingSec);
   const jar = await cookies();
   jar.set(name, sealed, options);
   // Ensure stale alternate cookie name cannot shadow the active session

@@ -100,7 +100,7 @@ export function computeRequiredOperatingDates(
     return { permittedDates, skippedDates: [selectedPlayingDate], partialReasons, windowKind };
   }
 
-  const maxAllowed = addDaysIso(apiTodayUtcIso, 60);
+  const maxAllowed = addDaysIso(apiTodayUtcIso, 59);
 
   if (selectedPlayingDate < apiTodayUtcIso || selectedPlayingDate > maxAllowed) {
     partialReasons.push("selected_day_out_of_range");
@@ -109,7 +109,9 @@ export function computeRequiredOperatingDates(
 
   if (windowKind === "overnight") {
     const priorDay = addDaysIso(selectedPlayingDate, -1);
-    if (priorDay >= apiTodayUtcIso && priorDay <= maxAllowed) {
+    const minPriorAllowed = addDaysIso(apiTodayUtcIso, -1);
+    if (priorDay >= minPriorAllowed && priorDay <= maxAllowed) {
+      // Request yesterday for overnight carryover; Laravel establishes whether upcoming slots remain.
       permittedDates.push(priorDay);
     } else {
       skippedDates.push(priorDay);
@@ -198,7 +200,7 @@ export function evaluateSlotEligibility(
   if (slot.actualDate === null || slot.unresolvedDateReason !== null) {
     return "unresolved_date";
   }
-  const maxAllowed = addDaysIso(apiTodayUtcIso, 60);
+  const maxAllowed = addDaysIso(apiTodayUtcIso, 59);
   if (selectedPlayingDate < apiTodayUtcIso || selectedPlayingDate > maxAllowed) {
     return "out_of_range";
   }
