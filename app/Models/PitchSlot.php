@@ -6,7 +6,8 @@ use App\Support\VenueTime;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -80,19 +81,18 @@ class PitchSlot extends Model
     /**
      * الحجز النشط المرتبط بهذه الفترة (إن وُجد وغير ملغي).
      */
-    public function booking(): HasOne
+    public function booking(): HasOneThrough
     {
-        return $this->hasOne(Booking::class, 'pitch_slot_id')
-            ->where('status', '!=', 'cancelled')
-            ->latestOfMany();
+        return $this->hasOneThrough(Booking::class, BookingSlot::class, 'pitch_slot_id', 'id', 'id', 'booking_id')
+            ->where('bookings.status', '!=', 'cancelled')->orderByDesc('bookings.id');
     }
 
     /**
      * جميع الحجوزات السابقة والحالية المرتبطة بهذه الفترة (سجل تاريخي).
      */
-    public function bookings()
+    public function bookings(): HasManyThrough
     {
-        return $this->hasMany(Booking::class, 'pitch_slot_id');
+        return $this->hasManyThrough(Booking::class, BookingSlot::class, 'pitch_slot_id', 'id', 'id', 'booking_id');
     }
 
     /**

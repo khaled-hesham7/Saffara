@@ -8,7 +8,6 @@ use App\Models\Pitch;
 use App\Models\PitchSlot;
 use App\Models\User;
 use App\Support\VenueMarkets;
-use App\Support\VenueTime;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -26,38 +25,30 @@ class BookingService
     /**
      * إنشاء حجز أونلاين عبر التطبيق/الموقع بواسطة العميل
      */
-    public function createOnlineBooking(PitchSlot $slot, User $customer, string $paymentMethod = 'online_gateway'): Booking
+    public function createOnlineBooking(PitchSlot $slot, User $customer, string $paymentMethod = 'online_gateway', ?array $slotIds = null): Booking
     {
-        return DB::transaction(function () use ($slot, $customer) {
-            if (!$this->slotService->lockSlotForCheckout($slot, $customer)) {
-                throw ValidationException::withMessages(['slot' => 'عذراً، هذه الفترة غير متاحة أو قيد الحجز بواسطة شخص آخر حالياً.']);
-            }
+        return DB::transaction(function () use ($slot, $customer, $slotIds) {
+            $selection = BookingSelection::select($slot, $slotIds, online: true, lock: true);
+            $pitch = $selection->pitch;
+            $first = $selection->slots->first();
+            $last = $selection->slots->last();
+            $quote = $selection->quote(app(OnlinePaymentPolicy::class));
+            $start = $pitch->slotStartsAt($first->date, $first->start_time);
+            $pitch->slots()->whereKey($selection->slots->modelKeys())->update([
+                'locked_by_user_id' => $customer->id,
+                'locked_until' => now()->addMinutes(5)->min($start->utc()),
+            ]);
 
-            $slot->refresh();
-            $pitch = $slot->pitch;
-            $tenant = $pitch->tenant;
-
-            $quote = app(OnlinePaymentPolicy::class)->quote($tenant, $slot->online_price);
-
-            // 2. إنشاء كود الحجز المرجعي الفريد
-            $bookingCode = 'MLB-' . strtoupper(Str::random(6));
-
-            // يظل الموعد مقفلاً مؤقتاً فقط إلى أن يتم تحصيل الدفعة.
-            return Booking::create([
-                'booking_code'      => $bookingCode,
-                'tenant_id'         => $tenant->id,
-                'currency'          => $tenant->currency,
-                'pitch_id'          => $pitch->id,
-                'pitch_slot_id'     => $slot->id,
+            return $selection->createBooking([
+                'booking_code'      => 'MLB-' . strtoupper(Str::random(8)),
                 'user_id'           => $customer->id,
                 'booking_type'      => 'online',
-                'unit_price'        => $quote['total_price'],
                 'total_price'       => $quote['total_price'],
                 'deposit_amount'    => $quote['deposit_amount'],
                 'paid_amount'       => 0.00,
                 'remaining_amount'  => $quote['total_price'],
                 'commission_amount' => $quote['commission_amount'],
-                'settles_at'        => $pitch->slotEndsAt($slot->date, $slot->start_time, $slot->end_time)->utc(),
+                'settles_at'        => $pitch->slotEndsAt($last->date, $last->start_time, $last->end_time)->utc(),
                 'status'            => 'pending_payment',
             ]);
         }, 3);
@@ -120,27 +111,14 @@ class BookingService
         ?User $staffUser = null,
         string $paymentMethod = 'cash',
         ?string $notes = null,
+        ?array $slotIds = null,
     ): Booking {
-        return DB::transaction(function () use ($slot, $customerName, $customerPhone, $paidAmount, $staffUser, $paymentMethod, $notes) {
-            $pitch = Pitch::whereKey($slot->pitch_id)->lockForUpdate()->firstOrFail();
-            $slot = $pitch->slots()->whereKey($slot->id)->lockForUpdate()->firstOrFail();
-            $tenant = $pitch->tenant;
-
-            if (!PitchSlot::whereKey($slot->id)->bookableManually()->exists()) {
-                throw ValidationException::withMessages(['slot' => 'هذه الفترة محجوزة أو غير متاحة حالياً للحجز اليدوي.']);
-            }
-
-            if ($pitch->status !== 'active' || $pitch->slotStartsAt($slot->date, $slot->start_time)->lte(now())
-                || $slot->date->toDateString() > VenueTime::lastBookableDate($tenant)->toDateString()) {
-                throw ValidationException::withMessages(['slot' => 'الملعب غير نشط أو الفترة خارج نطاق الحجز المتاح.']);
-            }
-
-            if (($pitch->slotGrid($slot->date)[$slot->start_time] ?? null) !== $slot->end_time) {
-                throw ValidationException::withMessages(['slot' => 'هذه الفترة لا تطابق جدول تشغيل الملعب أو تتداخل مع حجز قائم.']);
-            }
+        return DB::transaction(function () use ($slot, $customerName, $customerPhone, $paidAmount, $staffUser, $paymentMethod, $notes, $slotIds) {
+            $selection = BookingSelection::select($slot, $slotIds, online: false, lock: true);
+            $tenant = $selection->pitch->tenant;
 
             // تأكيد الحجز اليدوي مستقل عن التحصيل. لا نسجل إلا المبلغ المستلم فعلاً.
-            $totalPrice = (float) $slot->manual_price;
+            $totalPrice = $selection->total()->toFloat();
             $paidAmount ??= 0.0;
             if ($paidAmount < 0 || $paidAmount > $totalPrice) {
                 throw ValidationException::withMessages(['deposit_amount' => 'مبلغ العربون يجب ألا يتجاوز سعر الحجز.']);
@@ -149,18 +127,13 @@ class BookingService
             $remainingAmount = round($totalPrice - $paidAmount, VenueMarkets::precision($tenant->currency));
 
             // 1. إنشاء الحجز اليدوي (بدون عمولة منصة على المانويل)
-            $booking = Booking::create([
+            $booking = $selection->createBooking([
                 'booking_code'      => 'MNL-' . strtoupper(Str::random(8)),
-                'tenant_id'         => $tenant->id,
-                'currency'          => $tenant->currency,
-                'pitch_id'          => $pitch->id,
-                'pitch_slot_id'     => $slot->id,
                 'user_id'           => null,
                 'customer_name'     => $customerName,
                 'customer_phone'    => $customerPhone,
                 'notes'             => $notes,
                 'booking_type'      => 'manual',
-                'unit_price'        => $totalPrice,
                 'total_price'       => $totalPrice,
                 'deposit_amount'    => $paidAmount,
                 'paid_amount'       => $paidAmount,
@@ -188,7 +161,9 @@ class BookingService
             }
 
             // 3. تحديث حالة الفترة لـ booked
-            $slot->markBooked();
+            foreach ($selection->slots as $period) {
+                $period->markBooked();
+            }
 
             return $booking;
         }, 3);
@@ -200,10 +175,17 @@ class BookingService
     public function cancelBooking(Booking $booking, string $reason = 'طلب العميل الإلغاء', ?User $cancelledByUser = null, ?bool $refundDeposit = null): bool
     {
         return DB::transaction(function () use ($booking, $reason, $cancelledByUser, $refundDeposit) {
-            $slot = $booking->slot()->lockForUpdate()->first();
+            $pitch = $booking->pitch()->withTrashed()->lockForUpdate()->firstOrFail();
+            $periods = $booking->periods()->withTrashed()->where('pitch_slots.pitch_id', $pitch->id)
+                ->reorder('pitch_slots.id')->lockForUpdate()->get();
             $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
             if ($booking->status === 'cancelled') {
                 return false;
+            }
+            $slot = $periods->find($booking->pitch_slot_id);
+            abort_unless($slot && $periods->count() === $booking->period_count, 409, 'Incomplete booking.');
+            if ($booking->period_count > 1 && !$pitch->slotStartsAt($slot->date, $slot->start_time)->isFuture()) {
+                throw ValidationException::withMessages(['slot' => 'لا يمكن إلغاء حجز بدأت أول فترة منه.']);
             }
 
             $tenant = $booking->tenant;
@@ -223,10 +205,8 @@ class BookingService
                 if ($refundDeposit !== null) {
                     $shouldRefund = $refundDeposit;
                 } else {
-                    $pitch = $booking->pitch()->withTrashed()->first();
-                    $bookingTime = $slot && $pitch ? $pitch->slotStartsAt($slot->date, $slot->start_time) : null;
-                    $shouldRefund = $bookingTime !== null
-                        && now()->diffInHours($bookingTime, false) >= ($tenant->cancellation_deadline_hours ?? 6);
+                    $bookingTime = $pitch->slotStartsAt($slot->date, $slot->start_time);
+                    $shouldRefund = now()->diffInHours($bookingTime, false) >= ($tenant->cancellation_deadline_hours ?? 6);
                 }
             }
 
@@ -269,7 +249,7 @@ class BookingService
             ]);
 
             // استعادة قيود الحجز والسعر الأصليين، حتى لو كان الأسبوع مدفوعاً.
-            if ($slot) {
+            foreach ($periods as $slot) {
                 if ($booking->recurring_schedule_id) {
                     DB::table('recurring_schedule_exceptions')->insertOrIgnore([
                         'recurring_schedule_id' => $booking->recurring_schedule_id,

@@ -9,13 +9,14 @@ use App\Models\PitchSlot;
 use App\Models\Tenant;
 use App\Models\User;
 use Brick\Math\BigDecimal;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 final class BookingPaymentService
 {
-    public function __construct(private BookingService $bookings)
+    public function __construct(private BookingService $bookings, private PitchSlotService $inventory)
     {
     }
 
@@ -23,7 +24,7 @@ final class BookingPaymentService
     public function submit(Booking $booking, User $player, string $method, string $reference): Payment
     {
         return DB::transaction(function () use ($booking, $player, $method, $reference) {
-            [$tenant, $pitch, $slot, $booking] = $this->lockBooking($booking);
+            [$tenant, $pitch, $slots, $booking] = $this->lockBooking($booking);
             $this->authorizePlayer($booking, $player);
             $existing = $booking->payments()->where('payment_type', '!=', 'refund')
                 ->where('payment_method', '!=', 'cash')->lockForUpdate()->first();
@@ -34,13 +35,14 @@ final class BookingPaymentService
                 return $existing;
             }
 
-            abort_unless($this->canConfirm($tenant, $pitch, $slot, $booking), 409, 'Checkout expired or unavailable.');
+            abort_unless($this->canConfirm($tenant, $pitch, $slots, $booking), 409, 'Checkout expired or unavailable.');
             $amount = BigDecimal::of($booking->deposit_amount);
             abort_unless($amount->isPositive() && $amount->isLessThanOrEqualTo($booking->total_price), 409);
 
             // Allow time for one manual review. Retrying the request never renews the hold.
-            $start = $pitch->slotStartsAt($slot->date, $slot->start_time);
-            $slot->update(['locked_until' => now()->addMinutes(30)->min($start->utc())]);
+            $first = $slots->get($booking->pitch_slot_id);
+            $start = $pitch->slotStartsAt($first->date, $first->start_time);
+            PitchSlot::whereKey($slots->modelKeys())->update(['locked_until' => now()->addMinutes(30)->min($start->utc())]);
 
             return $booking->payments()->create([
                 'tenant_id' => $tenant->id, 'payment_code' => 'WEB-'.Str::ulid(),
@@ -55,15 +57,16 @@ final class BookingPaymentService
     public function cancel(Booking $booking, User $player, string $reason): Booking
     {
         return DB::transaction(function () use ($booking, $player, $reason) {
-            [, $pitch, $slot, $booking] = $this->lockBooking($booking);
+            [, $pitch, $slots, $booking] = $this->lockBooking($booking);
             $this->authorizePlayer($booking, $player);
-            abort_unless(in_array($booking->status, ['pending_payment', 'confirmed'], true)
-                && $pitch->slotStartsAt($slot->date, $slot->start_time)->isFuture(), 409, 'Booking cannot be cancelled.');
+            $first = $slots->get($booking->pitch_slot_id);
+            abort_unless($first && in_array($booking->status, ['pending_payment', 'confirmed'], true)
+                && $pitch->slotStartsAt($first->date, $first->start_time)->isFuture(), 409, 'Booking cannot be cancelled.');
             abort_if($booking->payments()->where('payment_method', 'cash')->where('status', 'completed')->exists(),
                 409, 'Contact the venue to return cash.');
 
             if ($booking->status === 'pending_payment') {
-                $this->releaseCheckout($booking, $slot, $reason);
+                $this->inventory->releaseCheckout($booking, $slots, $reason);
             } else {
                 // Never accept a player-supplied override of the venue's cancellation deadline.
                 $this->bookings->cancelBooking($booking, $reason, $player);
@@ -78,7 +81,7 @@ final class BookingPaymentService
     {
         try {
             return DB::transaction(function () use ($claim, $admin, $reference, $reason) {
-                [$tenant, $pitch, $slot, $booking] = $this->lockBooking($claim->booking()->firstOrFail());
+                [$tenant, $pitch, $slots, $booking] = $this->lockBooking($claim->booking()->firstOrFail());
                 $payment = $booking->payments()->where('tenant_id', $tenant->id)
                     ->where('payment_method', '!=', 'cash')->lockForUpdate()->findOrFail($claim->id);
                 abort_if($admin->status !== 'active' || $admin->id === $booking->user_id
@@ -98,21 +101,23 @@ final class BookingPaymentService
                         && $amount->isLessThanOrEqualTo($booking->total_price), 409);
                     if ($reference === null) {
                         $payment->update(['status' => 'failed', 'payload' => ($payment->payload ?? []) + $audit + ['rejection_reason' => $reason]]);
-                        $this->releaseCheckout($booking, $slot, 'رفض إثبات الدفع.');
+                        $this->inventory->releaseCheckout($booking, $slots, 'رفض إثبات الدفع.');
 
                         return $payment;
                     }
                     abort_unless($reference === ($payment->payload['submitted_reference'] ?? null),
                         422, 'Reference does not match the submitted transfer.');
 
-                    if ($this->canConfirm($tenant, $pitch, $slot, $booking)) {
+                    if ($this->canConfirm($tenant, $pitch, $slots, $booking)) {
                         $booking->update([
                             'status' => 'confirmed', 'paid_amount' => $payment->amount,
                             'remaining_amount' => (string) BigDecimal::of($booking->total_price)->minus($amount),
                         ]);
-                        $slot->markBooked();
+                        foreach ($slots as $slot) {
+                            $slot->markBooked();
+                        }
                     } else {
-                        $this->releaseCheckout($booking, $slot, 'انتهت مهلة التأكيد قبل مراجعة التحويل.');
+                        $this->inventory->releaseCheckout($booking, $slots, 'انتهت مهلة التأكيد قبل مراجعة التحويل.');
                         $booking->update(['paid_amount' => $payment->amount]);
                         $booking->payments()->create([
                             'tenant_id' => $tenant->id, 'payment_code' => 'REF-'.Str::ulid(),
@@ -156,11 +161,13 @@ final class BookingPaymentService
     {
         $tenant = Tenant::withTrashed()->lockForUpdate()->findOrFail($record->tenant_id);
         $pitch = Pitch::withTrashed()->where('tenant_id', $tenant->id)->lockForUpdate()->findOrFail($record->pitch_id);
-        $slot = PitchSlot::withTrashed()->where('pitch_id', $pitch->id)->lockForUpdate()->findOrFail($record->pitch_slot_id);
-        $booking = $slot->bookings()->where('tenant_id', $tenant->id)->where('pitch_id', $pitch->id)
+        // Lock in ID order, not play order. The primary ID is the first period in play order.
+        $slots = $record->periods()->withTrashed()->where('pitch_slots.pitch_id', $pitch->id)
+            ->reorder('pitch_slots.id')->lockForUpdate()->get()->keyBy('id');
+        $booking = Booking::where('tenant_id', $tenant->id)->where('pitch_id', $pitch->id)
             ->where('booking_type', 'online')->lockForUpdate()->findOrFail($record->id);
 
-        return [$tenant, $pitch->setRelation('tenant', $tenant), $slot, $booking];
+        return [$tenant, $pitch->setRelation('tenant', $tenant), $slots, $booking];
     }
 
     private function authorizePlayer(Booking $booking, User $player): void
@@ -169,28 +176,24 @@ final class BookingPaymentService
         abort_unless($booking->user_id === $player->id, 404);
     }
 
-    private function canConfirm(Tenant $tenant, Pitch $pitch, PitchSlot $slot, Booking $booking): bool
+    private function canConfirm(Tenant $tenant, Pitch $pitch, Collection $slots, Booking $booking): bool
     {
-        return $booking->status === 'pending_payment' && $slot->locked_by_user_id === $booking->user_id
-            && $booking->recurring_schedule_id === null && $slot->recurring_schedule_id === null
-            && $slot->isLocked() && !$slot->trashed() && !$slot->is_recurring
+        $first = $slots->get($booking->pitch_slot_id);
+        if (!$first || $slots->count() !== $booking->period_count || $booking->status !== 'pending_payment'
+            || $booking->recurring_schedule_id !== null || $tenant->trashed() || !$tenant->isOperational()
+            || $pitch->trashed() || $pitch->status !== 'active') {
+            return false;
+        }
+
+        $grid = $pitch->slotGrid($first->date);
+
+        return $slots->every(fn (PitchSlot $slot) => $slot->locked_by_user_id === $booking->user_id
+            && $slot->recurring_schedule_id === null && $slot->isLocked() && !$slot->trashed() && !$slot->is_recurring
             && in_array($slot->status, ['available', 'blocked_manual'], true)
-            && !$tenant->trashed() && $tenant->isOperational() && !$pitch->trashed() && $pitch->status === 'active'
-            && ($pitch->slotGrid($slot->date)[$slot->start_time] ?? null) === $slot->end_time
-            && $pitch->slotStartsAt($slot->date, $slot->start_time)->isFuture();
-    }
-
-    private function releaseCheckout(Booking $booking, PitchSlot $slot, string $reason): void
-    {
-        if ($booking->status !== 'pending_payment') {
-            return;
-        }
-
-        $booking->update([
-            'status' => 'cancelled', 'cancelled_at' => now(), 'cancellation_reason' => $reason, 'remaining_amount' => 0,
-        ]);
-        if ($slot->locked_by_user_id === $booking->user_id) {
-            $slot->update(['locked_by_user_id' => null, 'locked_until' => null]);
-        }
+            && $slot->date->isSameDay($first->date)
+            && $slot->date->toDateString() === $slot->pivot->slot_date
+            && $slot->start_time === $slot->pivot->slot_start && $slot->end_time === $slot->pivot->slot_end
+            && ($grid[$slot->start_time] ?? null) === $slot->end_time
+            && $pitch->slotStartsAt($slot->date, $slot->start_time)->isFuture());
     }
 }

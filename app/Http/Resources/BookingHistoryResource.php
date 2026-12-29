@@ -13,6 +13,8 @@ class BookingHistoryResource extends JsonResource
         $tenant = $this->tenant;
         $pitch = $this->pitch;
         $slot = $this->slot;
+        $currency = $this->currency ?? $tenant?->currency ?? 'EGP';
+        $periods = BookingPeriods::summary($this->items, $currency);
 
         return [
             'id' => $this->id,
@@ -23,12 +25,12 @@ class BookingHistoryResource extends JsonResource
             'pitch' => ['id' => $this->pitch_id, 'name' => $pitch?->name],
             'slot' => [
                 'id' => $this->pitch_slot_id,
-                'date' => $slot?->date?->toDateString(),
-                'start_time' => $slot ? substr($slot->start_time, 0, 5) : null,
-                'end_time' => $slot ? substr($slot->end_time, 0, 5) : null,
+                'date' => $periods['slots'][0]['date'] ?? null,
+                'start_time' => $periods['slots'][0]['start_time'] ?? null,
+                'end_time' => $periods['slots'][$periods['period_count'] - 1]['end_time'] ?? null,
                 'timezone' => VenueTime::timezone($tenant),
             ],
-            'currency' => $this->currency ?? $tenant?->currency ?? 'EGP',
+            'currency' => $currency,
             'unit_price' => (float) $this->unit_price,
             'total_price' => (float) $this->total_price,
             'deposit_amount' => (float) $this->deposit_amount,
@@ -44,6 +46,6 @@ class BookingHistoryResource extends JsonResource
             ])),
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
-        ];
+        ] + $periods;
     }
 }

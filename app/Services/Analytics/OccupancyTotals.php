@@ -11,7 +11,7 @@ final class OccupancyTotals
     public function record(OccupancySlot $slot): void
     {
         $this->addMinutes($slot->state, $slot->duration);
-        $this->bookings += (int) ($slot->state === 'booked');
+        $this->bookings += (int) $slot->startsBooking();
         $this->cancellations += $slot->cancelledCount;
     }
 

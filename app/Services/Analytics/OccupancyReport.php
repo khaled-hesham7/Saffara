@@ -167,7 +167,7 @@ final class OccupancyReport
         foreach ($slots as $slot) {
             if ($slot->type !== null) {
                 $minutes[$slot->type] = ($minutes[$slot->type] ?? 0) + $slot->duration;
-                $counts[$slot->type] = ($counts[$slot->type] ?? 0) + 1;
+                $counts[$slot->type] = ($counts[$slot->type] ?? 0) + (int) $slot->startsBooking();
             }
         }
 

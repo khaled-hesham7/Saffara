@@ -14,6 +14,11 @@ final readonly class OccupancySlot
         public ?string $type = null,
         public int $cancelledCount = 0,
         public ?string $startsAtLocal = null,
+        public int $bookingPosition = 0,
     ) {}
 
+    public function startsBooking(): bool
+    {
+        return $this->state === 'booked' && $this->bookingPosition === 0;
+    }
 }

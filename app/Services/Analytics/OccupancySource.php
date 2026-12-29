@@ -47,14 +47,17 @@ final class OccupancySource
         ];
         $rows = DB::table('pitch_slots as s')
             ->whereIntegerInRaw('s.pitch_id', $ids)->whereBetween('s.date', [$from, $to])
+            ->leftJoin('booking_slots as bs', 'bs.pitch_slot_id', '=', 's.id')
             ->leftJoin('bookings as b', function (JoinClause $join) {
-                $join->on('b.pitch_slot_id', 's.id')->on('b.pitch_id', 's.pitch_id')
+                $join->on('b.id', 'bs.booking_id')->on('b.pitch_id', 's.pitch_id')
                     ->where('b.tenant_id', $this->tenant->id)->whereNull('b.deleted_at');
             })
             ->when($forecast, fn ($query) => $query->whereNull('s.deleted_at'))
             ->select($columns)->groupBy(...$columns)
-            // Expired/abandoned checkouts are also marked cancelled, but were never bookings.
-            ->selectRaw("COUNT(CASE WHEN b.status = 'cancelled' AND (b.booking_type = 'manual' OR b.paid_amount > 0) THEN 1 END) AS cancellations")
+            // Every period adds minutes; only position zero counts as a booking or cancellation.
+            // An abandoned checkout never counts as a cancellation.
+            ->selectRaw("COUNT(CASE WHEN bs.position = 0 AND b.status = 'cancelled' AND (b.booking_type = 'manual' OR b.paid_amount > 0) THEN 1 END) AS cancellations")
+            ->selectRaw("MAX(CASE WHEN b.status IN ('confirmed','completed','no_show') THEN bs.position END) AS booked_position")
             ->selectRaw('COUNT(b.id) AS booking_rows')
             ->selectRaw("MAX(CASE WHEN b.status = 'pending_payment' THEN 1 ELSE 0 END) AS pending")
             ->selectRaw("MAX(CASE WHEN b.status IN ('confirmed','completed','no_show') THEN b.booking_type END) AS channel")
@@ -120,6 +123,7 @@ final class OccupancySource
             yield new OccupancySlot(
                 $date, $pitch->id, $minute, $duration, $state,
                 $type, $cancelled, $forecast ? $start->toIso8601String() : null,
+                (int) $row->booked_position,
             );
         }
     }

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -21,6 +22,7 @@ class Booking extends Model
         'tenant_id',
         'pitch_id',
         'pitch_slot_id',
+        'period_count',
         'user_id',
         'recurring_schedule_id',
         'customer_name',
@@ -41,6 +43,7 @@ class Booking extends Model
     ];
 
     protected $casts = [
+        'period_count'      => 'integer',
         'unit_price'        => 'decimal:3',
         'total_price'       => 'decimal:3',
         'deposit_amount'    => 'decimal:3',
@@ -50,6 +53,34 @@ class Booking extends Model
         'settles_at'        => 'datetime',
         'cancelled_at'      => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Single-period bookings also come from recurring collections, imports and seeders.
+        static::created(function (Booking $booking) {
+            if (($booking->period_count ?? 1) === 1) {
+                $slot = $booking->slot()->withTrashed()->firstOrFail();
+                $booking->periods()->attach($booking->pitch_slot_id, [
+                    'position' => 0,
+                    'slot_date' => $slot->date->toDateString(),
+                    'slot_start' => $slot->start_time,
+                    'slot_end' => $slot->end_time,
+                    'price' => $booking->unit_price,
+                ]);
+            }
+        });
+    }
+
+    public function periods(): BelongsToMany
+    {
+        return $this->belongsToMany(PitchSlot::class, 'booking_slots')
+            ->withPivot(['position', 'slot_date', 'slot_start', 'slot_end', 'price'])->orderByPivot('position');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(BookingSlot::class)->orderBy('position');
+    }
 
     /** Older imports may lack a snapshot. Never move an existing settlement when a pitch changes its hours. */
     public function settlementTime(Tenant $tenant): ?CarbonInterface
@@ -70,6 +101,7 @@ class Booking extends Model
     public function scopeWithHistoryDetails(Builder $query): Builder
     {
         return $query->with([
+            'items',
             'tenant' => fn ($tenant) => $tenant->withTrashed(),
             'pitch' => fn ($pitch) => $pitch->withTrashed(),
             'slot' => fn ($slot) => $slot->withTrashed(),

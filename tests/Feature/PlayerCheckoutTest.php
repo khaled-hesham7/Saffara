@@ -47,7 +47,7 @@ class PlayerCheckoutTest extends TestCase
         Sanctum::actingAs($this->player);
     }
 
-    public function test_checkout_is_single_only_and_cannot_be_free_or_skip_the_deposit(): void
+    public function test_checkout_cannot_recur_or_be_free_or_skip_the_deposit(): void
     {
         $url = $this->url.'/checkout';
         $this->postJson('/api/v1/partner/recurring-schedules', [])->assertForbidden();

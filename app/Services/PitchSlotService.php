@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Booking;
 use App\Models\Pitch;
 use App\Models\PitchPricingRule;
 use App\Models\PitchSlot;
@@ -311,32 +312,59 @@ class PitchSlotService
      */
     public function releaseExpiredLocks(): int
     {
+        // Process each checkout once. A single expired period invalidates the whole hold.
+        $pending = Booking::where('booking_type', 'online')->where('status', 'pending_payment')
+            ->where('paid_amount', 0)
+            ->whereDoesntHave('payments', fn ($query) => $query->where('status', 'completed'));
+        $expired = (clone $pending)->whereHas('periods', fn ($slots) => $slots->withTrashed()->expiredLocks());
         $released = 0;
-        foreach (PitchSlot::expiredLocks()->select('id')->lazyById() as $candidate) {
-            $released += DB::transaction(function () use ($candidate) {
-                $slot = PitchSlot::whereKey($candidate->id)->expiredLocks()->lockForUpdate()->first();
-                if (!$slot) {
+        foreach ($expired->lazyById() as $candidate) {
+            $released += DB::transaction(function () use ($candidate, $pending) {
+                $pitch = Pitch::withTrashed()->where('tenant_id', $candidate->tenant_id)
+                    ->whereKey($candidate->pitch_id)->lockForUpdate()->first();
+                if (!$pitch) {
                     return 0;
                 }
-
-                $cancelled = $slot->bookings()->where('booking_type', 'online')
-                    ->where('status', 'pending_payment')->where('paid_amount', 0)
-                    ->whereDoesntHave('payments', fn ($query) => $query->where('status', 'completed'))
-                    ->update([
-                        'status' => 'cancelled', 'cancelled_at' => now(),
-                        'cancellation_reason' => 'انتهت مهلة الدفع.', 'remaining_amount' => 0,
-                    ]);
-                // Older checkouts marked the hour booked even before payment.
-                if ($cancelled && $slot->status === 'booked' && !$slot->is_recurring && !$slot->booking()->exists()) {
-                    $slot->status = 'available';
+                $slots = $candidate->periods()->withTrashed()->where('pitch_slots.pitch_id', $pitch->id)
+                    ->reorder('pitch_slots.id')->lockForUpdate()->get();
+                // A proof submission may have renewed the entire hold since the scan.
+                if (!$slots->contains(fn (PitchSlot $slot) => $slot->locked_until?->lte(now()))) {
+                    return 0;
                 }
-                $slot->update(['locked_by_user_id' => null, 'locked_until' => null]);
+                $booking = (clone $pending)->lockForUpdate()->find($candidate->id);
 
-                return 1;
+                return $booking ? $this->releaseCheckout($booking, $slots, 'انتهت مهلة الدفع.') : 0;
             }, 3);
         }
 
-        return $released;
+        // Standalone locks and legacy confirmed bookings have no pending checkout.
+        // Do not clear a newly expired group here: the next run must cancel it atomically.
+        return $released + PitchSlot::withTrashed()->expiredLocks()
+            ->whereDoesntHave('bookings', fn ($query) => $query->where('status', 'pending_payment'))
+            ->update(['locked_by_user_id' => null, 'locked_until' => null]);
+    }
+
+    /** Both expiry and payment review hold the pitch, all periods and the booking for update. */
+    public function releaseCheckout(Booking $booking, Collection $slots, string $reason): int
+    {
+        // A late decision on a cancelled transfer must never unlock a newer booking,
+        // even if the same player has rebooked one of the same periods.
+        if ($booking->status !== 'pending_payment') {
+            return 0;
+        }
+
+        $booking->update([
+            'status' => 'cancelled', 'cancelled_at' => now(), 'cancellation_reason' => $reason, 'remaining_amount' => 0,
+        ]);
+        $owned = PitchSlot::withTrashed()->where('pitch_id', $booking->pitch_id)->whereKey($slots->pluck('id')->all())
+            ->where('locked_by_user_id', $booking->user_id)
+            ->whereDoesntHave('bookings', fn ($query) => $query->where('status', '!=', 'cancelled'));
+        // Older checkouts marked a period booked before a payment was confirmed.
+        if ($slots->contains('status', 'booked')) {
+            (clone $owned)->where('status', 'booked')->where('is_recurring', false)->update(['status' => 'available']);
+        }
+
+        return $owned->update(['locked_by_user_id' => null, 'locked_until' => null]);
     }
 
     /**

@@ -130,7 +130,8 @@ final class BookingCollectionService
             return $booking;
         }
 
-        return $slot->bookings()->create([
+        return Booking::create([
+            'pitch_slot_id' => $slot->id,
             'tenant_id' => $pitch->tenant_id, 'pitch_id' => $pitch->id, 'recurring_schedule_id' => $schedule->id,
             'booking_code' => 'WEEK-'.Str::random(14), 'booking_type' => 'manual', 'status' => 'confirmed',
             'user_id' => $schedule->user_id, 'customer_name' => $schedule->customer_name,

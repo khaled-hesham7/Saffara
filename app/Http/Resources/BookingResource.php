@@ -35,6 +35,6 @@ class BookingResource extends JsonResource
             'slot'                  => new PitchSlotResource($this->whenLoaded('slot')),
             'user'                  => new UserResource($this->whenLoaded('user')),
             'tenant'                => new TenantResource($this->whenLoaded('tenant')),
-        ];
+        ] + BookingPeriods::summary($this->items, $this->currency ?? $this->tenant?->currency ?? 'EGP');
     }
 }

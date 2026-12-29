@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Partner;
 
+use App\Services\BookingSelection;
 use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -16,7 +17,7 @@ class ManualBookRequest extends FormRequest
     {
         $amount = VenueMarkets::amountRule($this->user()?->tenant?->currency ?? 'EGP');
 
-        return [
+        return BookingSelection::rules() + [
             'customer_name'  => ['required', 'string', 'max:100'],
             'customer_phone' => ['required', 'string', 'max:20'],
             'deposit_amount' => ['nullable', 'numeric', 'min:0', 'max:99999999.999', $amount],

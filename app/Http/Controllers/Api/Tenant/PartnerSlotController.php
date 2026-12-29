@@ -240,11 +240,12 @@ class PartnerSlotController extends Controller
             $request->validated('deposit_amount'),
             $request->user(),
             notes: $request->validated('notes'),
+            slotIds: $request->validated('slot_ids'),
         );
 
         return response()->json([
             'success' => true,
-            'message' => 'تم تسجيل الحجز اليدوي بنجاح وحجز الفترة.',
+            'message' => 'تم تسجيل الحجز اليدوي لكل الفترات المختارة.',
             'data'    => [
                 'booking' => new BookingResource($booking),
                 'slot'    => new PitchSlotResource($slot->fresh(['booking'])->setRelation('pitch', $slot->pitch)),

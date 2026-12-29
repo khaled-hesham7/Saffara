@@ -46,6 +46,8 @@ class PitchSlotResource extends JsonResource
                 return [
                     'id'             => $this->booking->id,
                     'booking_code'   => $this->booking->booking_code,
+                    'period_count'   => $this->booking->period_count,
+                    'first_slot_id'  => $this->booking->pitch_slot_id,
                     'customer_name'  => $this->booking->customer_name ?? $this->booking->user?->name,
                     'customer_phone' => $this->booking->customer_phone ?? $this->booking->user?->phone,
                     'booking_type'   => $this->booking->booking_type,

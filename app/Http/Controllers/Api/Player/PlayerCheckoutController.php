@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\Player;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\BookingHistoryResource;
+use App\Http\Resources\BookingPeriods;
 use App\Models\Booking;
 use App\Models\PitchSlot;
 use App\Services\BookingPaymentService;
+use App\Services\BookingSelection;
 use App\Services\BookingService;
 use App\Services\OnlinePaymentPolicy;
 use Illuminate\Http\JsonResponse;
@@ -17,31 +19,30 @@ final class PlayerCheckoutController extends Controller
     public function quote(Request $request, PitchSlot $slot, OnlinePaymentPolicy $policy): JsonResponse
     {
         abort_unless($request->user()->status === 'active', 403);
-        $pitch = $slot->pitch;
-        $tenant = $pitch?->tenant;
-        abort_unless($tenant?->isOperational() && $pitch->status === 'active'
-            && $pitch->slots()->whereKey($slot->id)->bookableOnline($tenant)->exists(), 422, 'Slot unavailable.');
-        $quote = $policy->quote($tenant, $slot->online_price);
+        $data = $request->validate(BookingSelection::rules());
+        $selection = BookingSelection::select($slot, $data['slot_ids'] ?? null, online: true, lock: false);
+        $tenant = $selection->pitch->tenant;
+        $quote = $selection->quote($policy);
         unset($quote['commission_amount']);
 
-        return response()->json(['success' => true, 'data' => $quote + [
-            'slot_id' => $slot->id, 'cancellation_deadline_hours' => $tenant->cancellation_deadline_hours ?? 6,
+        return response()->json(['success' => true, 'data' => $quote + BookingPeriods::summary($selection->items, $tenant->currency) + [
+            'slot_id' => $selection->slots->first()->id, 'cancellation_deadline_hours' => $tenant->cancellation_deadline_hours ?? 6,
         ]]);
     }
 
     public function store(Request $request, PitchSlot $slot, BookingService $bookings): JsonResponse
     {
         abort_unless($request->user()->status === 'active', 403);
-        $request->validate([
+        $data = $request->validate(BookingSelection::rules() + [
             'booking_type' => ['sometimes', 'in:online'],
             'is_recurring' => ['sometimes', 'declined'],
             'recurring_schedule_id' => ['prohibited'],
             'deposit_amount' => ['prohibited'],
         ], [
-            'is_recurring.declined' => 'الحجز أونلاين لموعد واحد فقط. للتثبيت الأسبوعي تواصل مع الملعب.',
+            'is_recurring.declined' => 'الحجز أونلاين لفترات متتالية فقط. للتثبيت الأسبوعي تواصل مع الملعب.',
             'deposit_amount.prohibited' => 'العربون إلزامي ويحدده النظام من سعر الموعد وسياسة الملعب.',
         ]);
-        $booking = $bookings->createOnlineBooking($slot, $request->user());
+        $booking = $bookings->createOnlineBooking($slot, $request->user(), slotIds: $data['slot_ids'] ?? null);
 
         return response()->json(['success' => true, 'data' => new BookingHistoryResource($booking->load('slot'))], 201);
     }
