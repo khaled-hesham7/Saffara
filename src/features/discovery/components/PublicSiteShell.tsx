@@ -12,6 +12,7 @@ import {
 import type { Locale } from "@/i18n/config";
 import type { PublicSocialLink, PublicSupportChannels } from "@/lib/public-support";
 import { getDiscoveryCopy } from "../copy";
+import { clearGuestSelectionDraft } from "../selection-draft";
 
 export interface ShellLogoutFeedback {
   readonly tone: "warning" | "danger";
@@ -101,7 +102,10 @@ export function PublicSiteShell({
     }
     const ch = new BroadcastChannel("suffara_auth_events");
     ch.onmessage = (evt) => {
-      if (evt?.data?.type === "signed_in" || evt?.data?.type === "signed_out") {
+      if (evt?.data?.type === "signed_out") {
+        clearGuestSelectionDraft();
+        router.refresh();
+      } else if (evt?.data?.type === "signed_in") {
         router.refresh();
       }
     };

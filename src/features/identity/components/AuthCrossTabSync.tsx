@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { clearGuestSelectionDraft } from "@/features/discovery/selection-draft";
 
 /**
  * Keeps cross-tab sign-in / sign-out state synchronized on standalone auth screens
@@ -16,7 +17,10 @@ export function AuthCrossTabSync() {
     }
     const ch = new BroadcastChannel("suffara_auth_events");
     ch.onmessage = (evt) => {
-      if (evt?.data?.type === "signed_in" || evt?.data?.type === "signed_out") {
+      if (evt?.data?.type === "signed_out") {
+        clearGuestSelectionDraft();
+        router.refresh();
+      } else if (evt?.data?.type === "signed_in") {
         router.refresh();
       }
     };

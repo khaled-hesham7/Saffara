@@ -8,6 +8,7 @@ import {
   saveGuestSelectionDraft,
 } from "@/features/discovery/selection-draft";
 import { AccessOutcomePanel } from "@/features/identity/components/AccessOutcomePanel";
+import { AuthCrossTabSync } from "@/features/identity/components/AuthCrossTabSync";
 import { LoginForm } from "@/features/identity/components/LoginForm";
 import { RegisterPlayerForm } from "@/features/identity/components/RegisterPlayerForm";
 
@@ -152,6 +153,29 @@ describe("M08 Round B — Honest logout feedback in PlayerAccountMenu & MobileNa
       expectedPriceHints: [300],
       expectedCurrencyHints: ["EGP"],
     });
+
+  it.each(["auth", "public"] as const)("clears a tab-local draft on a received logout in %s", (surface) => {
+    let receive: ((event: MessageEvent) => void) | null = null;
+    const postMessage = vi.fn();
+    vi.stubGlobal("BroadcastChannel", class {
+      set onmessage(value: ((event: MessageEvent) => void) | null) { receive = value; }
+      postMessage = postMessage;
+      close() {}
+    });
+    seedDraft();
+    render(surface === "auth"
+      ? <AuthCrossTabSync />
+      : <PublicSiteShell locale="en" activeRoute="explore" switchLabel="Arabic">
+          <span>Test</span>
+        </PublicSiteShell>);
+    expect(readGuestSelectionDraft()).not.toBeNull();
+    expect(receive).toBeTypeOf("function");
+    const deliver = receive as unknown as (event: MessageEvent) => void;
+    deliver(new MessageEvent("message", { data: { type: "signed_out" } }));
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(readGuestSelectionDraft()).toBeNull();
+  });
 
   it("keeps session state, avoids broadcast, and allows retry when logout fails locally or throws in PlayerAccountMenu", async () => {
     const postMessage = vi.fn();
