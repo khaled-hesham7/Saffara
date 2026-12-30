@@ -375,6 +375,16 @@ export function PitchDetailClient({
     rangeSummary.midnightContinuationDate <= maxDate &&
     (continuationDate !== rangeSummary.midnightContinuationDate || continuationFailed);
 
+  // Only render the after-midnight continuation card (and any empty/error claim inside it)
+  // when an active selection actually reaches that continuation date — never when the
+  // selection is empty during a failed primary read or before a new selection after retry.
+  const hasRelevantMidnightCard =
+    continuationDate !== null &&
+    selectedRange.length > 0 &&
+    rangeSummary !== null &&
+    (rangeSummary.midnightContinuationDate === continuationDate ||
+      selectedRange.some((item) => item.actualDate === continuationDate));
+
   const hasOnlyPriceChangeIssues =
     availabilityStatus === "verified" &&
     revalidationIssues.length > 0 &&
@@ -1719,7 +1729,7 @@ export function PitchDetailClient({
                 <LoadingRegion label={copy.s04LoadingAfterMidnight} />
               ) : continuationError ? (
                 <InlineAlert tone="warning" title={continuationError} />
-              ) : continuationDate ? (
+              ) : hasRelevantMidnightCard && continuationDate ? (
                 <div className="space-y-2 rounded-[0.75rem] border border-[var(--sf-divider)] bg-[#F4F8F6] p-3">
                   <p className="text-[11px] font-bold text-[var(--sf-text)]">
                     {copy.s04AfterMidnightHeading.replace(

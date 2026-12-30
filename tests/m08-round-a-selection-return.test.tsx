@@ -832,4 +832,60 @@ describe("Independent Round A review", () => {
     pick();
     expect(ready()).toBe(true);
   });
+
+  it("does not report midnight as unavailable without an active range", async () => {
+    const day2 = "2026-12-30";
+    const late = makeSlot({
+      id: 901,
+      actualDate: date,
+      startTime: "23:00",
+      endTime: "00:00",
+      endActualDate: day2,
+    });
+    const midnight = makeSlot({
+      id: 902,
+      actualDate: day2,
+      operatingDate: date,
+      startTime: "00:00",
+      endTime: "01:00",
+    });
+    saveGuestSelectionDraft({
+      pitchId: 1,
+      playingDate: date,
+      orderedSlotIds: [901, 902],
+      operatingDates: [date, date],
+      slotActualDates: [date, day2],
+      slotEndActualDates: [day2, day2],
+      slotStartTimes: ["23:00", "00:00"],
+      slotEndTimes: ["00:00", "01:00"],
+      expectedPriceHints: [335, 335],
+      expectedCurrencyHints: ["EGP", "EGP"],
+    });
+    let offline = true;
+    fetchAvailabilityMock.mockImplementation(async ({ playingDate }: { playingDate: string }) => {
+      if (offline && playingDate === date) throw new TypeError("Failed to fetch");
+      return {
+        ok: true,
+        payload: {
+          ok: true,
+          data: makeAvailability(1, playingDate, playingDate === date ? [late] : [midnight]),
+        },
+      };
+    });
+    show("player", [late], PITCH_1);
+    const retry = await screen.findByRole("button", { name: /^Retry$/i });
+    const unavailable = () => !!screen.queryByText(/No slot starts right at midnight/i);
+    const duringFailure = unavailable();
+    offline = false;
+    fireEvent.click(retry);
+    const buttons = () =>
+      document.querySelectorAll<HTMLButtonElement>("button[aria-pressed]:not([aria-label])");
+    await waitFor(() => expect(buttons().length).toBe(1));
+    const afterRetry = unavailable();
+    pick();
+    await waitFor(() => expect(buttons().length).toBe(2));
+    fireEvent.click(buttons()[1]);
+    expect(document.getElementById("s04-contact-section")?.textContent).toMatch(/120\s*min/);
+    expect({ duringFailure, afterRetry }).toEqual({ duringFailure: false, afterRetry: false });
+  });
 });
