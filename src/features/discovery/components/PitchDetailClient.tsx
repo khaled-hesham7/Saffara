@@ -744,11 +744,16 @@ export function PitchDetailClient({
       clearGuestSelectionDraft();
       setIsLoadingSlots(false);
 
+      const c = getDiscoveryCopy(locale);
       const primaryPayload = fetchedByDate.get(draft.playingDate) ?? null;
       if (primaryPayload) {
         setAvailability(primaryPayload);
-      } else if (primaryErrorMessage) {
-        setSlotsError(primaryErrorMessage);
+      } else {
+        // Always invalidate the stale initial primary list when recovery's fresh
+        // read fails (offline, parse error, or missing error message) so clicking
+        // stale slots can never masquerade as a verified fresh selection.
+        setAvailability(null);
+        setSlotsError(primaryErrorMessage ?? c.s04TimesErrorBody);
       }
 
       if (targetContinuationDate) {
@@ -761,8 +766,6 @@ export function PitchDetailClient({
           setContinuationFailed(true);
         }
       }
-
-      const c = getDiscoveryCopy(locale);
       const fallbackCurrency = pitch.currency ?? "EGP";
       const missingOrFailed = actualDatesToFetch.some(
         (d) => !fetchedByDate.get(d)

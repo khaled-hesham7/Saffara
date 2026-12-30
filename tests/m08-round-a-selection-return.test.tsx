@@ -814,4 +814,22 @@ describe("Independent Round A review", () => {
     expect(ready()).toBe(true);
     expect(screen.getByRole("button", { name: /Load times after midnight/i })).toBeInTheDocument();
   });
+
+  it.each(["offline", "no-message"] as const)("A6 prevents stale primary selection after %s", async (mode) => {
+    saveAndLeave(start());
+    if (mode === "offline") fetchAvailabilityMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    else fetchAvailabilityMock.mockResolvedValueOnce({ ok: false, status: 503, payload: { ok: false } });
+    show("player");
+    await screen.findByText(/couldn't re-verify/i);
+    expect(ready()).toBe(false);
+    const old = document.querySelector<HTMLButtonElement>("button[aria-pressed]:not([aria-label])");
+    if (old && !old.disabled) fireEvent.click(old);
+    expect(ready()).toBe(false);
+    fresh([later]);
+    fireEvent.click(screen.getByRole("button", { name: /Refresh times/i }));
+    await waitFor(() => expect(fetchAvailabilityMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.querySelector("button[aria-pressed=false]:not([aria-label])")).toBeTruthy());
+    pick();
+    expect(ready()).toBe(true);
+  });
 });
