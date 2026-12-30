@@ -7,6 +7,7 @@ import { LocaleFlag, LocaleSwitcher } from "@/components/foundation/LocaleSwitch
 import { MenuIcon } from "@/components/shells/ShellIcons";
 import { WhistleMark } from "@/components/suffara";
 import { persistActiveGuestSelection } from "@/features/discovery/selection-draft";
+import type { ShellLogoutFeedback } from "@/features/discovery/components/PublicSiteShell";
 import type { PublicNavigationConfig, PublicRouteKey } from "../../config/navigation";
 import { DesktopNavigation } from "./DesktopNavigation";
 import { MobileNavigation } from "./MobileNavigation";
@@ -20,6 +21,7 @@ export interface PublicNavbarProps {
   userName?: string | null;
   transparentHeroHeader: boolean;
   showReviewBanner: boolean;
+  onLogoutFeedback?: (feedback: ShellLogoutFeedback | null) => void;
 }
 
 /**
@@ -37,6 +39,7 @@ export function PublicNavbar({
   userName,
   transparentHeroHeader,
   showReviewBanner,
+  onLogoutFeedback,
 }: PublicNavbarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -204,6 +207,7 @@ export function PublicNavbar({
                 nav={nav}
                 userName={userName}
                 onDarkSurface={onDarkSurface}
+                onLogoutFeedback={onLogoutFeedback}
               />
             ) : (
               <>
@@ -258,6 +262,7 @@ export function PublicNavbar({
         switchLabel={switchLabel}
         isAuthenticated={isAuthenticated}
         userName={userName}
+        onLogoutFeedback={onLogoutFeedback}
       />
     </>
   );

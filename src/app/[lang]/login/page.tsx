@@ -1,21 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getCurrentUser } from "@/data/identity/get-current-user";
-import { getRestrictedCheckoutState } from "@/data/identity/get-restricted-checkout";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { AuthSplitShell } from "@/features/identity/components/AuthSplitShell";
 import { LoginForm } from "@/features/identity/components/LoginForm";
 import { getAuthCopy } from "@/features/identity/copy";
 import { isAuthFixtureBundleEnabled } from "@/features/identity/review/AuthFixtureProvider.enabled";
-import {
-  resolvePostAuthDestination,
-  sanitizeReturnTo,
-} from "@/features/identity/routing";
-import {
-  toClientIdentitySummary,
-  type ClientIdentitySummary,
-  type PostAuthDestination,
-} from "@/features/identity/types";
+import { sanitizeReturnTo } from "@/features/identity/routing";
+import { resolveAuthPageSessionState } from "@/features/identity/server-session-view";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
@@ -54,60 +45,10 @@ export default async function LoginPage({
   const safeReturnTo = sanitizeReturnTo(rawReturnTo, lang);
 
   const dict = getDictionary(lang);
-  const copy = getAuthCopy(lang);
   const discoveryCopy = getDiscoveryCopy(lang);
   const isReviewMode = isAuthFixtureBundleEnabled() && isReviewSurfaceEnabled();
-  const userState = await getCurrentUser();
-
-  let initialSignedIn: {
-    readonly identity: ClientIdentitySummary;
-    readonly destination: PostAuthDestination;
-  } | null = null;
-  let initialExpired = userState.status === "expired";
-  let initialInvalidReason = userState.status === "invalid" ? userState.reason : null;
-  let initialNotice: { readonly tone: "warning" | "info"; readonly title: string; readonly body: string } | null = null;
-
-  if (userState.status === "authenticated") {
-    initialSignedIn = {
-      identity: toClientIdentitySummary(userState.identity),
-      destination: resolvePostAuthDestination(userState.identity, lang, safeReturnTo),
-    };
-  } else if (userState.status === "restricted_checkout") {
-    // Dedicated uncached A06 path — never promotes checkout to full account or exposes billing amounts!
-    const checkout = await getRestrictedCheckoutState();
-    if (checkout.status === "restricted") {
-      initialSignedIn = {
-        identity: {
-          id: 0,
-          name: null,
-          role: "tenant_owner",
-          tenantName: checkout.tenantName,
-          tenantStatus: checkout.billingStatus,
-          isBillingRestricted: true,
-        },
-        destination: {
-          kind: "restricted_subscription_checkout",
-          billingStatus: checkout.billingStatus,
-          identityVerified: false,
-        },
-      };
-    } else if (checkout.status === "activation_required") {
-      initialNotice = {
-        tone: "info",
-        title: copy.restrictedActivatedTitle,
-        body: copy.restrictedActivatedBody,
-      };
-    } else if (checkout.status === "expired") {
-      initialExpired = true;
-    } else if (checkout.status === "unavailable") {
-      initialInvalidReason = null;
-      initialNotice = {
-        tone: "warning",
-        title: copy.restrictedUnavailableTitle,
-        body: copy.restrictedUnavailableBody,
-      };
-    }
-  }
+  const { initialSignedIn, initialExpired, initialInvalidReason, initialNotice } =
+    await resolveAuthPageSessionState(lang, safeReturnTo);
 
   return (
     <AuthSplitShell

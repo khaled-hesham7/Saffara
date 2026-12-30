@@ -147,13 +147,11 @@ export function AccessOutcomePanel({
       </div>
 
       {logoutNotice ? (
-        <div role="alert" aria-live="polite">
-          <InlineAlert
-            tone={logoutNotice.tone}
-            title={logoutNotice.title}
-            description={logoutNotice.body}
-          />
-        </div>
+        <InlineAlert
+          tone={logoutNotice.tone}
+          title={logoutNotice.title}
+          description={logoutNotice.body}
+        />
       ) : null}
 
       <dl className="grid grid-cols-1 gap-3 rounded-[var(--sf-radius-panel)] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-4 sm:grid-cols-2">
@@ -233,15 +231,17 @@ export function AccessOutcomePanel({
         >
           {copy.goToExplore}
         </Link>
-        <Link
-          href={localizePath(locale, "/for-venues")}
-          className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-5 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
-        >
-          {copy.goToForVenues}
-        </Link>
+        {identity.role !== "player" ? (
+          <Link
+            href={localizePath(locale, "/for-venues")}
+            className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-5 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+          >
+            {copy.goToForVenues}
+          </Link>
+        ) : null}
         <Button
           type="button"
-          variant="secondary"
+          variant="outline"
           disabled={signingOut}
           onClick={handleLogout}
         >

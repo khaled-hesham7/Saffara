@@ -7,6 +7,8 @@ import { twMerge } from "tailwind-merge";
 import { logoutAction } from "@/actions/auth/logout-action";
 import { ChevronDownIcon } from "@/components/suffara";
 import { clearGuestSelectionDraft } from "@/features/discovery/selection-draft";
+import type { ShellLogoutFeedback } from "@/features/discovery/components/PublicSiteShell";
+import { getAuthCopy } from "@/features/identity/copy";
 import type { PublicNavigationConfig } from "../../config/navigation";
 import { LogOutNavIcon, UserNavIcon } from "./icons";
 
@@ -14,6 +16,7 @@ export interface PlayerAccountMenuProps {
   nav: PublicNavigationConfig;
   userName?: string | null;
   onDarkSurface: boolean;
+  onLogoutFeedback?: (feedback: ShellLogoutFeedback | null) => void;
 }
 
 function getInitials(name: string | null | undefined): string {
@@ -41,10 +44,13 @@ export function PlayerAccountMenu({
   nav,
   userName,
   onDarkSurface,
+  onLogoutFeedback,
 }: PlayerAccountMenuProps) {
   const router = useRouter();
+  const authCopy = getAuthCopy(nav.locale);
   const [open, setOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuId = useId();
@@ -81,18 +87,48 @@ export function PlayerAccountMenu({
   const handleLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
+    setLocalError(null);
+    onLogoutFeedback?.(null);
     try {
       const result = await logoutAction();
-      if (result.localCleared) {
-        clearGuestSelectionDraft();
-        if (typeof BroadcastChannel !== "undefined") {
+      if (!result.localCleared) {
+        // Respect localCleared independently: NEVER broadcast signed_out or close menu on local failure!
+        setLocalError(authCopy.logoutFailedTitle);
+        onLogoutFeedback?.({
+          tone: "danger",
+          title: authCopy.logoutFailedTitle,
+          body: authCopy.logoutFailedBody,
+          canRetry: true,
+        });
+        return;
+      }
+      clearGuestSelectionDraft();
+      if (typeof BroadcastChannel !== "undefined") {
+        try {
           const ch = new BroadcastChannel("suffara_auth_events");
           ch.postMessage({ type: "signed_out" });
           ch.close();
+        } catch {
+          // Ignore unsupported broadcast environments
         }
+      }
+      if (result.uncertain) {
+        onLogoutFeedback?.({
+          tone: "warning",
+          title: authCopy.signedOutUncertainTitle,
+          body: authCopy.signedOutUncertainBody,
+        });
       }
       setOpen(false);
       router.refresh();
+    } catch {
+      setLocalError(authCopy.logoutFailedTitle);
+      onLogoutFeedback?.({
+        tone: "danger",
+        title: authCopy.logoutFailedTitle,
+        body: authCopy.logoutFailedBody,
+        canRetry: true,
+      });
     } finally {
       setIsLoggingOut(false);
     }
@@ -166,6 +202,15 @@ export function PlayerAccountMenu({
               <UserNavIcon className="h-4 w-4 shrink-0 text-[var(--sf-action)]" />
               <span>{nav.accountItem.label}</span>
             </Link>
+
+            {localError ? (
+              <p
+                role="alert"
+                className="rounded-[8px] bg-[#FEF2F4] px-3 py-2 text-[11px] font-semibold text-[var(--sf-danger)]"
+              >
+                {localError}
+              </p>
+            ) : null}
 
             <button
               type="button"

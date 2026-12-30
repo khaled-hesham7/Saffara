@@ -37,6 +37,7 @@ export interface AuthCopy {
   readonly venueOwnerGuidance: string;
   readonly venueOwnerApplyLink: string;
   readonly errorSummaryTitle: string;
+  readonly registerErrorSummaryTitle: string;
   readonly reviewBannerTitle: string;
   readonly reviewBannerBody: string;
   readonly fieldErrors: Readonly<Record<AuthFieldErrorCode, string>>;
@@ -131,6 +132,7 @@ const AR: AuthCopy = {
     "حساب اللاعب هنا لا يفتح لوحة إدارة الملاعب. قدّم طلب انضمام مخصّص للملعب ليتم مراجعته وتفعيله مع تجربة مجانية 30 يوماً تبدأ من التفعيل.",
   venueOwnerApplyLink: "قدّم طلب تسجيل ملعبك",
   errorSummaryTitle: "يُرجى مراجعة بيانات الدخول",
+  registerErrorSummaryTitle: "يُرجى مراجعة بيانات إنشاء الحساب",
   reviewBannerTitle: "وضع المعاينة البصرية · حسابات تجريبية معزولة",
   reviewBannerBody:
     "معاينة محلية بحسابات تجريبية فقط — غير متصلة بخادم فعلي.",
@@ -298,6 +300,7 @@ const EN: AuthCopy = {
     "A player account does not open venue management. Submit the dedicated venue application for review — your 30-day free trial starts on activation.",
   venueOwnerApplyLink: "Apply to list your venue",
   errorSummaryTitle: "Please review your sign-in details",
+  registerErrorSummaryTitle: "Please review your registration details",
   reviewBannerTitle: "Visual Review Mode · Isolated Synthetic Accounts",
   reviewBannerBody:
     "Local preview using sample accounts — not connected to a live server.",

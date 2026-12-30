@@ -11,6 +11,8 @@ import {
   clearGuestSelectionDraft,
   persistActiveGuestSelection,
 } from "@/features/discovery/selection-draft";
+import type { ShellLogoutFeedback } from "@/features/discovery/components/PublicSiteShell";
+import { getAuthCopy } from "@/features/identity/copy";
 import type { PublicNavigationConfig, PublicRouteKey } from "../../config/navigation";
 import { LogOutNavIcon, renderNavIcon, UserNavIcon } from "./icons";
 
@@ -22,6 +24,7 @@ export interface MobileNavigationProps {
   switchLabel: string;
   isAuthenticated: boolean;
   userName?: string | null;
+  onLogoutFeedback?: (feedback: ShellLogoutFeedback | null) => void;
 }
 
 /**
@@ -38,25 +41,57 @@ export function MobileNavigation({
   switchLabel,
   isAuthenticated,
   userName,
+  onLogoutFeedback,
 }: MobileNavigationProps) {
   const router = useRouter();
+  const authCopy = getAuthCopy(nav.locale);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
 
   const handleLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
+    setLocalError(null);
+    onLogoutFeedback?.(null);
     try {
       const result = await logoutAction();
-      if (result.localCleared) {
-        clearGuestSelectionDraft();
-        if (typeof BroadcastChannel !== "undefined") {
+      if (!result.localCleared) {
+        setLocalError(authCopy.logoutFailedTitle);
+        onLogoutFeedback?.({
+          tone: "danger",
+          title: authCopy.logoutFailedTitle,
+          body: authCopy.logoutFailedBody,
+          canRetry: true,
+        });
+        return;
+      }
+      clearGuestSelectionDraft();
+      if (typeof BroadcastChannel !== "undefined") {
+        try {
           const ch = new BroadcastChannel("suffara_auth_events");
           ch.postMessage({ type: "signed_out" });
           ch.close();
+        } catch {
+          // Ignore unsupported broadcast environments
         }
+      }
+      if (result.uncertain) {
+        onLogoutFeedback?.({
+          tone: "warning",
+          title: authCopy.signedOutUncertainTitle,
+          body: authCopy.signedOutUncertainBody,
+        });
       }
       onClose();
       router.refresh();
+    } catch {
+      setLocalError(authCopy.logoutFailedTitle);
+      onLogoutFeedback?.({
+        tone: "danger",
+        title: authCopy.logoutFailedTitle,
+        body: authCopy.logoutFailedBody,
+        canRetry: true,
+      });
     } finally {
       setIsLoggingOut(false);
     }
@@ -115,6 +150,14 @@ export function MobileNavigation({
                   <UserNavIcon className="h-4 w-4 text-[var(--sf-action)]" />
                   <span>{nav.accountItem.label}</span>
                 </Link>
+                {localError ? (
+                  <p
+                    role="alert"
+                    className="rounded-[8px] bg-[#FEF2F4] px-3 py-2 text-xs font-semibold text-[var(--sf-danger)]"
+                  >
+                    {localError}
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   disabled={isLoggingOut}

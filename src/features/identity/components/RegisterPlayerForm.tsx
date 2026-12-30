@@ -29,6 +29,13 @@ export interface RegisterPlayerFormProps {
   isReviewMode: boolean;
   /** Removes outer card frame when rendered inside AuthSplitShell. */
   embedded?: boolean;
+  initialExpired?: boolean;
+  initialInvalidReason?: AuthOutcomeKind | null;
+  initialNotice?: {
+    readonly tone: "warning" | "info";
+    readonly title: string;
+    readonly body: string;
+  } | null;
   initialSignedIn?: {
     readonly identity: ClientIdentitySummary;
     readonly destination: PostAuthDestination;
@@ -90,6 +97,9 @@ function RegisterPlayerFormSessionView({
   returnTo,
   isReviewMode,
   embedded = false,
+  initialExpired = false,
+  initialInvalidReason = null,
+  initialNotice = null,
   initialSignedIn = null,
   logoutNotice,
   onSetLogoutNotice,
@@ -117,7 +127,23 @@ function RegisterPlayerFormSessionView({
     tone: "danger" | "warning" | "info";
     title: string;
     body: string;
-  } | null>(null);
+  } | null>(() => {
+    if (initialNotice) {
+      return initialNotice;
+    }
+    if (initialExpired) {
+      return {
+        tone: "warning",
+        title: copy.sessionExpiredTitle,
+        body: copy.sessionExpiredBody,
+      };
+    }
+    if (initialInvalidReason && initialInvalidReason !== "active") {
+      const mapped = copy.outcomes[initialInvalidReason] ?? copy.outcomes.unverified_identity;
+      return { tone: "danger", title: mapped.title, body: mapped.body };
+    }
+    return null;
+  });
   const [signedInCleared, setSignedInCleared] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -186,7 +212,7 @@ function RegisterPlayerFormSessionView({
       setFieldErrors(translated);
       setBanner({
         tone: "danger",
-        title: copy.errorSummaryTitle,
+        title: copy.registerErrorSummaryTitle,
         body: Object.values(translated).filter(Boolean).join(" · "),
       });
       focusFirst(translated);
@@ -319,23 +345,19 @@ function RegisterPlayerFormSessionView({
       </div>
 
       {logoutNotice ? (
-        <div role="alert" aria-live="polite">
-          <InlineAlert
-            tone={logoutNotice.tone}
-            title={logoutNotice.title}
-            description={logoutNotice.body}
-          />
-        </div>
+        <InlineAlert
+          tone={logoutNotice.tone}
+          title={logoutNotice.title}
+          description={logoutNotice.body}
+        />
       ) : null}
 
       {banner ? (
-        <div role="alert" aria-live="polite">
-          <InlineAlert
-            tone={banner.tone}
-            title={banner.title}
-            description={banner.body}
-          />
-        </div>
+        <InlineAlert
+          tone={banner.tone}
+          title={banner.title}
+          description={banner.body}
+        />
       ) : null}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">

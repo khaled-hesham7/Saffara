@@ -342,17 +342,15 @@ function LoginFormSessionView({
       ) : null}
 
       {logoutNotice ? (
-        <div role="alert" aria-live="polite">
-          <InlineAlert
-            tone={logoutNotice.tone}
-            title={logoutNotice.title}
-            description={logoutNotice.body}
-          />
-        </div>
+        <InlineAlert
+          tone={logoutNotice.tone}
+          title={logoutNotice.title}
+          description={logoutNotice.body}
+        />
       ) : null}
 
       {banner ? (
-        <div role="alert" aria-live="polite" className="space-y-2">
+        <div className="space-y-2">
           <InlineAlert
             tone={banner.tone}
             title={banner.title}

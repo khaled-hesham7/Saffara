@@ -1,16 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getCurrentUser } from "@/data/identity/get-current-user";
 import { getDiscoveryCopy } from "@/features/discovery/copy";
 import { AuthSplitShell } from "@/features/identity/components/AuthSplitShell";
 import { RegisterPlayerForm } from "@/features/identity/components/RegisterPlayerForm";
 import { getAuthCopy } from "@/features/identity/copy";
 import { isAuthFixtureBundleEnabled } from "@/features/identity/review/AuthFixtureProvider.enabled";
-import {
-  resolvePostAuthDestination,
-  sanitizeReturnTo,
-} from "@/features/identity/routing";
-import { toClientIdentitySummary } from "@/features/identity/types";
+import { sanitizeReturnTo } from "@/features/identity/routing";
+import { resolveAuthPageSessionState } from "@/features/identity/server-session-view";
 import { normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { isReviewSurfaceEnabled } from "@/lib/review-gate";
@@ -51,15 +47,8 @@ export default async function RegisterPage({
   const dict = getDictionary(lang);
   const discoveryCopy = getDiscoveryCopy(lang);
   const isReviewMode = isAuthFixtureBundleEnabled() && isReviewSurfaceEnabled();
-  const userState = await getCurrentUser();
-
-  const initialSignedIn =
-    userState.status === "authenticated"
-      ? {
-          identity: toClientIdentitySummary(userState.identity),
-          destination: resolvePostAuthDestination(userState.identity, lang, safeReturnTo),
-        }
-      : null;
+  const { initialSignedIn, initialExpired, initialInvalidReason, initialNotice } =
+    await resolveAuthPageSessionState(lang, safeReturnTo);
 
   return (
     <AuthSplitShell
@@ -75,6 +64,9 @@ export default async function RegisterPage({
         returnTo={safeReturnTo}
         isReviewMode={isReviewMode}
         embedded
+        initialExpired={initialExpired}
+        initialInvalidReason={initialInvalidReason}
+        initialNotice={initialNotice}
         initialSignedIn={initialSignedIn}
       />
     </AuthSplitShell>

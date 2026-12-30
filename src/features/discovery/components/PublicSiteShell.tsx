@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { InlineAlert } from "@/components/suffara";
 import { PublicFooter } from "@/features/public/components/footer/PublicFooter";
 import { PublicNavbar } from "@/features/public/components/navigation/PublicNavbar";
 import {
@@ -11,6 +12,13 @@ import {
 import type { Locale } from "@/i18n/config";
 import type { PublicSocialLink, PublicSupportChannels } from "@/lib/public-support";
 import { getDiscoveryCopy } from "../copy";
+
+export interface ShellLogoutFeedback {
+  readonly tone: "warning" | "danger";
+  readonly title: string;
+  readonly body: string;
+  readonly canRetry?: boolean;
+}
 
 function AuthReturnObserver({
   onChange,
@@ -79,6 +87,7 @@ export function PublicSiteShell({
   const router = useRouter();
   const isHeroHeader = transparentHeroHeader ?? activeRoute === "home";
   const [authReturnTo, setAuthReturnTo] = useState<string | null>(null);
+  const [logoutFeedback, setLogoutFeedback] = useState<ShellLogoutFeedback | null>(null);
 
   const nav = useMemo(
     () => buildPublicNavigation(locale, isAuthenticated, authReturnTo),
@@ -126,9 +135,28 @@ export function PublicSiteShell({
           userName={userName}
           transparentHeroHeader={isHeroHeader}
           showReviewBanner={showReviewBanner}
+          onLogoutFeedback={setLogoutFeedback}
         />
 
         <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
+          {logoutFeedback ? (
+            <div className="mx-auto max-w-[var(--sf-container-public)] px-4 pt-4 sm:px-6 lg:px-8">
+              <InlineAlert
+                tone={logoutFeedback.tone}
+                title={logoutFeedback.title}
+                description={logoutFeedback.body}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setLogoutFeedback(null)}
+                    className="inline-flex min-h-[32px] items-center rounded-[8px] border border-[var(--sf-border-control)] bg-white px-3 text-xs font-bold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+                  >
+                    {locale === "ar" ? "إغلاق" : "Dismiss"}
+                  </button>
+                }
+              />
+            </div>
+          ) : null}
           {children}
         </main>
       </div>

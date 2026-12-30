@@ -9,11 +9,16 @@ const HAS_ARABIC_RE = /[\u0600-\u06FF]/;
  */
 export function MixedTitle({ text }: { text: string }) {
   const parts = text.split(" · ");
-  if (parts.length === 1) {
+  const hasLatin = HAS_LATIN_RE.test(text);
+  const hasArabic = HAS_ARABIC_RE.test(text);
+
+  // Keep pure-Arabic multi-segment titles inside a single RTL isolate so Arabic
+  // reading order and the "·" separator never flip when wrapped inside English LTR.
+  if (parts.length === 1 || (hasArabic && !hasLatin)) {
     const dir =
-      HAS_LATIN_RE.test(text) && !HAS_ARABIC_RE.test(text)
+      hasLatin && !hasArabic
         ? "ltr"
-        : HAS_ARABIC_RE.test(text) && !HAS_LATIN_RE.test(text)
+        : hasArabic && !hasLatin
         ? "rtl"
         : "auto";
     return <bdi dir={dir}>{text}</bdi>;
