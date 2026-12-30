@@ -15,6 +15,13 @@ import {
 import { formatCurrency, formatDate, formatTime } from "@/lib/format";
 import { createStaleResponseGuard } from "@/lib/results";
 import { buildAuthHref } from "@/features/identity/routing";
+import {
+  fetchSlotQuoteClient,
+  type ClientQuoteError,
+  type ClientSlotQuote,
+} from "@/features/checkout/client/quote-api";
+import { PriceReviewPanel } from "@/features/checkout/components/PriceReviewPanel";
+import { getPriceReviewCopy } from "@/features/checkout/copy";
 import type { Locale } from "@/i18n/config";
 import type {
   PlayerAvailableSlotsResult,
@@ -165,6 +172,7 @@ export function PitchDetailClient({
   source,
 }: PitchDetailClientProps) {
   const copy = getDiscoveryCopy(locale);
+  const priceCopy = getPriceReviewCopy(locale);
   // Laravel 2eaaed5 BOOKABLE_DAYS = 60 inclusive => today through today + 59 days
   const maxDate = addDaysIso(todayIsoDate, 59);
   const safeBackHref = useMemo(
@@ -254,13 +262,60 @@ export function PitchDetailClient({
   const [simulatePriorDayFail, setSimulatePriorDayFail] = useState(false);
   const [simulateCurrentDayFail, setSimulateCurrentDayFail] = useState(false);
 
+  const [quoteState, setQuoteState] = useState<{
+    readonly slotId: number | null;
+    readonly status: "idle" | "loading" | "ready" | "error";
+    readonly quote: ClientSlotQuote | null;
+    readonly error: ClientQuoteError | null;
+  }>({ slotId: null, status: "idle", quote: null, error: null });
+
   const guardRef = useRef(createStaleResponseGuard());
   const continuationGuardRef = useRef(createStaleResponseGuard());
+  const quoteGuardRef = useRef(createStaleResponseGuard());
   const abortRef = useRef<AbortController | null>(null);
   const continuationAbortRef = useRef<AbortController | null>(null);
+  const quoteAbortRef = useRef<AbortController | null>(null);
   const hasReturnedOnceRef = useRef(false);
   const selectedDateRef = useRef(selectedDate);
   const recoveredDraftKeyRef = useRef<string | null>(null);
+
+  const resetQuote = useCallback(() => {
+    quoteAbortRef.current?.abort();
+    quoteGuardRef.current.nextToken();
+    setQuoteState({ slotId: null, status: "idle", quote: null, error: null });
+  }, []);
+
+  // Abort & discard any open price quote on unmount, pitch change, or identity change
+  useEffect(() => {
+    const quoteGuard = quoteGuardRef.current;
+    return () => {
+      quoteAbortRef.current?.abort();
+      quoteGuard.nextToken();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (authRole !== "player") {
+      quoteAbortRef.current?.abort();
+      quoteGuardRef.current.nextToken();
+    }
+  }, [authRole, pitch.id]);
+
+  // Discard any in-flight or displayed private quote immediately when another tab signs out
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+      return;
+    }
+    const ch = new BroadcastChannel("suffara_auth_events");
+    ch.onmessage = (evt) => {
+      if (evt?.data?.type === "signed_out") {
+        resetQuote();
+      }
+    };
+    return () => {
+      ch.close();
+    };
+  }, [resetQuote]);
 
   useEffect(() => {
     selectedDateRef.current = selectedDate;
@@ -592,6 +647,7 @@ export function PitchDetailClient({
     guardRef.current.nextToken();
     continuationAbortRef.current?.abort();
     continuationGuardRef.current.nextToken();
+    resetQuote();
     clearGuestSelectionDraft();
     setIsLoadingSlots(false);
     setSelectedRange([]);
@@ -624,6 +680,7 @@ export function PitchDetailClient({
       }
       continuationAbortRef.current?.abort();
       continuationGuardRef.current.nextToken();
+      resetQuote();
       setSelectedDate(nextDate);
       setSelectedRange([]);
       setContinuationDate(null);
@@ -647,6 +704,7 @@ export function PitchDetailClient({
     [
       fetchSlotsForDate,
       maxDate,
+      resetQuote,
       simulateCurrentDayFail,
       simulatePriorDayFail,
       simulateRefreshChange,
@@ -1033,6 +1091,7 @@ export function PitchDetailClient({
       selectedRange
     );
     setSelectedRange(nextSnapshot);
+    resetQuote();
     setRangeNotice(null);
     setDialNotice(null);
 
@@ -1130,6 +1189,68 @@ export function PitchDetailClient({
       setDialNotice(copy.s04TestDialNotice.replace("{tel}", tel));
     }
   };
+
+  const handleRequestQuote = useCallback(
+    async (slotId: number) => {
+      if (
+        authRole !== "player" ||
+        !isSelectionVerifiedAndCallReady ||
+        selectedRange.length !== 1 ||
+        selectedRange[0].id !== slotId
+      ) {
+        return;
+      }
+      quoteAbortRef.current?.abort();
+      const controller = new AbortController();
+      quoteAbortRef.current = controller;
+      const token = quoteGuardRef.current.nextToken();
+
+      setQuoteState({ slotId, status: "loading", quote: null, error: null });
+      try {
+        const res = await fetchSlotQuoteClient(slotId, {
+          signal: controller.signal,
+        });
+        if (!quoteGuardRef.current.isCurrent(token)) {
+          return;
+        }
+        if (res.ok) {
+          setQuoteState({ slotId, status: "ready", quote: res.data, error: null });
+        } else {
+          setQuoteState({ slotId, status: "error", quote: null, error: res.error });
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        if (!quoteGuardRef.current.isCurrent(token)) {
+          return;
+        }
+        setQuoteState({
+          slotId,
+          status: "error",
+          quote: null,
+          error: {
+            code: "network_error",
+            status: 0,
+            retryable: true,
+            retryAfterMs: null,
+          },
+        });
+      }
+    },
+    [authRole, isSelectionVerifiedAndCallReady, selectedRange]
+  );
+
+  const singleVerifiedSlot =
+    isSelectionVerifiedAndCallReady && selectedRange.length === 1
+      ? selectedRange[0]
+      : null;
+  const activeQuoteState =
+    authRole === "player" &&
+    singleVerifiedSlot !== null &&
+    quoteState.slotId === singleVerifiedSlot.id
+      ? quoteState
+      : { slotId: null, status: "idle" as const, quote: null, error: null };
 
   const showMobileSelectionBar =
     dialable &&
@@ -1977,6 +2098,82 @@ export function PitchDetailClient({
               </p>
             )}
 
+            {/* Player 1 — Single-period online price review (never auto-prefetched, zero writes) */}
+            {singleVerifiedSlot && rangeSummary ? (
+              authRole === "player" ? (
+                activeQuoteState.status === "idle" ? (
+                  <Button
+                    type="button"
+                    className="min-h-[44px] w-full text-sm font-bold"
+                    onClick={() => void handleRequestQuote(singleVerifiedSlot.id)}
+                  >
+                    {priceCopy.reviewPriceCta}
+                  </Button>
+                ) : (
+                  <PriceReviewPanel
+                    locale={locale}
+                    slot={{
+                      pitchName: pitch.name,
+                      venueName: pitch.venue.name,
+                      actualDate: singleVerifiedSlot.actualDate,
+                      endActualDate: singleVerifiedSlot.endActualDate,
+                      operatingDate: singleVerifiedSlot.operatingDate,
+                      isOvernightRollover: singleVerifiedSlot.isOvernightRollover,
+                      startTime: singleVerifiedSlot.startTime,
+                      endTime: singleVerifiedSlot.endTime,
+                      durationMinutes: rangeSummary.totalDurationMinutes,
+                      previousPrice: singleVerifiedSlot.onlinePrice,
+                      previousCurrency:
+                        singleVerifiedSlot.currency ?? pitch.currency ?? "EGP",
+                    }}
+                    status={activeQuoteState.status}
+                    quote={activeQuoteState.quote}
+                    error={activeQuoteState.error}
+                    signInHref={buildAuthHref(
+                      locale,
+                      "login",
+                      buildCurrentPitchAuthPath()
+                    )}
+                    onBeforeSignIn={() => persistActiveGuestSelection()}
+                    onRefreshQuote={() =>
+                      void handleRequestQuote(singleVerifiedSlot.id)
+                    }
+                    onChangeTime={handleClearSelection}
+                    onRefreshTimes={() => {
+                      resetQuote();
+                      void fetchSlotsForDate(
+                        selectedDate,
+                        simulateRefreshChange,
+                        simulatePriorDayFail,
+                        simulateCurrentDayFail
+                      );
+                    }}
+                  />
+                )
+              ) : authRole === "guest" ? (
+                <div className="space-y-2 rounded-[0.75rem] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-3 text-xs">
+                  <p className="leading-relaxed text-[var(--sf-text-secondary)]">
+                    {priceCopy.guestExplain}
+                  </p>
+                  <Link
+                    href={buildAuthHref(
+                      locale,
+                      "login",
+                      buildCurrentPitchAuthPath()
+                    )}
+                    onClick={() => persistActiveGuestSelection()}
+                    className="flex min-h-[40px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-action)] bg-[var(--sf-surface)] px-3 text-xs font-bold text-[var(--sf-action)] transition-colors hover:bg-[var(--sf-surface-selected)]"
+                  >
+                    {priceCopy.guestSignInCta}
+                  </Link>
+                </div>
+              ) : (
+                <InlineAlert tone="info" title={priceCopy.nonPlayerNotice} />
+              )
+            ) : isSelectionVerifiedAndCallReady && selectedRange.length > 1 ? (
+              <InlineAlert tone="info" title={priceCopy.multiSlotNotice} />
+            ) : null}
+
             {dialable && pitch.venue.phone ? (
               <div className="space-y-2.5">
                 <a
@@ -2013,7 +2210,7 @@ export function PitchDetailClient({
                   <InlineAlert tone="info" title={dialNotice} />
                 ) : null}
 
-                {authRole === "guest" && selectedRange.length > 0 ? (
+                {authRole === "guest" && selectedRange.length > 1 ? (
                   <Link
                     href={buildAuthHref(locale, "login", buildCurrentPitchAuthPath())}
                     onClick={() => persistActiveGuestSelection()}

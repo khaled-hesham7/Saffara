@@ -4,10 +4,20 @@ import { assertServerOnly } from "./assert-server";
 export type AllowedHttpMethod = "GET" | "POST";
 
 /**
- * Explicit allowlist of reviewed Laravel operations enabled through M08.
+ * Explicit allowlist of reviewed Laravel operations enabled through Player 1.
  * All unapproved operations remain intentionally excluded until their milestone.
  */
-export type OperationId = "A01" | "A02" | "A03" | "A04" | "A05" | "A06" | "A42" | "A43" | "A44";
+export type OperationId =
+  | "A01"
+  | "A02"
+  | "A03"
+  | "A04"
+  | "A05"
+  | "A06"
+  | "A42"
+  | "A43"
+  | "A44"
+  | "A45";
 
 export type PathParamsMap = {
   A01: undefined;
@@ -19,6 +29,7 @@ export type PathParamsMap = {
   A42: undefined;
   A43: { readonly pitch: number };
   A44: { readonly pitch: number };
+  A45: { readonly slot: number };
 };
 
 export interface OperationSpec<ID extends OperationId> {
@@ -202,6 +213,24 @@ export const OPERATION_ALLOWLIST: {
       }
       return ok(
         `/api/v1/player/pitches/${encodeURIComponent(String(idRes.data))}/available-slots`
+      );
+    },
+  },
+  A45: {
+    id: "A45",
+    method: "GET",
+    access: "self",
+    routeTemplate: "/api/v1/player/slots/{slot}/quote",
+    retryable: false, // Private price quotes are never cached or auto-retried
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: (params) => {
+      const idRes = validatePositiveIntegerId(params?.slot, "slot");
+      if (!idRes.ok) {
+        return idRes;
+      }
+      return ok(
+        `/api/v1/player/slots/${encodeURIComponent(String(idRes.data))}/quote`
       );
     },
   },
