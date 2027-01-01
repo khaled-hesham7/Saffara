@@ -279,4 +279,76 @@ describe("Player 4a — MyBookingsClient UI & recovery", () => {
       "/en/bookings?page=2"
     );
   });
+
+  it("P4a-A adopts a fresh server result for the same page after signed_in (never stuck on Session state changed)", async () => {
+    let deliver: ((e: MessageEvent) => void) | undefined;
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        set onmessage(fn: ((e: MessageEvent) => void) | null) {
+          deliver = fn ?? undefined;
+        }
+        close() {}
+      }
+    );
+    const view = (items: PlayerBooking[]) => (
+      <MyBookingsClient
+        key="en-1"
+        locale="en"
+        requestedPage={1}
+        initialPage={{ items, currentPage: 1, perPage: 15, total: items.length, lastPage: 1 }}
+        pitchSchedules={{}}
+      />
+    );
+    const screenState = render(view([BASE_BOOKING]));
+    expect(screenState.container.textContent).toContain(BASE_BOOKING.bookingCode);
+
+    await act(async () => deliver!(new MessageEvent("message", { data: { type: "signed_in" } })));
+    expect(screenState.container.textContent).not.toContain(BASE_BOOKING.bookingCode);
+    expect(refreshMock).toHaveBeenCalled();
+
+    // Fresh server snapshot replaces cleared state immediately even with identical key="en-1"
+    screenState.rerender(view([]));
+    await waitFor(() => expect(screenState.container.textContent).toContain("No bookings yet"));
+    expect(screenState.container.textContent).not.toContain("Session state changed");
+  });
+
+  it("P4a-B replaces stale rows on a fresh server render without broadcast and aborts superseded client reads", async () => {
+    let resolveClient!: (v: unknown) => void;
+    fetchBookingsPageMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveClient = resolve; })
+    );
+    const view = (
+      items: PlayerBooking[],
+      pitchSchedules: Record<string, { openingTime: string; closingTime: string }> = {}
+    ) => (
+      <MyBookingsClient
+        key="en-1"
+        locale="en"
+        requestedPage={1}
+        initialPage={{ items, currentPage: 1, perPage: 15, total: items.length, lastPage: 1 }}
+        pitchSchedules={pitchSchedules}
+      />
+    );
+
+    const user = userEvent.setup();
+    const screenState = render(view([BASE_BOOKING]));
+    expect(screenState.container.textContent).toContain(BASE_BOOKING.bookingCode);
+
+    // Start client refresh, then deliver a fresh server snapshot before it finishes
+    await user.click(screen.getByRole("button", { name: /Refresh list/i }));
+    const sig = fetchBookingsPageMock.mock.calls[0][0]?.signal as AbortSignal | undefined;
+
+    screenState.rerender(view([]));
+    expect(sig?.aborted).toBe(true);
+    await waitFor(() => expect(screenState.container.textContent).not.toContain(BASE_BOOKING.bookingCode));
+    expect(screenState.container.textContent).toContain("No bookings yet");
+
+    // Late client reply carrying old booking must NOT overwrite the fresh server snapshot
+    await act(async () =>
+      resolveClient({ ok: true, data: { items: [BASE_BOOKING], currentPage: 1, perPage: 15, total: 1, lastPage: 1 } })
+    );
+    expect(screenState.container.textContent).not.toContain(BASE_BOOKING.bookingCode);
+    expect(screenState.container.textContent).toContain("No bookings yet");
+  });
 });

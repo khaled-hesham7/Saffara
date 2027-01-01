@@ -39,9 +39,42 @@ export function MyBookingsClient({
   const router = useRouter();
   const copy = getBookingsListCopy(locale);
 
-  const [pageData, setPageData] = useState<PlayerBookingsPage | null>(initialPage);
-  const [refreshState, setRefreshState] = useState<"idle" | "pending" | "error" | "offline" | "rate_limited">("idle");
-  const [sessionChanged, setSessionChanged] = useState(false);
+  // Pure snapshot-keyed client state (P4a-A / P4a-B):
+  // Any fresh server render (new `initialPage` or `pitchSchedules` reference)
+  // automatically retires prior rows, clears `sessionChanged`, and resets refresh status —
+  // even when locale, page number, and React key are unchanged.
+  const [clearedForSnapshot, setClearedForSnapshot] = useState<{
+    readonly page: PlayerBookingsPage;
+    readonly schedules: Readonly<Record<string, BookingPitchSchedule>>;
+  } | null>(null);
+  const [clientOverride, setClientOverride] = useState<{
+    readonly forPage: PlayerBookingsPage;
+    readonly forSchedules: Readonly<Record<string, BookingPitchSchedule>>;
+    readonly data: PlayerBookingsPage;
+  } | null>(null);
+  const [refreshMeta, setRefreshMeta] = useState<{
+    readonly forPage: PlayerBookingsPage;
+    readonly forSchedules: Readonly<Record<string, BookingPitchSchedule>>;
+    readonly status: "idle" | "pending" | "error" | "offline" | "rate_limited";
+  }>({ forPage: initialPage, forSchedules: pitchSchedules, status: "idle" });
+
+  const sessionChanged =
+    clearedForSnapshot !== null &&
+    clearedForSnapshot.page === initialPage &&
+    clearedForSnapshot.schedules === pitchSchedules;
+
+  const pageData: PlayerBookingsPage | null = sessionChanged
+    ? null
+    : clientOverride &&
+      clientOverride.forPage === initialPage &&
+      clientOverride.forSchedules === pitchSchedules
+    ? clientOverride.data
+    : initialPage;
+
+  const refreshState =
+    refreshMeta.forPage === initialPage && refreshMeta.forSchedules === pitchSchedules
+      ? refreshMeta.status
+      : "idle";
 
   const mountedRef = useRef(true);
   const readGenRef = useRef(0);
@@ -63,6 +96,11 @@ export function MyBookingsClient({
     };
   }, []);
 
+  // Abort any in-flight client A47 read whenever a fresh server snapshot arrives
+  useEffect(() => {
+    invalidateReads();
+  }, [initialPage, pitchSchedules, invalidateReads]);
+
   // Immediately wipe private bookings on cross-tab sign-out OR sign-in
   useEffect(() => {
     if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
@@ -72,27 +110,27 @@ export function MyBookingsClient({
     ch.onmessage = (evt) => {
       if (evt?.data?.type === "signed_out" || evt?.data?.type === "signed_in") {
         invalidateReads();
-        setPageData(null);
-        setSessionChanged(true);
-        setRefreshState("idle");
+        setClearedForSnapshot({ page: initialPage, schedules: pitchSchedules });
+        setClientOverride(null);
+        setRefreshMeta({ forPage: initialPage, forSchedules: pitchSchedules, status: "idle" });
         router.refresh();
       }
     };
     return () => {
       ch.close();
     };
-  }, [invalidateReads, router]);
+  }, [initialPage, pitchSchedules, invalidateReads, router]);
 
   const handleRefresh = useCallback(async () => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setRefreshState("offline");
+      setRefreshMeta({ forPage: initialPage, forSchedules: pitchSchedules, status: "offline" });
       return;
     }
     invalidateReads();
     const gen = readGenRef.current;
     const controller = new AbortController();
     abortRef.current = controller;
-    setRefreshState("pending");
+    setRefreshMeta({ forPage: initialPage, forSchedules: pitchSchedules, status: "pending" });
 
     try {
       const res = await fetchPlayerBookingsPageClient({
@@ -104,22 +142,26 @@ export function MyBookingsClient({
       if (!res.ok) {
         if (res.error.status === 401 || res.error.status === 403) {
           invalidateReads();
-          setPageData(null);
-          setSessionChanged(true);
+          setClearedForSnapshot({ page: initialPage, schedules: pitchSchedules });
+          setClientOverride(null);
+          setRefreshMeta({ forPage: initialPage, forSchedules: pitchSchedules, status: "idle" });
           router.refresh();
           return;
         }
-        setRefreshState(
-          res.error.status === 429
-            ? "rate_limited"
-            : res.error.code === "network_error"
-            ? "offline"
-            : "error"
-        );
+        setRefreshMeta({
+          forPage: initialPage,
+          forSchedules: pitchSchedules,
+          status:
+            res.error.status === 429
+              ? "rate_limited"
+              : res.error.code === "network_error"
+              ? "offline"
+              : "error",
+        });
         return;
       }
-      setPageData(res.data);
-      setRefreshState("idle");
+      setClientOverride({ forPage: initialPage, forSchedules: pitchSchedules, data: res.data });
+      setRefreshMeta({ forPage: initialPage, forSchedules: pitchSchedules, status: "idle" });
     } catch (err) {
       if (
         (err instanceof Error && err.name === "AbortError") ||
@@ -128,13 +170,13 @@ export function MyBookingsClient({
       ) {
         return;
       }
-      setRefreshState("error");
+      setRefreshMeta({ forPage: initialPage, forSchedules: pitchSchedules, status: "error" });
     } finally {
       if (readGenRef.current === gen && abortRef.current === controller) {
         abortRef.current = null;
       }
     }
-  }, [initialPage.perPage, invalidateReads, requestedPage, router]);
+  }, [initialPage, invalidateReads, pitchSchedules, requestedPage, router]);
 
   if (sessionChanged || !pageData) {
     return (

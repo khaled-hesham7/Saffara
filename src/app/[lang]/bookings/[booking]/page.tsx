@@ -96,7 +96,17 @@ export default async function BookingStatusPage({
     const isUnauth = outcome.error.code === "unauthorized";
     const isForbidden = outcome.error.code === "forbidden";
     const isNotFound = outcome.error.code === "not_found";
-    const returnPath = localizePath(lang, `/bookings/${bookingId}`);
+    // P4a-C: Preserve only validated from_page (>1) and recognized informational price_mismatch notice
+    const returnParams = new URLSearchParams();
+    if (fromPageParam.valid && fromPageParam.page > 1) {
+      returnParams.set("from_page", String(fromPageParam.page));
+    }
+    if (priceMismatchNotice) {
+      returnParams.set("notice", "price_mismatch");
+    }
+    const baseDetailPath = localizePath(lang, `/bookings/${bookingId}`);
+    const returnQuery = returnParams.toString();
+    const returnPath = returnQuery ? `${baseDetailPath}?${returnQuery}` : baseDetailPath;
 
     return (
       <PublicSiteShell
