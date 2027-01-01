@@ -102,7 +102,7 @@ describe("M08 Round B — Shared auth session resolution (/login & /register)", 
       expect(screen.getByText(/يُرجى مراجعة بيانات إنشاء الحساب/)).toBeInTheDocument();
     });
     expect(screen.queryByText(/يُرجى مراجعة بيانات الدخول/)).not.toBeInTheDocument();
-    expect(document.activeElement?.id).toBe("s08-name");
+    await waitFor(() => expect(document.getElementById("s08-name")).toHaveFocus());
     expect(container.querySelectorAll('[role="alert"] [role="alert"]')).toHaveLength(0);
   });
 
@@ -114,7 +114,7 @@ describe("M08 Round B — Shared auth session resolution (/login & /register)", 
       expect(screen.getByText(/Please review your sign-in details/i)).toBeInTheDocument();
     });
     expect(container.querySelectorAll('[role="alert"] [role="alert"]')).toHaveLength(0);
-    expect(document.activeElement?.id).toBe("s07-login");
+    await waitFor(() => expect(document.getElementById("s07-login")).toHaveFocus());
   });
 
   it("keeps active player AccessOutcomePanel player-focused with visually secondary outline Sign out button", () => {
