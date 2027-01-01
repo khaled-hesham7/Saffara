@@ -7,6 +7,7 @@ import { getPitchDetail } from "@/data/discovery/get-pitch-detail";
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import { getCheckoutCopy } from "@/features/checkout/checkout-copy";
 import { BookingStatusClient } from "@/features/checkout/components/BookingStatusClient";
+import { getVerifiedTransferRecipientsForBooking } from "@/features/checkout/transfer-recipients";
 import { PublicSiteShell } from "@/features/discovery/components/PublicSiteShell";
 import { localizePath } from "@/features/discovery/utils";
 import { buildAuthHref } from "@/features/identity/routing";
@@ -145,6 +146,9 @@ export default async function BookingStatusPage({
       }
     : null;
 
+  // Authoritative verified transfer recipients (intentionally empty at Laravel 1f2f1b3)
+  const verifiedRecipients = getVerifiedTransferRecipientsForBooking(outcome.data);
+
   return (
     <PublicSiteShell
       locale={lang}
@@ -160,6 +164,7 @@ export default async function BookingStatusPage({
           initialBooking={outcome.data}
           priceMismatchNotice={priceMismatchNotice}
           pitchSchedule={pitchSchedule}
+          verifiedRecipients={verifiedRecipients}
           initialNowMs={outcome.serverNowMs}
         />
       </div>

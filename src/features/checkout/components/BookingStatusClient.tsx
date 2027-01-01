@@ -22,6 +22,12 @@ import type { PlayerBooking } from "../adapters/booking-adapter";
 import { formatFixedMinorUnits } from "../adapters/quote-adapter";
 import { getCheckoutCopy } from "../checkout-copy";
 import { fetchPlayerBookingClient } from "../client/booking-api";
+import type { VerifiedTransferRecipient } from "../payment-types";
+import type {
+  SubmitPaymentActionResult,
+  SubmitPaymentReferenceInput,
+} from "../server/submit-payment-core";
+import { BookingPaymentSection } from "./BookingPaymentSection";
 
 export interface BookingPitchSchedule {
   readonly openingTime: string | null | undefined;
@@ -34,10 +40,16 @@ export interface BookingStatusClientProps {
   priceMismatchNotice?: boolean;
   /** Verified pitch hours (A43) used under D29 to resolve standalone after-midnight dates. */
   pitchSchedule?: BookingPitchSchedule | null;
+  /** Verified transfer recipients from the authoritative server source (empty at Laravel 1f2f1b3). */
+  verifiedRecipients?: readonly VerifiedTransferRecipient[];
   /** Optional server-rendered timestamp snapshot ensuring deterministic SSR/hydration markup. */
   initialNowMs?: number;
   /** Optional clock override for deterministic unit tests. */
   nowMs?: () => number;
+  /** Optional payment submit override strictly for automated component tests. */
+  submitPaymentOverride?: (
+    input: SubmitPaymentReferenceInput
+  ) => Promise<SubmitPaymentActionResult>;
 }
 
 const subscribeNoop = () => () => {};
@@ -185,8 +197,10 @@ export function BookingStatusClient({
   initialBooking,
   priceMismatchNotice = false,
   pitchSchedule = null,
+  verifiedRecipients = [],
   initialNowMs,
   nowMs = () => Date.now(),
+  submitPaymentOverride,
 }: BookingStatusClientProps) {
   const router = useRouter();
   const copy = getCheckoutCopy(locale);
@@ -228,6 +242,27 @@ export function BookingStatusClient({
   const isHoldExpired = isPending && hasValidDeadline && remainingMs !== null && remainingMs <= 0;
   const isDeadlineMissing = isPending && !hasValidDeadline;
 
+  const applyAuthoritativeBooking = useCallback(
+    (nextBooking: PlayerBooking) => {
+      setBooking(nextBooking);
+      if (nextBooking.status === "pending_payment" && nextBooking.lockedUntil) {
+        const nextDeadline = Date.parse(nextBooking.lockedUntil);
+        setRemainingMs(
+          Number.isFinite(nextDeadline) ? Math.max(0, nextDeadline - nowMs()) : null
+        );
+      } else {
+        setRemainingMs(null);
+      }
+    },
+    [nowMs]
+  );
+
+  const handleSessionChanged = useCallback(() => {
+    setBooking(null);
+    setSessionChanged(true);
+    router.refresh();
+  }, [router]);
+
   const refreshAuthoritativeStatus = useCallback(async () => {
     if (!booking) return;
     setRefreshState("pending");
@@ -236,29 +271,19 @@ export function BookingStatusClient({
       if (!isMountedRef.current) return;
       if (!res.ok) {
         if (res.error.status === 401 || res.error.status === 403 || res.error.status === 404) {
-          setBooking(null);
-          setSessionChanged(true);
-          router.refresh();
+          handleSessionChanged();
           return;
         }
         setRefreshState("failed");
         return;
       }
-      setBooking(res.data);
+      applyAuthoritativeBooking(res.data);
       setRefreshState("complete");
-      if (res.data.status === "pending_payment" && res.data.lockedUntil) {
-        const nextDeadline = Date.parse(res.data.lockedUntil);
-        setRemainingMs(
-          Number.isFinite(nextDeadline) ? Math.max(0, nextDeadline - nowMs()) : null
-        );
-      } else {
-        setRemainingMs(null);
-      }
     } catch {
       if (!isMountedRef.current) return;
       setRefreshState("failed");
     }
-  }, [booking, nowMs, router]);
+  }, [applyAuthoritativeBooking, booking, handleSessionChanged]);
 
   // P2-C: Automatically reconcile a pending booking with a missing/invalid deadline ONCE per state key
   useEffect(() => {
@@ -676,10 +701,21 @@ export function BookingStatusClient({
         ) : null}
       </section>
 
-      {/* Truthful payment availability notice (zero internal milestone jargon) */}
-      {isPending && !isHoldExpired && !isDeadlineMissing && !priceMismatchNotice ? (
-        <InlineAlert tone="info" title={copy.paymentStepPendingNotice} />
-      ) : null}
+      {/* Player 3 — Transfer instructions, verified recipient gate, claim review & refund status */}
+      <BookingPaymentSection
+        locale={locale}
+        booking={booking}
+        verifiedRecipients={verifiedRecipients}
+        priceMismatchNotice={priceMismatchNotice}
+        isHoldExpired={isHoldExpired}
+        isDeadlineMissing={isDeadlineMissing}
+        isRefreshingStatus={refreshState === "pending"}
+        showMissingPaymentsRefreshButton={false}
+        onRefreshStatus={refreshAuthoritativeStatus}
+        onBookingUpdated={applyAuthoritativeBooking}
+        onSessionChanged={handleSessionChanged}
+        submitActionOverride={submitPaymentOverride}
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <Button

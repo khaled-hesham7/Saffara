@@ -41,6 +41,32 @@ export interface PlayerBookingPeriodItem {
   readonly priceMinorUnits: number;
 }
 
+export const PAYMENT_SUMMARY_STATUSES = [
+  "pending",
+  "completed",
+  "failed",
+] as const;
+
+export type PlayerPaymentStatus = (typeof PAYMENT_SUMMARY_STATUSES)[number];
+
+const PAYMENT_STATUS_SET = new Set<string>(PAYMENT_SUMMARY_STATUSES);
+
+/**
+ * Allowlisted summary of a single entry from Laravel `BookingHistoryResource::payments`.
+ * Raw payloads, submitted references, notes, and internal audit fields are stripped.
+ */
+export interface PlayerBookingPaymentSummary {
+  readonly paymentCode: string;
+  readonly paymentType: string;
+  readonly paymentMethod: string;
+  readonly amount: string;
+  readonly amountMinorUnits: number;
+  readonly currency: string;
+  readonly precision: number;
+  readonly status: PlayerPaymentStatus;
+  readonly paidAt: string | null;
+}
+
 export interface PlayerBooking {
   readonly id: number;
   readonly bookingCode: string;
@@ -78,6 +104,11 @@ export interface PlayerBooking {
   readonly remainingMinorUnits: number;
   /** Authoritative ISO-8601 deadline for pending holds; null if absent or invalid. */
   readonly lockedUntil: string | null;
+  /**
+   * Allowlisted payment summaries when loaded by the backend.
+   * `null` means the response omitted `payments` — NEVER assume zero prior claims!
+   */
+  readonly payments?: readonly PlayerBookingPaymentSummary[] | null;
   readonly createdAt: string | null;
   readonly cancelledAt: string | null;
 }
@@ -134,7 +165,7 @@ function parseMoney(
   };
 }
 
-function malformed(operationId: "A46" | "A47" | "A48", message: string): Result<never> {
+function malformed(operationId: "A46" | "A47" | "A48" | "A49", message: string): Result<never> {
   return err(
     createApiError({
       code: "invalid_response",
@@ -146,6 +177,138 @@ function malformed(operationId: "A46" | "A47" | "A48", message: string): Result<
 }
 
 /**
+ * Separates allowlisted booking payment entries into incoming claims/receipts
+ * and outgoing refunds. Returns `loaded: false` when `payments` was omitted.
+ */
+export function classifyBookingPayments(
+  payments: readonly PlayerBookingPaymentSummary[] | null | undefined
+): {
+  readonly loaded: boolean;
+  readonly incoming: readonly PlayerBookingPaymentSummary[];
+  readonly refunds: readonly PlayerBookingPaymentSummary[];
+  readonly activeNonCashClaim: PlayerBookingPaymentSummary | null;
+  readonly latestFailedNonCashClaim: PlayerBookingPaymentSummary | null;
+} {
+  if (payments === null || payments === undefined) {
+    return {
+      loaded: false,
+      incoming: [],
+      refunds: [],
+      activeNonCashClaim: null,
+      latestFailedNonCashClaim: null,
+    };
+  }
+  const incoming: PlayerBookingPaymentSummary[] = [];
+  const refunds: PlayerBookingPaymentSummary[] = [];
+  for (const entry of payments) {
+    if (entry.paymentType === "refund") {
+      refunds.push(entry);
+    } else {
+      incoming.push(entry);
+    }
+  }
+  const activeNonCashClaim =
+    incoming.find(
+      (p) =>
+        p.paymentMethod !== "cash" &&
+        (p.status === "pending" || p.status === "completed")
+    ) ?? null;
+  const failedNonCashClaims = incoming.filter(
+    (p) => p.paymentMethod !== "cash" && p.status === "failed"
+  );
+  const latestFailedNonCashClaim =
+    failedNonCashClaims.length > 0
+      ? failedNonCashClaims[failedNonCashClaims.length - 1]
+      : null;
+
+  return {
+    loaded: true,
+    incoming,
+    refunds,
+    activeNonCashClaim,
+    latestFailedNonCashClaim,
+  };
+}
+
+function parsePaymentAmount(
+  raw: unknown,
+  precision: number
+): { readonly formatted: string; readonly minorUnits: number } | null {
+  let str: string | null = null;
+  if (typeof raw === "string") {
+    str = raw.trim();
+  } else if (typeof raw === "number" && Number.isFinite(raw)) {
+    str = raw.toFixed(precision);
+  }
+  if (!str) return null;
+  // Laravel Payment::$casts['amount'] = 'decimal:3' emits e.g. "100.000" even for 2-decimal EGP.
+  // Allow trailing zeros beyond currency precision, but strictly reject non-zero sub-unit digits.
+  const dotMatch = str.match(/^(\d+)\.(\d+)$/);
+  if (dotMatch && dotMatch[2].length > precision) {
+    const extra = dotMatch[2].slice(precision);
+    if (!/^0+$/.test(extra)) {
+      return null;
+    }
+    str = `${dotMatch[1]}.${dotMatch[2].slice(0, precision)}`;
+  }
+  return parseMoney(str, precision);
+}
+
+function parsePaymentSummaries(
+  raw: unknown,
+  operationId: "A46" | "A47" | "A48" | "A49"
+): Result<readonly PlayerBookingPaymentSummary[] | null> {
+  if (raw === undefined || raw === null) {
+    return ok(null);
+  }
+  if (!Array.isArray(raw)) {
+    return malformed(operationId, "Booking payments field is malformed.");
+  }
+  const items: PlayerBookingPaymentSummary[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) {
+      return malformed(operationId, "Booking payment summary entry is malformed.");
+    }
+    if (typeof entry.payment_code !== "string" || !entry.payment_code.trim()) {
+      return malformed(operationId, "Booking payment_code is missing.");
+    }
+    if (typeof entry.payment_type !== "string" || !entry.payment_type.trim()) {
+      return malformed(operationId, "Booking payment_type is missing.");
+    }
+    if (typeof entry.payment_method !== "string" || !entry.payment_method.trim()) {
+      return malformed(operationId, "Booking payment_method is missing.");
+    }
+    if (typeof entry.status !== "string" || !PAYMENT_STATUS_SET.has(entry.status)) {
+      return malformed(operationId, "Booking payment status is unrecognized.");
+    }
+    if (typeof entry.currency !== "string") {
+      return malformed(operationId, "Booking payment currency is missing.");
+    }
+    const currency = entry.currency.trim().toUpperCase();
+    if (!CURRENCY_CODE_RE.test(currency)) {
+      return malformed(operationId, "Booking payment currency is invalid.");
+    }
+    const precision = getCurrencyFractionDigits(currency);
+    const amount = parsePaymentAmount(entry.amount, precision);
+    if (!amount || amount.minorUnits < 0) {
+      return malformed(operationId, "Booking payment amount is invalid.");
+    }
+    items.push({
+      paymentCode: entry.payment_code.trim(),
+      paymentType: entry.payment_type.trim(),
+      paymentMethod: entry.payment_method.trim(),
+      amount: amount.formatted,
+      amountMinorUnits: amount.minorUnits,
+      currency,
+      precision,
+      status: entry.status as PlayerPaymentStatus,
+      paidAt: normalizeIsoTimestamp(entry.paid_at),
+    });
+  }
+  return ok(items);
+}
+
+/**
  * Parses a single Laravel `BookingHistoryResource` object strictly.
  * - Accepts JSON numbers OR decimal strings for money fields at currency precision.
  * - Preserves real zero values (e.g. `paid_amount: 0`, `remaining_amount: 520`).
@@ -154,7 +317,7 @@ function malformed(operationId: "A46" | "A47" | "A48", message: string): Result<
  */
 export function parseBookingResource(
   data: unknown,
-  operationId: "A46" | "A47" | "A48"
+  operationId: "A46" | "A47" | "A48" | "A49"
 ): Result<PlayerBooking> {
   if (!isRecord(data)) {
     return malformed(operationId, "Booking record is malformed.");
@@ -286,6 +449,11 @@ export function parseBookingResource(
     return malformed(operationId, "Booking item prices do not equal total price.");
   }
 
+  const paymentsRes = parsePaymentSummaries(data.payments, operationId);
+  if (!paymentsRes.ok) {
+    return paymentsRes;
+  }
+
   return ok({
     id: data.id,
     bookingCode: data.booking_code.trim(),
@@ -322,6 +490,7 @@ export function parseBookingResource(
     paidMinorUnits: paid.minorUnits,
     remainingMinorUnits: remaining.minorUnits,
     lockedUntil: status === "pending_payment" ? normalizeIsoTimestamp(data.locked_until) : null,
+    payments: paymentsRes.data,
     createdAt: normalizeIsoTimestamp(data.created_at),
     cancelledAt: normalizeIsoTimestamp(data.cancelled_at),
   });
