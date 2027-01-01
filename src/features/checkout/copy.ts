@@ -57,7 +57,7 @@ const AR: PriceReviewCopy = {
   currencyLabel: "العملة",
   fullPaymentBadge: "سداد كامل عند الحجز",
   fullPaymentNote: "المبلغ الكامل مستحق عند الحجز · المتبقي 0.",
-  cancellationLabel: "مهلة الإلغاء المجانية",
+  cancellationLabel: "مهلة الإلغاء",
   cancellationZero: "بدون مهلة إلغاء قبل الميعاد (0 ساعة)",
   cancellationHours: (hours: number) => {
     if (hours === 0) return "بدون مهلة إلغاء قبل الميعاد (0 ساعة)";

@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { Button, InlineAlert, LoadingRegion } from "@/components/suffara";
 import { MixedTitle } from "@/features/discovery/components/MixedTitle";
-import { formatCurrency, formatDate, formatTime } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatTime,
+  getCurrencyFractionDigits,
+} from "@/lib/format";
 import { parseExactDecimalInput } from "@/lib/money";
 import type { Locale } from "@/i18n/config";
 import type {
@@ -42,11 +47,19 @@ export interface PriceReviewPanelProps {
 function formatExactQuoteAmount(
   decimalStr: string,
   currency: string,
-  locale: Locale
+  locale: Locale,
+  precision?: number
 ): string {
-  const numeric = Number(decimalStr);
-  if (Number.isFinite(numeric)) {
-    return formatCurrency(numeric, locale, currency);
+  const scale = precision ?? getCurrencyFractionDigits(currency);
+  const parsed = parseExactDecimalInput(decimalStr, {
+    maxDecimals: scale,
+    allowNegative: false,
+  });
+  if (parsed.status === "valid") {
+    const numeric = Number(parsed.normalized);
+    if (Number.isFinite(numeric)) {
+      return formatCurrency(numeric, locale, currency, scale);
+    }
   }
   return `${decimalStr} ${currency}`;
 }
@@ -82,17 +95,28 @@ export function PriceReviewPanel({
   let previousFormatted = "";
   let currentFormatted = "";
   if (status === "ready" && quote) {
-    currentFormatted = formatExactQuoteAmount(quote.totalPrice, quote.currency, locale);
+    currentFormatted = formatExactQuoteAmount(
+      quote.totalPrice,
+      quote.currency,
+      locale,
+      quote.precision
+    );
     const prevCurr = slot.previousCurrency.trim().toUpperCase();
     if (
       typeof slot.previousPrice === "number" &&
       Number.isFinite(slot.previousPrice)
     ) {
+      const prevScale = getCurrencyFractionDigits(prevCurr || quote.currency);
       const prevParsed = parseExactDecimalInput(String(slot.previousPrice), {
-        maxDecimals: quote.precision,
+        maxDecimals: Math.max(prevScale, quote.precision),
         allowNegative: false,
       });
-      previousFormatted = formatCurrency(slot.previousPrice, locale, prevCurr);
+      previousFormatted = formatCurrency(
+        slot.previousPrice,
+        locale,
+        prevCurr,
+        prevScale
+      );
       if (
         prevCurr !== quote.currency ||
         prevParsed.status !== "valid" ||
@@ -130,11 +154,11 @@ export function PriceReviewPanel({
         </button>
       </div>
 
-      {/* Period & Venue context (always from reverified availability!) */}
-      <dl className="grid grid-cols-1 gap-2 rounded-[0.75rem] bg-[var(--sf-canvas)] p-3 sm:grid-cols-2">
-        <div className="sm:col-span-2">
+      {/* Period & Venue context — stacked rows for narrow side panels and mobile */}
+      <dl className="grid grid-cols-1 gap-2.5 rounded-[0.75rem] bg-[var(--sf-canvas)] p-3">
+        <div>
           <dt className="text-[11px] text-[var(--sf-text-secondary)]">{copy.pitchLabel}</dt>
-          <dd className="mt-0.5 text-xs font-bold text-[var(--sf-text)]">
+          <dd className="mt-0.5 text-xs font-bold leading-snug text-[var(--sf-text)]">
             <MixedTitle text={pitchDisplay} />
           </dd>
         </div>
@@ -143,7 +167,7 @@ export function PriceReviewPanel({
           <dt className="text-[11px] text-[var(--sf-text-secondary)]">
             {copy.actualDateLabel}
           </dt>
-          <dd className="mt-0.5 font-bold text-[var(--sf-text)]">
+          <dd className="mt-0.5 font-bold leading-snug text-[var(--sf-text)]">
             {formatDate(slot.actualDate, locale, {
               weekday: "short",
               day: "numeric",
@@ -163,7 +187,7 @@ export function PriceReviewPanel({
 
         <div>
           <dt className="text-[11px] text-[var(--sf-text-secondary)]">{copy.timeLabel}</dt>
-          <dd className="mt-0.5 font-bold text-[var(--sf-text)]">
+          <dd className="mt-0.5 font-bold leading-snug text-[var(--sf-text)]">
             <bdi dir="ltr" className="sf-tabular">
               {formatTime(slot.startTime, locale, "player")} –{" "}
               {formatTime(slot.endTime, locale, "player")}
@@ -178,7 +202,7 @@ export function PriceReviewPanel({
         </div>
 
         {slot.isOvernightRollover ? (
-          <div className="sm:col-span-2">
+          <div>
             <dt className="text-[11px] text-[var(--sf-text-secondary)]">
               {copy.operatingDateLabel}
             </dt>
@@ -232,14 +256,6 @@ export function PriceReviewPanel({
                 {copy.refreshQuoteButton}
               </Button>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-[38px] px-3.5 text-xs"
-              onClick={onChangeTime}
-            >
-              {copy.changeTimeButton}
-            </Button>
           </div>
         </div>
       ) : null}
@@ -267,7 +283,14 @@ export function PriceReviewPanel({
                 {copy.totalLabel}
               </dt>
               <dd className="sf-bidi-isolate sf-tabular text-sm font-extrabold text-[var(--sf-text)]">
-                <bdi dir="ltr">{formatExactQuoteAmount(quote.totalPrice, quote.currency, locale)}</bdi>
+                <bdi dir="ltr">
+                  {formatExactQuoteAmount(
+                    quote.totalPrice,
+                    quote.currency,
+                    locale,
+                    quote.precision
+                  )}
+                </bdi>
               </dd>
             </div>
 
@@ -276,7 +299,14 @@ export function PriceReviewPanel({
                 {copy.dueAtBookingLabel}
               </dt>
               <dd className="sf-bidi-isolate sf-tabular text-sm font-extrabold text-[var(--sf-action)]">
-                <bdi dir="ltr">{formatExactQuoteAmount(quote.depositAmount, quote.currency, locale)}</bdi>
+                <bdi dir="ltr">
+                  {formatExactQuoteAmount(
+                    quote.depositAmount,
+                    quote.currency,
+                    locale,
+                    quote.precision
+                  )}
+                </bdi>
               </dd>
             </div>
 
@@ -285,7 +315,14 @@ export function PriceReviewPanel({
                 {copy.remainingLabel}
               </dt>
               <dd className="sf-bidi-isolate sf-tabular text-sm font-bold text-[var(--sf-text)]">
-                <bdi dir="ltr">{formatExactQuoteAmount(quote.remainingAmount, quote.currency, locale)}</bdi>
+                <bdi dir="ltr">
+                  {formatExactQuoteAmount(
+                    quote.remainingAmount,
+                    quote.currency,
+                    locale,
+                    quote.precision
+                  )}
+                </bdi>
               </dd>
             </div>
 
@@ -320,14 +357,6 @@ export function PriceReviewPanel({
               onClick={onRefreshQuote}
             >
               {copy.refreshQuoteButton}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-[38px] px-3.5 text-xs"
-              onClick={onChangeTime}
-            >
-              {copy.changeTimeButton}
             </Button>
           </div>
         </div>

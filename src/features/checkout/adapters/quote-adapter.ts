@@ -1,16 +1,13 @@
+import { getCurrencyFractionDigits } from "@/lib/format";
 import { parseExactDecimalInput } from "@/lib/money";
 import { createApiError, err, ok, type Result } from "@/lib/results";
 import { assertServerOnly } from "@/server/assert-server";
 import { executeApiOperation, type TransportOptions } from "@/server/transport";
 
-/**
- * Matches Laravel 2eaaed5 `config/venue_markets.php` fractional digit precision.
- */
-const THREE_DECIMAL_CURRENCIES = new Set(["KWD", "BHD", "OMR", "JOD", "TND"]);
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 
 export function getCurrencyPrecision(currency: string): number {
-  return THREE_DECIMAL_CURRENCIES.has(currency.trim().toUpperCase()) ? 3 : 2;
+  return getCurrencyFractionDigits(currency);
 }
 
 export interface PlayerSlotQuote {

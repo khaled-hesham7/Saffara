@@ -36,6 +36,7 @@ import {
   persistActiveGuestSelection,
   readGuestSelectionDraft,
   registerActiveSelectionProvider,
+  saveGuestSelectionDraft,
   type GuestSelectionDraftInput,
 } from "../selection-draft";
 import { MixedTitle } from "./MixedTitle";
@@ -90,6 +91,8 @@ export interface PitchDetailClientProps {
   nowIso?: string;
   /** Minimal role classification for M08 draft isolation & restoration (zero PII). */
   authRole?: "guest" | "player" | "other";
+  /** Optional non-sensitive opaque session boundary key so identity swaps clear open quotes. */
+  sessionKey?: string | null;
   source: "live" | "review_fixture" | "unconfigured";
 }
 
@@ -169,6 +172,7 @@ export function PitchDetailClient({
   returnToHref,
   nowIso,
   authRole = "guest",
+  sessionKey = null,
   source,
 }: PitchDetailClientProps) {
   const copy = getDiscoveryCopy(locale);
@@ -262,12 +266,33 @@ export function PitchDetailClient({
   const [simulatePriorDayFail, setSimulatePriorDayFail] = useState(false);
   const [simulateCurrentDayFail, setSimulateCurrentDayFail] = useState(false);
 
+  const sessionBoundary = `${authRole}:${sessionKey ?? ""}:${pitch.id}`;
+  const [quoteSession, setQuoteSession] = useState({
+    boundary: sessionBoundary,
+    epoch: 0,
+  });
+  if (quoteSession.boundary !== sessionBoundary) {
+    setQuoteSession((prev) => ({
+      boundary: sessionBoundary,
+      epoch: prev.epoch + 1,
+    }));
+  }
+
   const [quoteState, setQuoteState] = useState<{
+    readonly epoch: number;
+    readonly boundary: string | null;
     readonly slotId: number | null;
     readonly status: "idle" | "loading" | "ready" | "error";
     readonly quote: ClientSlotQuote | null;
     readonly error: ClientQuoteError | null;
-  }>({ slotId: null, status: "idle", quote: null, error: null });
+  }>({
+    epoch: 0,
+    boundary: null,
+    slotId: null,
+    status: "idle",
+    quote: null,
+    error: null,
+  });
 
   const guardRef = useRef(createStaleResponseGuard());
   const continuationGuardRef = useRef(createStaleResponseGuard());
@@ -282,10 +307,17 @@ export function PitchDetailClient({
   const resetQuote = useCallback(() => {
     quoteAbortRef.current?.abort();
     quoteGuardRef.current.nextToken();
-    setQuoteState({ slotId: null, status: "idle", quote: null, error: null });
-  }, []);
+    setQuoteState({
+      epoch: quoteSession.epoch,
+      boundary: null,
+      slotId: null,
+      status: "idle",
+      quote: null,
+      error: null,
+    });
+  }, [quoteSession.epoch]);
 
-  // Abort & discard any open price quote on unmount, pitch change, or identity change
+  // Abort & invalidate any in-flight quote on unmount or identity/role/pitch transition
   useEffect(() => {
     const quoteGuard = quoteGuardRef.current;
     return () => {
@@ -295,11 +327,9 @@ export function PitchDetailClient({
   }, []);
 
   useEffect(() => {
-    if (authRole !== "player") {
-      quoteAbortRef.current?.abort();
-      quoteGuardRef.current.nextToken();
-    }
-  }, [authRole, pitch.id]);
+    quoteAbortRef.current?.abort();
+    quoteGuardRef.current.nextToken();
+  }, [authRole, sessionBoundary]);
 
   // Discard any in-flight or displayed private quote immediately when another tab signs out
   useEffect(() => {
@@ -354,13 +384,11 @@ export function PitchDetailClient({
     []
   );
 
-  // Register active guest selection provider so Navbar/Mobile/Footer player auth links
-  // persist ONLY intentional selections without leaking state across pitches.
-  useEffect(() => {
-    if (authRole !== "guest" || selectedRange.length === 0) {
-      return;
+  const buildSelectionDraftInput = useCallback((): GuestSelectionDraftInput | null => {
+    if (selectedRange.length === 0) {
+      return null;
     }
-    const provider = (): GuestSelectionDraftInput => ({
+    return {
       pitchId: pitch.id,
       playingDate: selectedDate,
       orderedSlotIds: selectedRange.map((item) => item.id),
@@ -380,9 +408,17 @@ export function PitchDetailClient({
       expectedCurrencyHints: selectedRange.map(
         (item) => item.lastAcceptedCurrency ?? pitch.currency ?? "EGP"
       ),
-    });
-    return registerActiveSelectionProvider(provider);
-  }, [authRole, pitch.currency, pitch.id, selectedDate, selectedRange]);
+    };
+  }, [pitch.currency, pitch.id, selectedDate, selectedRange]);
+
+  // Register active guest selection provider so Navbar/Mobile/Footer player auth links
+  // persist ONLY intentional selections without leaking state across pitches.
+  useEffect(() => {
+    if (authRole !== "guest" || selectedRange.length === 0) {
+      return;
+    }
+    return registerActiveSelectionProvider(buildSelectionDraftInput);
+  }, [authRole, buildSelectionDraftInput, selectedRange.length]);
 
   const visibleSlots = availability ? availability.slots : [];
   const selectedSlots = useMemo(
@@ -491,6 +527,8 @@ export function PitchDetailClient({
       setSlotsError(null);
       const c = getDiscoveryCopy(locale);
       if (isRevalidatingActiveRange) {
+        // P1-a: Always invalidate displayed & in-flight quotes whenever availability refreshes
+        resetQuote();
         setAvailabilityStatus("verifying");
         setVerificationState("verifying");
       }
@@ -615,7 +653,16 @@ export function PitchDetailClient({
         }
       }
     },
-    [continuationDate, locale, pitch.currency, pitch.id, selectedDate, selectedRange, source]
+    [
+      continuationDate,
+      locale,
+      pitch.currency,
+      pitch.id,
+      resetQuote,
+      selectedDate,
+      selectedRange,
+      source,
+    ]
   );
 
   // Refresh availability when returning to the tab after a phone call
@@ -1040,6 +1087,7 @@ export function PitchDetailClient({
         pitch.currency ?? "EGP"
       );
       setSelectedRange(freshSnapshot);
+      resetQuote();
       setRevalidationIssues([]);
       setRangeNotice(null);
       setDialNotice(null);
@@ -1170,6 +1218,7 @@ export function PitchDetailClient({
     if (!hasOnlyPriceChangeIssues || availabilityStatus !== "verified") {
       return;
     }
+    resetQuote();
     setSelectedRange((prev) => acceptSnapshotPrices(prev, pitch.currency ?? "EGP"));
     setRevalidationIssues([]);
     setVerificationState("verified");
@@ -1205,7 +1254,15 @@ export function PitchDetailClient({
       quoteAbortRef.current = controller;
       const token = quoteGuardRef.current.nextToken();
 
-      setQuoteState({ slotId, status: "loading", quote: null, error: null });
+      const requestEpoch = quoteSession.epoch;
+      setQuoteState({
+        epoch: requestEpoch,
+        boundary: sessionBoundary,
+        slotId,
+        status: "loading",
+        quote: null,
+        error: null,
+      });
       try {
         const res = await fetchSlotQuoteClient(slotId, {
           signal: controller.signal,
@@ -1214,9 +1271,23 @@ export function PitchDetailClient({
           return;
         }
         if (res.ok) {
-          setQuoteState({ slotId, status: "ready", quote: res.data, error: null });
+          setQuoteState({
+            epoch: requestEpoch,
+            boundary: sessionBoundary,
+            slotId,
+            status: "ready",
+            quote: res.data,
+            error: null,
+          });
         } else {
-          setQuoteState({ slotId, status: "error", quote: null, error: res.error });
+          setQuoteState({
+            epoch: requestEpoch,
+            boundary: sessionBoundary,
+            slotId,
+            status: "error",
+            quote: null,
+            error: res.error,
+          });
         }
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
@@ -1226,6 +1297,8 @@ export function PitchDetailClient({
           return;
         }
         setQuoteState({
+          epoch: requestEpoch,
+          boundary: sessionBoundary,
           slotId,
           status: "error",
           quote: null,
@@ -1238,7 +1311,13 @@ export function PitchDetailClient({
         });
       }
     },
-    [authRole, isSelectionVerifiedAndCallReady, selectedRange]
+    [
+      authRole,
+      isSelectionVerifiedAndCallReady,
+      quoteSession.epoch,
+      selectedRange,
+      sessionBoundary,
+    ]
   );
 
   const singleVerifiedSlot =
@@ -1248,9 +1327,18 @@ export function PitchDetailClient({
   const activeQuoteState =
     authRole === "player" &&
     singleVerifiedSlot !== null &&
+    quoteState.epoch === quoteSession.epoch &&
+    quoteState.boundary === sessionBoundary &&
     quoteState.slotId === singleVerifiedSlot.id
       ? quoteState
-      : { slotId: null, status: "idle" as const, quote: null, error: null };
+      : {
+          epoch: quoteSession.epoch,
+          boundary: null,
+          slotId: null,
+          status: "idle" as const,
+          quote: null,
+          error: null,
+        };
 
   const showMobileSelectionBar =
     dialable &&
@@ -2134,7 +2222,18 @@ export function PitchDetailClient({
                       "login",
                       buildCurrentPitchAuthPath()
                     )}
-                    onBeforeSignIn={() => persistActiveGuestSelection()}
+                    onBeforeSignIn={() => {
+                      // P1-b: On explicit "Sign in again" after a 401 quote, persist ONLY
+                      // the minimal M08 selection draft (never quote, token, or account data).
+                      if (activeQuoteState.error?.code === "unauthorized") {
+                        const draft = buildSelectionDraftInput();
+                        if (draft) {
+                          saveGuestSelectionDraft(draft);
+                        }
+                        return;
+                      }
+                      persistActiveGuestSelection();
+                    }}
                     onRefreshQuote={() =>
                       void handleRequestQuote(singleVerifiedSlot.id)
                     }

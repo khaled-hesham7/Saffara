@@ -1,3 +1,4 @@
+import { getCurrencyFractionDigits } from "@/lib/format";
 import { formatMinorUnitsExact, parseExactDecimalInput } from "@/lib/money";
 import { isSlotSelectable, type PlayingDateAvailabilityPayload, type ResolvedPlayingSlot } from "./playing-date";
 import { addDaysIso, isValidIsoCalendarDate } from "./utils";
@@ -265,13 +266,14 @@ function normalizeCurrencyCode(
   return trimmed || "EGP";
 }
 
-function parsePriceToMinorUnits(amount: number): number | null {
+function parsePriceToMinorUnits(amount: number, currency: string): number | null {
   if (!Number.isFinite(amount) || amount < 0) return null;
+  const precision = getCurrencyFractionDigits(currency);
   // Convert safely without floating-point drift; guard against scientific notation strings.
   const raw = String(amount).includes("e") || String(amount).includes("E")
-    ? amount.toFixed(2)
+    ? amount.toFixed(precision)
     : String(amount);
-  const parsed = parseExactDecimalInput(raw, { maxDecimals: 2, allowNegative: false });
+  const parsed = parseExactDecimalInput(raw, { maxDecimals: precision, allowNegative: false });
   if (parsed.status !== "valid") {
     return null;
   }
@@ -323,7 +325,7 @@ export function summarizeSlotRange(
       if (slot.onlinePrice === null || slot.onlinePrice === undefined) {
         totalPriceState = "missing_price";
       } else {
-        const minor = parsePriceToMinorUnits(slot.onlinePrice);
+        const minor = parsePriceToMinorUnits(slot.onlinePrice, curr);
         if (minor === null) {
           totalPriceState = "invalid_price";
         } else {
@@ -338,8 +340,11 @@ export function summarizeSlotRange(
   }
 
   const exactCurrency = currencies.size === 1 ? Array.from(currencies)[0] : null;
+  const exactPrecision = exactCurrency ? getCurrencyFractionDigits(exactCurrency) : 2;
   const exactString =
-    totalPriceState === "exact" ? formatMinorUnitsExact(totalMinorUnits, 2) : null;
+    totalPriceState === "exact"
+      ? formatMinorUnitsExact(totalMinorUnits, exactPrecision)
+      : null;
 
   const lastSlot = ordered[ordered.length - 1];
   const midnightContinuationDate =

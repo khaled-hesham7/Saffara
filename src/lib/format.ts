@@ -186,24 +186,40 @@ export function formatNumber(
 }
 
 /**
- * Formats a monetary value while preserving real zero and marking missing values.
+ * Matches Laravel `config/venue_markets.php` currency minor-unit precision.
+ */
+const THREE_DECIMAL_CURRENCIES = new Set(["KWD", "BHD", "OMR", "JOD", "TND"]);
+
+export function getCurrencyFractionDigits(currency = "EGP"): number {
+  return THREE_DECIMAL_CURRENCIES.has(currency.trim().toUpperCase()) ? 3 : 2;
+}
+
+/**
+ * Formats a monetary value while preserving real zero, supported currency
+ * precision (e.g. 3 decimals for KWD/BHD/OMR/JOD/TND), and missing values.
  * Defaults to EGP for Egypt-only verified records where currency is omitted.
  */
 export function formatCurrency(
   amount: number | null | undefined,
   locale: Locale,
-  currency = "EGP"
+  currency = "EGP",
+  exactFractionDigits?: number
 ): string {
   if (amount === null || amount === undefined || !Number.isFinite(amount)) {
     return UNAVAILABLE_LABEL[locale];
   }
+  const currencyScale = getCurrencyFractionDigits(currency);
+  const scale =
+    exactFractionDigits !== undefined
+      ? Math.max(0, Math.min(3, Math.trunc(exactFractionDigits)))
+      : currencyScale;
   const hasFraction = !Number.isInteger(amount);
   return new Intl.NumberFormat(getBcp47Locale(locale), {
     style: "currency",
     currency,
     numberingSystem: "latn",
-    minimumFractionDigits: hasFraction ? 2 : 0,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: hasFraction ? scale : 0,
+    maximumFractionDigits: scale,
   }).format(amount);
 }
 

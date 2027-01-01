@@ -111,6 +111,59 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
   const slot23 = makeSlot(340, "2027-01-01", "23:00", "00:00", 260, "2027-01-01", "2027-01-02");
   const slot22 = makeSlot(339, "2027-01-01", "22:00", "23:00", 260, "2027-01-01", "2027-01-01");
 
+  const baseQuote = {
+    slotId:340, currency:"EGP", precision:2, totalPrice:"260.00", depositAmount:"50.00",
+    remainingAmount:"210.00", totalMinorUnits:26000, depositMinorUnits:5000,
+    remainingMinorUnits:21000, isFullPaymentDue:false, cancellationDeadlineHours:6,
+  };
+  const renderPitch = (role:"player"|"guest"="player", slot=slot23) =>
+    <PitchDetailClient locale="en" pitch={{...PITCH_1,currency:slot.currency}}
+      initialDate="2027-01-01" todayIsoDate="2026-12-30" initialAvailability={makePayload([slot])}
+      initialSlotsError={null} source="live" authRole={role} />;
+  const request = async (slot=slot23) => {
+    const view = render(renderPitch("player",slot));
+    const user = userEvent.setup();
+    await user.click(document.querySelector("button[aria-pressed]:not([aria-label])")!);
+    await user.click(screen.getByRole("button", {name:/^Review price$/i}));
+    return {user,view};
+  };
+  const pricePanel = () => document.getElementById("s04-price-review")?.textContent ?? "";
+  it("P1-a drops an old quote after refreshing times and accepting a new price", async () => {
+    quoteMock.mockResolvedValueOnce({ok:true,data:baseQuote});
+    const {user} = await request();
+    expect(pricePanel()).toMatch(/210/);
+    fetchAvailabilityMock.mockResolvedValueOnce({ok:true,payload:{ok:true,data:makePayload([{...slot23,onlinePrice:300}])}});
+    await user.click(screen.getByRole("button",{name:/^Refresh times$/i}));
+    await user.click(await screen.findByRole("button",{name:/Confirm updated price|Accept updated price/i}));
+    expect(pricePanel()).not.toMatch(/210/);
+  });
+  it("P1-b preserves the selection on intentional sign-in after a 401 quote", async () => {
+    quoteMock.mockResolvedValueOnce({ok:false,error:{code:"unauthorized",status:401,retryable:false,retryAfterMs:null}});
+    await request();
+    const link=await screen.findByRole("link",{name:/Sign in again/i});
+    link.addEventListener("click",e=>e.preventDefault());
+    fireEvent.click(link);
+    expect(readGuestSelectionDraft()?.orderedSlotIds).toEqual([340]);
+  });
+  it("P1-c displays exact KWD amounts including the third decimal", async () => {
+    quoteMock.mockResolvedValueOnce({ok:true,data:{...baseQuote,currency:"KWD",precision:3,
+      totalPrice:"12.345",depositAmount:"3.704",remainingAmount:"8.641",
+      totalMinorUnits:12345,depositMinorUnits:3704,remainingMinorUnits:8641}});
+    await request({...slot23,currency:"KWD",onlinePrice:12.345});
+    expect(pricePanel()).toContain("12.345");
+    expect(pricePanel()).toContain("3.704");
+    expect(pricePanel()).toContain("8.641");
+  });
+  it("P1-d never brings back a quote when a player session becomes guest then player", async () => {
+    quoteMock.mockResolvedValueOnce({ok:true,data:baseQuote});
+    const {view}=await request();
+    expect(pricePanel()).toMatch(/210/);
+    view.rerender(renderPitch("guest"));
+    expect(pricePanel()).toBe("");
+    view.rerender(renderPitch("player"));
+    expect(pricePanel()).not.toMatch(/210/);
+  });
+
   it("never auto-prefetches quote, loads partial/overnight breakdown on click, and states no hold/booking/payment", async () => {
     quoteMock.mockResolvedValueOnce({
       ok: true,
@@ -323,6 +376,111 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
     expect(receive).toBeTypeOf("function");
     const deliver = receive as unknown as (event: MessageEvent) => void;
     deliver(new MessageEvent("message", { data: { type: "signed_out" } }));
+    await waitFor(() => {
+      expect(document.getElementById("s04-price-review")).toBeNull();
+    });
+  });
+
+  it("keeps one Change time action, neutral AR cancellation copy, and exact AR KWD precision", async () => {
+    quoteMock.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...baseQuote,
+        currency: "KWD",
+        precision: 3,
+        totalPrice: "12.345",
+        depositAmount: "3.704",
+        remainingAmount: "8.641",
+        totalMinorUnits: 12345,
+        depositMinorUnits: 3704,
+        remainingMinorUnits: 8641,
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="ar"
+        pitch={{ ...PITCH_1, currency: "KWD" }}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([{ ...slot23, currency: "KWD", onlinePrice: 12.345 }])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+
+    await user.click(document.querySelector("button[aria-pressed]:not([aria-label])")!);
+    await user.click(screen.getByRole("button", { name: /^راجع السعر$/ }));
+
+    await waitFor(() => {
+      const panel = document.getElementById("s04-price-review")!;
+      expect(panel.textContent).toContain("12.345");
+      expect(panel.textContent).toContain("3.704");
+      expect(panel.textContent).toContain("8.641");
+      expect(panel.textContent).toContain("مهلة الإلغاء");
+      expect(panel.textContent).not.toContain("الإلغاء المجانية");
+    });
+
+    const panel = document.getElementById("s04-price-review")!;
+    const changeButtons = Array.from(panel.querySelectorAll("button")).filter((btn) =>
+      /تغيير الميعاد/.test(btn.textContent ?? "")
+    );
+    expect(changeButtons).toHaveLength(1);
+  });
+
+  it("discards late in-flight quote after refresh failure and clears quote on sessionKey swap", async () => {
+    let resolveLateQuote!: (val: unknown) => void;
+    quoteMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLateQuote = resolve; })
+    );
+
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot23])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+        sessionKey="session-a"
+      />
+    );
+
+    await user.click(document.querySelector("button[aria-pressed]:not([aria-label])")!);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+    expect(document.getElementById("s04-price-review")).toBeTruthy();
+
+    fetchAvailabilityMock.mockResolvedValueOnce({
+      ok: false,
+      payload: { ok: false, error: { message: "Temporary failure" } },
+    });
+    await user.click(screen.getByRole("button", { name: /^Refresh times$/i }));
+    resolveLateQuote({ ok: true, data: baseQuote });
+
+    await waitFor(() => {
+      expect(document.getElementById("s04-price-review")).toBeNull();
+    });
+
+    // Identity swap with role unchanged ("player" -> "player") must never reuse old quote
+    quoteMock.mockResolvedValueOnce({ ok: true, data: baseQuote });
+    rerender(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot23])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+        sessionKey="session-b"
+      />
+    );
     await waitFor(() => {
       expect(document.getElementById("s04-price-review")).toBeNull();
     });
