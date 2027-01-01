@@ -15,7 +15,26 @@ import type {
   ClientQuoteError,
   ClientSlotQuote,
 } from "../client/quote-api";
+import { getCheckoutCopy } from "../checkout-copy";
 import { getPriceReviewCopy } from "../copy";
+
+export type CheckoutUiNotice =
+  | { readonly kind: "review_changed" }
+  | { readonly kind: "ambiguous" }
+  | {
+      readonly kind: "error";
+      readonly code:
+        | "forbidden_origin"
+        | "unauthorized"
+        | "forbidden"
+        | "invalid_request"
+        | "not_found"
+        | "validation_error"
+        | "grouped_quote_unsupported"
+        | "rate_limited"
+        | "config_error"
+        | "upstream_error";
+    };
 
 export interface PriceReviewSlotItem {
   readonly id: number;
@@ -56,6 +75,9 @@ export interface PriceReviewPanelProps {
   onRefreshQuote: () => void;
   onChangeTime: () => void;
   onRefreshTimes: () => void;
+  onStartCheckout?: () => void;
+  isStartingCheckout?: boolean;
+  checkoutNotice?: CheckoutUiNotice | null;
 }
 
 function formatExactQuoteAmount(
@@ -104,8 +126,12 @@ export function PriceReviewPanel({
   onRefreshQuote,
   onChangeTime,
   onRefreshTimes,
+  onStartCheckout,
+  isStartingCheckout = false,
+  checkoutNotice = null,
 }: PriceReviewPanelProps) {
   const copy = getPriceReviewCopy(locale);
+  const checkoutCopy = getCheckoutCopy(locale);
 
   const pitchDisplay =
     slot.venueName && !slot.pitchName.includes(slot.venueName)
@@ -539,10 +565,76 @@ export function PriceReviewPanel({
             </p>
           ) : null}
 
+          {checkoutNotice?.kind === "review_changed" ? (
+            <InlineAlert
+              tone="warning"
+              title={checkoutCopy.reviewChangedTitle}
+              description={checkoutCopy.reviewChangedBody}
+            />
+          ) : checkoutNotice?.kind === "ambiguous" ? (
+            <InlineAlert
+              tone="warning"
+              title={checkoutCopy.ambiguousTitle}
+              description={checkoutCopy.ambiguousBody}
+            />
+          ) : checkoutNotice?.kind === "error" ? (
+            <div className="space-y-2">
+              <InlineAlert
+                tone={
+                  checkoutNotice.code === "validation_error" ||
+                  checkoutNotice.code === "not_found"
+                    ? "danger"
+                    : "warning"
+                }
+                title={checkoutCopy.checkoutErrorTitle}
+                description={checkoutCopy.checkoutErrorMessages[checkoutNotice.code]}
+              />
+              {checkoutNotice.code === "unauthorized" && signInHref ? (
+                <Link
+                  href={signInHref}
+                  onClick={onBeforeSignIn}
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-4 text-xs font-bold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+                >
+                  {copy.signInAgainCta}
+                </Link>
+              ) : checkoutNotice.code === "validation_error" ||
+                checkoutNotice.code === "not_found" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-[38px] px-3.5 text-xs"
+                  onClick={onRefreshTimes}
+                >
+                  {copy.refreshTimesCta}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {onStartCheckout && checkoutNotice?.kind !== "ambiguous" ? (
+            <div className="space-y-2 rounded-[0.75rem] border border-[var(--sf-action)]/25 bg-[var(--sf-surface-selected)]/45 p-3">
+              <p className="text-[11px] font-medium leading-relaxed text-[var(--sf-text-secondary)]">
+                {checkoutCopy.holdNotice}
+              </p>
+              <Button
+                type="button"
+                className="min-h-[42px] w-full text-xs font-extrabold"
+                isPending={isStartingCheckout}
+                disabled={isStartingCheckout}
+                onClick={onStartCheckout}
+              >
+                {isStartingCheckout
+                  ? checkoutCopy.startingCheckoutLabel
+                  : checkoutCopy.startCheckoutCta}
+              </Button>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
+              disabled={isStartingCheckout}
               className="min-h-[38px] px-3.5 text-xs"
               onClick={onRefreshQuote}
             >

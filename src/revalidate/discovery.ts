@@ -127,6 +127,20 @@ export function revalidateVenueChange(
 }
 
 /**
+ * Immediately invalidates a pitch's entity tag after a confirmed checkout hold
+ * so subsequent reads reflect updated availability (D33).
+ */
+export function revalidatePitchAfterCheckout(pitchId: number): string[] {
+  assertServerOnly("src/revalidate/discovery.ts");
+  if (!Number.isSafeInteger(pitchId) || pitchId <= 0) {
+    return [];
+  }
+  const tag = pitchTag(pitchId);
+  applyTagInvalidation(tag, "action");
+  return [tag];
+}
+
+/**
  * Reserved for invalidating a specific rendered localized path only
  * (never flushes the root layout).
  */

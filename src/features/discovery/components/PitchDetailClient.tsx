@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { twMerge } from "tailwind-merge";
 import {
@@ -15,12 +16,16 @@ import {
 import { formatCurrency, formatDate, formatTime } from "@/lib/format";
 import { createStaleResponseGuard } from "@/lib/results";
 import { buildAuthHref } from "@/features/identity/routing";
+import { createCheckoutAction } from "@/actions/checkout/create-checkout-action";
 import {
   fetchSlotQuoteClient,
   type ClientQuoteError,
   type ClientSlotQuote,
 } from "@/features/checkout/client/quote-api";
-import { PriceReviewPanel } from "@/features/checkout/components/PriceReviewPanel";
+import {
+  PriceReviewPanel,
+  type CheckoutUiNotice,
+} from "@/features/checkout/components/PriceReviewPanel";
 import { getPriceReviewCopy } from "@/features/checkout/copy";
 import type { Locale } from "@/i18n/config";
 import type {
@@ -175,6 +180,7 @@ export function PitchDetailClient({
   sessionKey = null,
   source,
 }: PitchDetailClientProps) {
+  const router = useRouter();
   const copy = getDiscoveryCopy(locale);
   const priceCopy = getPriceReviewCopy(locale);
   // Laravel 2eaaed5 BOOKABLE_DAYS = 60 inclusive => today through today + 59 days
@@ -293,6 +299,8 @@ export function PitchDetailClient({
     quote: null,
     error: null,
   });
+  const [isStartingCheckout, setIsStartingCheckout] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState<CheckoutUiNotice | null>(null);
 
   const guardRef = useRef(createStaleResponseGuard());
   const continuationGuardRef = useRef(createStaleResponseGuard());
@@ -300,6 +308,7 @@ export function PitchDetailClient({
   const abortRef = useRef<AbortController | null>(null);
   const continuationAbortRef = useRef<AbortController | null>(null);
   const quoteAbortRef = useRef<AbortController | null>(null);
+  const inFlightCheckoutRef = useRef(false);
   const hasReturnedOnceRef = useRef(false);
   const selectedDateRef = useRef(selectedDate);
   const recoveredDraftKeyRef = useRef<string | null>(null);
@@ -307,6 +316,9 @@ export function PitchDetailClient({
   const resetQuote = useCallback(() => {
     quoteAbortRef.current?.abort();
     quoteGuardRef.current.nextToken();
+    inFlightCheckoutRef.current = false;
+    setIsStartingCheckout(false);
+    setCheckoutNotice(null);
     setQuoteState({
       epoch: quoteSession.epoch,
       boundary: null,
@@ -1297,6 +1309,7 @@ export function PitchDetailClient({
       const token = quoteGuardRef.current.nextToken();
 
       const requestEpoch = quoteSession.epoch;
+      setCheckoutNotice(null);
       setQuoteState({
         epoch: requestEpoch,
         boundary: sessionBoundary,
@@ -1444,6 +1457,101 @@ export function PitchDetailClient({
           quote: null,
           error: null,
         };
+
+  const handleStartCheckout = useCallback(async () => {
+    const q = activeQuoteState.quote;
+    if (
+      inFlightCheckoutRef.current ||
+      authRole !== "player" ||
+      !canQuoteSelection ||
+      activeQuoteState.status !== "ready" ||
+      !q ||
+      selectedRange.length === 0
+    ) {
+      return;
+    }
+
+    const requestEpoch = quoteSession.epoch;
+    const requestBoundary = sessionBoundary;
+    const requestSelectionKey = currentSelectionKey;
+    const requestToken = quoteGuardRef.current.nextToken();
+
+    inFlightCheckoutRef.current = true;
+    setIsStartingCheckout(true);
+    setCheckoutNotice(null);
+
+    try {
+      const res = await createCheckoutAction({
+        locale,
+        pitchId: pitch.id,
+        operatingDate: selectedRange[0].operatingDate,
+        orderedSlotIds: selectedRange.map((s) => s.id),
+        reviewedQuote: {
+          currency: q.currency,
+          precision: q.precision,
+          totalMinorUnits: q.totalMinorUnits,
+          depositMinorUnits: q.depositMinorUnits,
+          remainingMinorUnits: q.remainingMinorUnits,
+          cancellationDeadlineHours: q.cancellationDeadlineHours,
+          slotPricesMinorUnits: q.slots
+            ? q.slots.map((item) => item.priceMinorUnits)
+            : [],
+        },
+      });
+
+      if (!quoteGuardRef.current.isCurrent(requestToken)) {
+        return;
+      }
+
+      if (res.status === "created" || res.status === "recovered") {
+        clearGuestSelectionDraft();
+        router.push(res.redirectPath);
+        return;
+      }
+
+      if (res.status === "review_changed") {
+        setQuoteState({
+          epoch: requestEpoch,
+          boundary: requestBoundary,
+          selectionKey: requestSelectionKey,
+          status: "ready",
+          quote: res.freshQuote,
+          error: null,
+        });
+        setCheckoutNotice({ kind: "review_changed" });
+        return;
+      }
+
+      if (res.status === "ambiguous") {
+        setCheckoutNotice({ kind: "ambiguous" });
+        return;
+      }
+
+      if (res.status === "error") {
+        setCheckoutNotice({ kind: "error", code: res.code });
+      }
+    } catch {
+      if (!quoteGuardRef.current.isCurrent(requestToken)) {
+        return;
+      }
+      setCheckoutNotice({ kind: "ambiguous" });
+    } finally {
+      inFlightCheckoutRef.current = false;
+      setIsStartingCheckout(false);
+    }
+  }, [
+    activeQuoteState.quote,
+    activeQuoteState.status,
+    authRole,
+    canQuoteSelection,
+    currentSelectionKey,
+    locale,
+    pitch.id,
+    quoteSession.epoch,
+    router,
+    selectedRange,
+    sessionBoundary,
+  ]);
 
   const showMobileSelectionBar =
     dialable &&
@@ -2347,9 +2455,13 @@ export function PitchDetailClient({
                       buildCurrentPitchAuthPath()
                     )}
                     onBeforeSignIn={() => {
-                      // P1-b: On explicit "Sign in again" after a 401 quote, persist ONLY
+                      // P1-b: On explicit "Sign in again" after a 401 quote/checkout, persist ONLY
                       // the minimal M08 selection draft (never quote, token, or account data).
-                      if (activeQuoteState.error?.code === "unauthorized") {
+                      if (
+                        activeQuoteState.error?.code === "unauthorized" ||
+                        (checkoutNotice?.kind === "error" &&
+                          checkoutNotice.code === "unauthorized")
+                      ) {
                         const draft = buildSelectionDraftInput();
                         if (draft) {
                           saveGuestSelectionDraft(draft);
@@ -2371,6 +2483,13 @@ export function PitchDetailClient({
                         simulateCurrentDayFail
                       );
                     }}
+                    onStartCheckout={
+                      authRole === "player" && canQuoteSelection
+                        ? () => void handleStartCheckout()
+                        : undefined
+                    }
+                    isStartingCheckout={isStartingCheckout}
+                    checkoutNotice={checkoutNotice}
                   />
                 )
               ) : authRole === "guest" ? (

@@ -17,7 +17,10 @@ export type OperationId =
   | "A42"
   | "A43"
   | "A44"
-  | "A45";
+  | "A45"
+  | "A46"
+  | "A47"
+  | "A48";
 
 export type PathParamsMap = {
   A01: undefined;
@@ -30,6 +33,9 @@ export type PathParamsMap = {
   A43: { readonly pitch: number };
   A44: { readonly pitch: number };
   A45: { readonly slot: number };
+  A46: { readonly slot: number };
+  A47: undefined;
+  A48: { readonly booking: number };
 };
 
 export interface OperationSpec<ID extends OperationId> {
@@ -231,6 +237,52 @@ export const OPERATION_ALLOWLIST: {
       }
       return ok(
         `/api/v1/player/slots/${encodeURIComponent(String(idRes.data))}/quote`
+      );
+    },
+  },
+  A46: {
+    id: "A46",
+    method: "POST",
+    access: "self",
+    routeTemplate: "/api/v1/player/slots/{slot}/checkout",
+    retryable: false, // Temporary hold creation MUST never auto-retry
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: (params) => {
+      const idRes = validatePositiveIntegerId(params?.slot, "slot");
+      if (!idRes.ok) {
+        return idRes;
+      }
+      return ok(
+        `/api/v1/player/slots/${encodeURIComponent(String(idRes.data))}/checkout`
+      );
+    },
+  },
+  A47: {
+    id: "A47",
+    method: "GET",
+    access: "self",
+    routeTemplate: "/api/v1/player/bookings",
+    retryable: false, // Private user-scoped bookings list (used for ambiguity reconciliation)
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: () => ok("/api/v1/player/bookings"),
+  },
+  A48: {
+    id: "A48",
+    method: "GET",
+    access: "self",
+    routeTemplate: "/api/v1/player/bookings/{booking}",
+    retryable: false, // Private user-scoped booking status read
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: (params) => {
+      const idRes = validatePositiveIntegerId(params?.booking, "booking");
+      if (!idRes.ok) {
+        return idRes;
+      }
+      return ok(
+        `/api/v1/player/bookings/${encodeURIComponent(String(idRes.data))}`
       );
     },
   },
