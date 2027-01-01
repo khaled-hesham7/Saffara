@@ -22,7 +22,10 @@ import {
   type SafeLogger,
 } from "./redact";
 
-export type QueryParamValue = string | number | boolean | null | undefined;
+export type QueryParamScalar = string | number | boolean | null | undefined;
+export type QueryParamValue =
+  | QueryParamScalar
+  | readonly (string | number | boolean)[];
 export type ValidatedQueryParams = Readonly<Record<string, QueryParamValue>>;
 
 export type FetchLike = (
@@ -135,7 +138,15 @@ function buildValidatedUrl(
       if (value === undefined || value === null || value === "") {
         continue;
       }
-      if (typeof value === "boolean") {
+      if (Array.isArray(value)) {
+        for (const entry of value) {
+          if (typeof entry === "boolean") {
+            url.searchParams.append(key, entry ? "1" : "0");
+          } else {
+            url.searchParams.append(key, String(entry));
+          }
+        }
+      } else if (typeof value === "boolean") {
         url.searchParams.set(key, value ? "1" : "0");
       } else {
         url.searchParams.set(key, String(value));

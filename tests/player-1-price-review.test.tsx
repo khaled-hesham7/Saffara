@@ -67,7 +67,8 @@ function makeSlot(
   endTime: string,
   onlinePrice = 260,
   operatingDate = "2027-01-01",
-  endActualDate = actualDate
+  endActualDate = actualDate,
+  currency = "EGP"
 ): ResolvedPlayingSlot {
   return {
     id,
@@ -82,18 +83,21 @@ function makeSlot(
     endTime,
     durationMinutes: 60,
     onlinePrice,
-    currency: "EGP",
+    currency,
     eligibility: "selectable",
   };
 }
 
-function makePayload(slots: ResolvedPlayingSlot[]): PlayingDateAvailabilityPayload {
+function makePayload(
+  slots: ResolvedPlayingSlot[],
+  playingDate = "2027-01-01"
+): PlayingDateAvailabilityPayload {
   return {
-    playingDate: "2027-01-01",
+    playingDate,
     pitch: { id: 1, name: "Stars 5-a-side" },
     coverageStatus: "complete",
     partialReasons: [],
-    requestedOperatingDates: ["2027-01-01"],
+    requestedOperatingDates: [playingDate],
     failedOperatingDates: [],
     skippedOperatingDates: [],
     slots,
@@ -168,17 +172,22 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
     quoteMock.mockResolvedValueOnce({
       ok: true,
       data: {
-        slotId: 340,
-        currency: "EGP",
-        precision: 2,
-        totalPrice: "260.00",
-        depositAmount: "50.00",
-        remainingAmount: "210.00",
-        totalMinorUnits: 26000,
-        depositMinorUnits: 5000,
-        remainingMinorUnits: 21000,
-        isFullPaymentDue: false,
-        cancellationDeadlineHours: 6,
+        ...baseQuote,
+        slotIds: [340],
+        periodCount: 1,
+        durationMinutes: 60,
+        hasGroupedBreakdown: true,
+        slots: [
+          {
+            id: 340,
+            operatingDate: "2027-01-01",
+            startTime: "23:00",
+            endTime: "00:00",
+            durationMinutes: 60,
+            price: "260.00",
+            priceMinorUnits: 26000,
+          },
+        ],
       },
     });
 
@@ -259,7 +268,48 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
     });
   });
 
-  it("for guests explains sign-in with M08 draft preservation, keeps phone open, and shows single-period fallback for 2+ slots", async () => {
+  it("for guests saves full selection on sign-in, and for active players sends ONE grouped quote for consecutive periods", async () => {
+    quoteMock.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        slotId: 339,
+        slotIds: [339, 340],
+        periodCount: 2,
+        durationMinutes: 120,
+        hasGroupedBreakdown: true,
+        currency: "EGP",
+        precision: 2,
+        totalPrice: "520.00",
+        depositAmount: "100.00",
+        remainingAmount: "420.00",
+        totalMinorUnits: 52000,
+        depositMinorUnits: 10000,
+        remainingMinorUnits: 42000,
+        isFullPaymentDue: false,
+        cancellationDeadlineHours: 6,
+        slots: [
+          {
+            id: 339,
+            operatingDate: "2027-01-01",
+            startTime: "22:00",
+            endTime: "23:00",
+            durationMinutes: 60,
+            price: "260.00",
+            priceMinorUnits: 26000,
+          },
+          {
+            id: 340,
+            operatingDate: "2027-01-01",
+            startTime: "23:00",
+            endTime: "00:00",
+            durationMinutes: 60,
+            price: "260.00",
+            priceMinorUnits: 26000,
+          },
+        ],
+      },
+    });
+
     const user = userEvent.setup();
     const { rerender } = render(
       <PitchDetailClient
@@ -276,12 +326,12 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
 
     const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
     await user.click(slots[0]);
-    expect(screen.getByText(/تسجيل الدخول مطلوب لمراجعة السعر الأونلاين|لمراجعة السعر الأونلاين وشروط العربون/)).toBeInTheDocument();
+    await user.click(slots[1]);
     const signInLink = screen.getByRole("link", { name: /سجّل دخولك لمراجعة السعر/ });
     fireEvent.click(signInLink);
-    expect(readGuestSelectionDraft()?.orderedSlotIds).toEqual([339]);
+    expect(readGuestSelectionDraft()?.orderedSlotIds).toEqual([339, 340]);
 
-    // Clean draft before rerendering as already-authenticated player testing multi-slot fallback
+    // Clean draft before rerendering as already-authenticated player testing grouped quote
     window.sessionStorage.clear();
     rerender(
       <PitchDetailClient
@@ -295,12 +345,229 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
         authRole="player"
       />
     );
-    const updatedSlots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
-    await user.click(updatedSlots[1]);
+    expect(quoteMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /^راجع السعر$/ }));
+
     await waitFor(() => {
-      expect(screen.getByText(/مراجعة السعر الأونلاين متاحة حالياً لفترة واحدة فقط/)).toBeInTheDocument();
+      const panel = document.getElementById("s04-price-review")!;
+      expect(panel.textContent).toContain("فترتان متتاليتان");
+      expect(panel.textContent).toContain("120 دقيقة");
+      expect(panel.textContent).toContain("520");
+      expect(panel.textContent).toContain("100");
+      expect(panel.textContent).toContain("420");
     });
-    expect(screen.queryByRole("button", { name: /راجع السعر/ })).not.toBeInTheDocument();
+
+    expect(quoteMock).toHaveBeenCalledTimes(1);
+    expect(quoteMock.mock.calls[0][0]).toBe(339);
+    expect(quoteMock.mock.calls[0][1]?.slotIds).toEqual([339, 340]);
+  });
+
+  it("handles older backend grouped_quote_unsupported honestly without displaying 1-period price as total", async () => {
+    quoteMock.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "grouped_quote_unsupported",
+        status: 422,
+        retryable: false,
+        retryAfterMs: null,
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot22, slot23])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+
+    const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+
+    await waitFor(() => {
+      const panel = document.getElementById("s04-price-review")!;
+      expect(panel.textContent).toMatch(/does not yet confirm multi-period quotes/i);
+      expect(panel.textContent).not.toMatch(/Server total/i);
+    });
+    expect(screen.getByRole("link", { name: /Call to confirm/i })).toBeInTheDocument();
+  });
+
+  it("keeps full selection intact on 422 conflict in the second period and flags individual changes even with same total", async () => {
+    quoteMock
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: "validation_error", status: 422, retryable: false, retryAfterMs: null },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          slotId: 339,
+          slotIds: [339, 340],
+          periodCount: 2,
+          durationMinutes: 120,
+          hasGroupedBreakdown: true,
+          currency: "EGP",
+          precision: 2,
+          totalPrice: "520.00",
+          depositAmount: "100.00",
+          remainingAmount: "420.00",
+          totalMinorUnits: 52000,
+          depositMinorUnits: 10000,
+          remainingMinorUnits: 42000,
+          isFullPaymentDue: false,
+          cancellationDeadlineHours: 6,
+          slots: [
+            { id: 339, operatingDate: "2027-01-01", startTime: "22:00", endTime: "23:00", durationMinutes: 60, price: "240.00", priceMinorUnits: 24000 },
+            { id: 340, operatingDate: "2027-01-01", startTime: "23:00", endTime: "00:00", durationMinutes: 60, price: "280.00", priceMinorUnits: 28000 },
+          ],
+        },
+      });
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot22, slot23])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+
+    const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+
+    await waitFor(() => {
+      const panel = document.getElementById("s04-price-review")!;
+      expect(panel.textContent).toMatch(/No period was removed automatically/i);
+      expect(panel.textContent).not.toMatch(/already booked/i);
+    });
+    // Both periods remain selected!
+    expect(slots[0]).toHaveAttribute("aria-pressed", "true");
+    expect(slots[1]).toHaveAttribute("aria-pressed", "true");
+
+    // Re-request quote by clearing and reselecting or clicking Refresh times -> retest item price change
+    await user.click(screen.getByRole("button", { name: /Change time/i }));
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+
+    await waitFor(() => {
+      const panel = document.getElementById("s04-price-review")!;
+      expect(panel.textContent).toMatch(/Individual period prices changed/i);
+      expect(panel.textContent).toMatch(/total amount stayed the same/i);
+      expect(panel.textContent).toContain("240");
+      expect(panel.textContent).toContain("280");
+    });
+  });
+
+  it("discards late in-flight grouped quote when second period changes and clears quote when same anchor expands", async () => {
+    const slot21 = makeSlot(338, "2027-01-01", "21:00", "22:00", 260, "2027-01-01", "2027-01-01");
+    let resolveLate!: (v: unknown) => void;
+    quoteMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLate = resolve; })
+    );
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot21, slot22, slot23])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+
+    const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    // Select [338, 339]
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+    expect(document.getElementById("s04-price-review")).toBeTruthy();
+
+    // Trim 2nd period (339) while in flight -> keeps same anchor 338!
+    await user.click(slots[1]);
+    resolveLate({
+      ok: true,
+      data: {
+        ...baseQuote,
+        slotId: 338,
+        slotIds: [338, 339],
+        periodCount: 2,
+        durationMinutes: 120,
+        hasGroupedBreakdown: true,
+        totalPrice: "520.00",
+        depositAmount: "100.00",
+        remainingAmount: "420.00",
+        totalMinorUnits: 52000,
+        depositMinorUnits: 10000,
+        remainingMinorUnits: 42000,
+        slots: [
+          { id: 338, operatingDate: "2027-01-01", startTime: "21:00", endTime: "22:00", durationMinutes: 60, price: "260.00", priceMinorUnits: 26000 },
+          { id: 339, operatingDate: "2027-01-01", startTime: "22:00", endTime: "23:00", durationMinutes: 60, price: "260.00", priceMinorUnits: 26000 },
+        ],
+      },
+    });
+
+    await waitFor(() => {
+      expect(document.getElementById("s04-price-review")).toBeNull();
+    });
+  });
+
+  it("blocks grouped quote across different operating dates while keeping range and phone open", async () => {
+    const overnightDifferentOp = makeSlot(
+      901,
+      "2027-01-02",
+      "00:00",
+      "01:00",
+      260,
+      "2027-01-02",
+      "2027-01-02"
+    );
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot23, overnightDifferentOp])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+
+    const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/span two different venue operating dates/i)
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /^Review price$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Call to confirm/i })).toBeInTheDocument();
     expect(quoteMock).not.toHaveBeenCalled();
   });
 
@@ -324,19 +591,7 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
       })
       .mockResolvedValueOnce({
         ok: true,
-        data: {
-          slotId: 340,
-          currency: "EGP",
-          precision: 2,
-          totalPrice: "260.00",
-          depositAmount: "50.00",
-          remainingAmount: "210.00",
-          totalMinorUnits: 26000,
-          depositMinorUnits: 5000,
-          remainingMinorUnits: 21000,
-          isFullPaymentDue: false,
-          cancellationDeadlineHours: 6,
-        },
+        data: baseQuote,
       });
 
     const user = userEvent.setup();
@@ -362,7 +617,6 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
       expect(panel.textContent).not.toMatch(/already booked/i);
     });
 
-    // Change time clears error panel; select again and load quote cleanly
     await user.click(screen.getAllByRole("button", { name: /Change time/i })[0]);
     expect(document.getElementById("s04-price-review")).toBeNull();
 
@@ -372,7 +626,6 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
       expect(document.getElementById("s04-price-review")?.textContent).toMatch(/210/);
     });
 
-    // Cross-tab signed_out immediately clears the open private quote!
     expect(receive).toBeTypeOf("function");
     const deliver = receive as unknown as (event: MessageEvent) => void;
     deliver(new MessageEvent("message", { data: { type: "signed_out" } }));
@@ -466,7 +719,6 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
       expect(document.getElementById("s04-price-review")).toBeNull();
     });
 
-    // Identity swap with role unchanged ("player" -> "player") must never reuse old quote
     quoteMock.mockResolvedValueOnce({ ok: true, data: baseQuote });
     rerender(
       <PitchDetailClient

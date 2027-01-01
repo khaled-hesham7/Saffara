@@ -1,5 +1,20 @@
+export interface ClientSlotQuoteItem {
+  readonly id: number;
+  readonly operatingDate: string;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly durationMinutes: number;
+  readonly price: string;
+  readonly priceMinorUnits: number;
+}
+
 export interface ClientSlotQuote {
   readonly slotId: number;
+  readonly slotIds: readonly number[];
+  readonly periodCount: number;
+  readonly durationMinutes: number | null;
+  readonly slots: readonly ClientSlotQuoteItem[] | null;
+  readonly hasGroupedBreakdown: boolean;
   readonly currency: string;
   readonly precision: number;
   readonly totalPrice: string;
@@ -18,6 +33,7 @@ export type QuoteClientErrorCode =
   | "invalid_request"
   | "not_found"
   | "validation_error"
+  | "grouped_quote_unsupported"
   | "rate_limited"
   | "timeout"
   | "network_error"
@@ -42,6 +58,7 @@ const VALID_ERROR_CODES = new Set<QuoteClientErrorCode>([
   "invalid_request",
   "not_found",
   "validation_error",
+  "grouped_quote_unsupported",
   "rate_limited",
   "timeout",
   "network_error",
@@ -50,11 +67,15 @@ const VALID_ERROR_CODES = new Set<QuoteClientErrorCode>([
   "upstream_error",
 ]);
 
-function isValidClientQuote(v: unknown, expectedSlotId: number): v is ClientSlotQuote {
+function isValidClientQuote(
+  v: unknown,
+  expectedSlotIds: readonly number[]
+): v is ClientSlotQuote {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const q = v as Record<string, unknown>;
-  return (
-    q.slotId === expectedSlotId &&
+  const isMulti = expectedSlotIds.length > 1;
+  const baseValid =
+    q.slotId === expectedSlotIds[0] &&
     typeof q.currency === "string" &&
     typeof q.precision === "number" &&
     typeof q.totalPrice === "string" &&
@@ -74,19 +95,79 @@ function isValidClientQuote(v: unknown, expectedSlotId: number): v is ClientSlot
     typeof q.isFullPaymentDue === "boolean" &&
     typeof q.cancellationDeadlineHours === "number" &&
     Number.isSafeInteger(q.cancellationDeadlineHours) &&
-    q.cancellationDeadlineHours >= 0
-  );
+    q.cancellationDeadlineHours >= 0;
+
+  if (!baseValid) return false;
+
+  // Accept legacy single-period shape (no grouped fields) ONLY for 1-period requests.
+  if (q.hasGroupedBreakdown === undefined && !isMulti) {
+    return true;
+  }
+
+  if (q.hasGroupedBreakdown === false && !isMulti) {
+    return q.periodCount === 1;
+  }
+
+  if (
+    q.hasGroupedBreakdown !== true ||
+    !Array.isArray(q.slotIds) ||
+    q.slotIds.length !== expectedSlotIds.length ||
+    q.periodCount !== expectedSlotIds.length ||
+    typeof q.durationMinutes !== "number" ||
+    !Number.isSafeInteger(q.durationMinutes) ||
+    q.durationMinutes <= 0 ||
+    !Array.isArray(q.slots) ||
+    q.slots.length !== expectedSlotIds.length
+  ) {
+    return false;
+  }
+
+  let sumMinor = 0;
+  let sumDuration = 0;
+  for (let i = 0; i < expectedSlotIds.length; i++) {
+    if (q.slotIds[i] !== expectedSlotIds[i]) return false;
+    const item = q.slots[i] as Record<string, unknown> | null;
+    if (
+      !item ||
+      item.id !== expectedSlotIds[i] ||
+      typeof item.operatingDate !== "string" ||
+      typeof item.startTime !== "string" ||
+      typeof item.endTime !== "string" ||
+      typeof item.durationMinutes !== "number" ||
+      !Number.isSafeInteger(item.durationMinutes) ||
+      item.durationMinutes <= 0 ||
+      typeof item.price !== "string" ||
+      typeof item.priceMinorUnits !== "number" ||
+      !Number.isSafeInteger(item.priceMinorUnits) ||
+      item.priceMinorUnits < 0
+    ) {
+      return false;
+    }
+    sumMinor += item.priceMinorUnits;
+    sumDuration += item.durationMinutes;
+  }
+
+  return sumMinor === q.totalMinorUnits && sumDuration === q.durationMinutes;
 }
 
 /**
  * Browser client helper calling the authenticated, uncached Next BFF route.
+ * Sends one grouped GET with `slot_ids[]` when reviewing multiple consecutive periods.
  * Never touches bearer tokens or calls Laravel directly.
  */
 export async function fetchSlotQuoteClient(
   slotId: number,
-  options?: { readonly signal?: AbortSignal }
+  options?: {
+    readonly slotIds?: readonly number[];
+    readonly signal?: AbortSignal;
+  }
 ): Promise<FetchSlotQuoteClientResult> {
-  if (!Number.isSafeInteger(slotId) || slotId <= 0) {
+  const orderedIds = options?.slotIds ? [...options.slotIds] : [slotId];
+  if (
+    orderedIds.length === 0 ||
+    orderedIds[0] !== slotId ||
+    orderedIds.length > 1440
+  ) {
     return {
       ok: false,
       error: {
@@ -97,10 +178,35 @@ export async function fetchSlotQuoteClient(
       },
     };
   }
+  const seen = new Set<number>();
+  for (const id of orderedIds) {
+    if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) {
+      return {
+        ok: false,
+        error: {
+          code: "invalid_request",
+          status: 400,
+          retryable: false,
+          retryAfterMs: null,
+        },
+      };
+    }
+    seen.add(id);
+  }
+
+  const basePath = `/api/player/slots/${encodeURIComponent(String(slotId))}/quote`;
+  let url = basePath;
+  if (orderedIds.length > 1) {
+    const params = new URLSearchParams();
+    for (const id of orderedIds) {
+      params.append("slot_ids[]", String(id));
+    }
+    url = `${basePath}?${params.toString()}`;
+  }
 
   let response: Response;
   try {
-    response = await fetch(`/api/player/slots/${encodeURIComponent(String(slotId))}/quote`, {
+    response = await fetch(url, {
       method: "GET",
       cache: "no-store",
       credentials: "same-origin",
@@ -139,7 +245,7 @@ export async function fetchSlotQuoteClient(
 
   if (response.ok && body && typeof body === "object" && (body as { ok?: unknown }).ok === true) {
     const data = (body as { data?: unknown }).data;
-    if (!isValidClientQuote(data, slotId)) {
+    if (!isValidClientQuote(data, orderedIds)) {
       return {
         ok: false,
         error: {

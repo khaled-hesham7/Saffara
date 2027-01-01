@@ -17,9 +17,22 @@ import type {
 } from "../client/quote-api";
 import { getPriceReviewCopy } from "../copy";
 
+export interface PriceReviewSlotItem {
+  readonly id: number;
+  readonly operatingDate: string;
+  readonly actualDate: string;
+  readonly endActualDate: string;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly durationMinutes: number;
+  readonly previousPrice: number | null | undefined;
+  readonly previousCurrency: string;
+}
+
 export interface PriceReviewSlotContext {
   readonly pitchName: string;
   readonly venueName: string | null;
+  readonly periodCount: number;
   readonly actualDate: string;
   readonly endActualDate: string;
   readonly operatingDate: string;
@@ -27,8 +40,9 @@ export interface PriceReviewSlotContext {
   readonly startTime: string;
   readonly endTime: string;
   readonly durationMinutes: number;
-  readonly previousPrice: number | null | undefined;
+  readonly previousTotalPrice: number | null | undefined;
   readonly previousCurrency: string;
+  readonly items: readonly PriceReviewSlotItem[];
 }
 
 export interface PriceReviewPanelProps {
@@ -64,11 +78,20 @@ function formatExactQuoteAmount(
   return `${decimalStr} ${currency}`;
 }
 
+interface ChangedItemNotice {
+  readonly id: number;
+  readonly windowLabel: string;
+  readonly oldFormatted: string;
+  readonly newFormatted: string;
+}
+
 /**
- * Integrated single-period price review card (Player 1).
- * - Displays exact server total, amount due at booking, remaining balance (0 valid),
- *   currency, and cancellation window (0 hours valid).
- * - Never holds the slot, creates a booking, starts payment, or exposes commissions.
+ * Integrated single- or grouped-period price review card (Player 1).
+ * - Displays exact server total, per-period breakdown (when > 1 period), amount due
+ *   at booking, remaining balance (0 valid), currency, and neutral cancellation window.
+ * - Flags both total changes AND individual item price changes (even if total is unchanged).
+ * - Keeps ONE clear "Change time" action and preserves visible phone fallback.
+ * - Never holds any slot, creates a booking, starts payment, or exposes commissions.
  */
 export function PriceReviewPanel({
   locale,
@@ -89,13 +112,14 @@ export function PriceReviewPanel({
       ? `${slot.pitchName} · ${slot.venueName}`
       : slot.pitchName;
 
-  // Detect exact price/currency change between the previously displayed slot estimate
-  // and the freshly returned server quote using minor-unit integer arithmetic.
-  let hasPriceChanged = false;
-  let previousFormatted = "";
-  let currentFormatted = "";
+  // Detect exact total AND per-period price/currency changes using minor-unit arithmetic.
+  let hasTotalChanged = false;
+  let previousTotalFormatted = "";
+  let currentTotalFormatted = "";
+  const changedItems: ChangedItemNotice[] = [];
+
   if (status === "ready" && quote) {
-    currentFormatted = formatExactQuoteAmount(
+    currentTotalFormatted = formatExactQuoteAmount(
       quote.totalPrice,
       quote.currency,
       locale,
@@ -103,16 +127,16 @@ export function PriceReviewPanel({
     );
     const prevCurr = slot.previousCurrency.trim().toUpperCase();
     if (
-      typeof slot.previousPrice === "number" &&
-      Number.isFinite(slot.previousPrice)
+      typeof slot.previousTotalPrice === "number" &&
+      Number.isFinite(slot.previousTotalPrice)
     ) {
       const prevScale = getCurrencyFractionDigits(prevCurr || quote.currency);
-      const prevParsed = parseExactDecimalInput(String(slot.previousPrice), {
+      const prevParsed = parseExactDecimalInput(String(slot.previousTotalPrice), {
         maxDecimals: Math.max(prevScale, quote.precision),
         allowNegative: false,
       });
-      previousFormatted = formatCurrency(
-        slot.previousPrice,
+      previousTotalFormatted = formatCurrency(
+        slot.previousTotalPrice,
         locale,
         prevCurr,
         prevScale
@@ -122,13 +146,72 @@ export function PriceReviewPanel({
         prevParsed.status !== "valid" ||
         prevParsed.minorUnits !== quote.totalMinorUnits
       ) {
-        hasPriceChanged = true;
+        hasTotalChanged = true;
+      }
+    }
+
+    if (quote.slots && quote.slots.length === slot.items.length) {
+      for (let i = 0; i < quote.slots.length; i++) {
+        const quotedItem = quote.slots[i];
+        const ctxItem = slot.items[i];
+        if (
+          typeof ctxItem.previousPrice === "number" &&
+          Number.isFinite(ctxItem.previousPrice)
+        ) {
+          const itemPrevCurr = ctxItem.previousCurrency.trim().toUpperCase();
+          const itemPrevScale = getCurrencyFractionDigits(
+            itemPrevCurr || quote.currency
+          );
+          const itemPrevParsed = parseExactDecimalInput(
+            String(ctxItem.previousPrice),
+            {
+              maxDecimals: Math.max(itemPrevScale, quote.precision),
+              allowNegative: false,
+            }
+          );
+          if (
+            itemPrevCurr !== quote.currency ||
+            itemPrevParsed.status !== "valid" ||
+            itemPrevParsed.minorUnits !== quotedItem.priceMinorUnits
+          ) {
+            changedItems.push({
+              id: quotedItem.id,
+              windowLabel: `${formatTime(quotedItem.startTime, locale, "player")} – ${formatTime(
+                quotedItem.endTime,
+                locale,
+                "player"
+              )}`,
+              oldFormatted: formatCurrency(
+                ctxItem.previousPrice,
+                locale,
+                itemPrevCurr,
+                itemPrevScale
+              ),
+              newFormatted: formatExactQuoteAmount(
+                quotedItem.price,
+                quote.currency,
+                locale,
+                quote.precision
+              ),
+            });
+          }
+        }
       }
     }
   }
 
   const slotRemoved =
     error?.code === "not_found" || error?.code === "validation_error";
+  const changedItemIds = new Set(changedItems.map((c) => c.id));
+  const showBreakdown =
+    status === "ready" &&
+    quote !== null &&
+    quote.slots !== null &&
+    quote.periodCount > 1;
+  const totalDuration =
+    status === "ready" && quote?.durationMinutes
+      ? quote.durationMinutes
+      : slot.durationMinutes;
 
   return (
     <section
@@ -157,11 +240,24 @@ export function PriceReviewPanel({
       {/* Period & Venue context — stacked rows for narrow side panels and mobile */}
       <dl className="grid grid-cols-1 gap-2.5 rounded-[0.75rem] bg-[var(--sf-canvas)] p-3">
         <div>
-          <dt className="text-[11px] text-[var(--sf-text-secondary)]">{copy.pitchLabel}</dt>
+          <dt className="text-[11px] text-[var(--sf-text-secondary)]">
+            {copy.pitchLabel}
+          </dt>
           <dd className="mt-0.5 text-xs font-bold leading-snug text-[var(--sf-text)]">
             <MixedTitle text={pitchDisplay} />
           </dd>
         </div>
+
+        {slot.periodCount > 1 ? (
+          <div>
+            <dt className="text-[11px] text-[var(--sf-text-secondary)]">
+              {copy.periodsCountLabel}
+            </dt>
+            <dd className="mt-0.5 font-bold text-[var(--sf-action)]">
+              {copy.formatPeriodsCount(slot.periodCount)}
+            </dd>
+          </div>
+        ) : null}
 
         <div>
           <dt className="text-[11px] text-[var(--sf-text-secondary)]">
@@ -186,7 +282,9 @@ export function PriceReviewPanel({
         </div>
 
         <div>
-          <dt className="text-[11px] text-[var(--sf-text-secondary)]">{copy.timeLabel}</dt>
+          <dt className="text-[11px] text-[var(--sf-text-secondary)]">
+            {copy.timeLabel}
+          </dt>
           <dd className="mt-0.5 font-bold leading-snug text-[var(--sf-text)]">
             <bdi dir="ltr" className="sf-tabular">
               {formatTime(slot.startTime, locale, "player")} –{" "}
@@ -195,7 +293,7 @@ export function PriceReviewPanel({
             <span className="font-semibold text-[var(--sf-text-secondary)]">
               {" · "}
               <span className="sf-tabular">
-                {slot.durationMinutes} {copy.minutesUnit}
+                {totalDuration} {copy.minutesUnit}
               </span>
             </span>
           </dd>
@@ -238,7 +336,7 @@ export function PriceReviewPanel({
               >
                 {copy.signInAgainCta}
               </Link>
-            ) : slotRemoved ? (
+            ) : error.code === "grouped_quote_unsupported" ? null : slotRemoved ? (
               <Button
                 type="button"
                 className="min-h-[38px] px-3.5 text-xs"
@@ -262,12 +360,100 @@ export function PriceReviewPanel({
 
       {status === "ready" && quote ? (
         <div className="space-y-3">
-          {hasPriceChanged ? (
+          {hasTotalChanged ? (
             <InlineAlert
               tone="warning"
               title={copy.priceChangedTitle}
-              description={copy.priceChangedBody(previousFormatted, currentFormatted)}
+              description={copy.priceChangedBody(
+                previousTotalFormatted,
+                currentTotalFormatted
+              )}
             />
+          ) : null}
+
+          {changedItems.length > 0 ? (
+            <InlineAlert
+              tone="warning"
+              title={copy.itemPricesChangedTitle}
+              description={
+                hasTotalChanged
+                  ? changedItems
+                      .map((c) =>
+                        copy.itemPriceChangedDetail(
+                          c.windowLabel,
+                          c.oldFormatted,
+                          c.newFormatted
+                        )
+                      )
+                      .join(" · ")
+                  : `${copy.itemPricesChangedSameTotalBody} ${changedItems
+                      .map((c) =>
+                        copy.itemPriceChangedDetail(
+                          c.windowLabel,
+                          c.oldFormatted,
+                          c.newFormatted
+                        )
+                      )
+                      .join(" · ")}`
+              }
+            />
+          ) : null}
+
+          {showBreakdown && quote.slots ? (
+            <div className="space-y-1.5 rounded-[0.75rem] border border-[var(--sf-divider)] bg-[var(--sf-canvas)] p-2.5">
+              <p className="text-[11px] font-bold text-[var(--sf-text-secondary)]">
+                {copy.breakdownHeading}
+              </p>
+              <ul className="divide-y divide-[var(--sf-divider)]">
+                {quote.slots.map((item, idx) => {
+                  const ctxItem = slot.items[idx];
+                  const itemChanged = changedItemIds.has(item.id);
+                  return (
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0.5 last:pb-0.5"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="block font-bold text-[var(--sf-text)]">
+                          <bdi dir="ltr" className="sf-tabular">
+                            {formatTime(item.startTime, locale, "player")} –{" "}
+                            {formatTime(item.endTime, locale, "player")}
+                          </bdi>
+                        </span>
+                        <span className="block text-[10.5px] text-[var(--sf-text-secondary)]">
+                          {formatDate(ctxItem?.actualDate ?? item.operatingDate, locale, {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                            numberingSystem: "latn",
+                          })}
+                          {" · "}
+                          <span className="sf-tabular">
+                            {item.durationMinutes} {copy.minutesUnit}
+                          </span>
+                        </span>
+                      </div>
+                      <span
+                        className={`sf-bidi-isolate sf-tabular shrink-0 font-bold ${
+                          itemChanged
+                            ? "text-[var(--sf-warning)]"
+                            : "text-[var(--sf-text)]"
+                        }`}
+                      >
+                        <bdi dir="ltr">
+                          {formatExactQuoteAmount(
+                            item.price,
+                            quote.currency,
+                            locale,
+                            quote.precision
+                          )}
+                        </bdi>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ) : null}
 
           {quote.isFullPaymentDue ? (
@@ -327,14 +513,18 @@ export function PriceReviewPanel({
             </div>
 
             <div className="flex items-center justify-between gap-3 px-3 py-2">
-              <dt className="text-[var(--sf-text-secondary)]">{copy.currencyLabel}</dt>
+              <dt className="text-[var(--sf-text-secondary)]">
+                {copy.currencyLabel}
+              </dt>
               <dd className="font-mono text-xs font-bold text-[var(--sf-text)]">
                 {quote.currency}
               </dd>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-              <dt className="text-[var(--sf-text-secondary)]">{copy.cancellationLabel}</dt>
+              <dt className="text-[var(--sf-text-secondary)]">
+                {copy.cancellationLabel}
+              </dt>
               <dd className="font-bold text-[var(--sf-text)]">
                 {quote.cancellationDeadlineHours === 0
                   ? copy.cancellationZero

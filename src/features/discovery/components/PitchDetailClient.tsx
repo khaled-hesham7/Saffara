@@ -281,14 +281,14 @@ export function PitchDetailClient({
   const [quoteState, setQuoteState] = useState<{
     readonly epoch: number;
     readonly boundary: string | null;
-    readonly slotId: number | null;
+    readonly selectionKey: string | null;
     readonly status: "idle" | "loading" | "ready" | "error";
     readonly quote: ClientSlotQuote | null;
     readonly error: ClientQuoteError | null;
   }>({
     epoch: 0,
     boundary: null,
-    slotId: null,
+    selectionKey: null,
     status: "idle",
     quote: null,
     error: null,
@@ -310,7 +310,7 @@ export function PitchDetailClient({
     setQuoteState({
       epoch: quoteSession.epoch,
       boundary: null,
-      slotId: null,
+      selectionKey: null,
       status: "idle",
       quote: null,
       error: null,
@@ -1239,16 +1239,57 @@ export function PitchDetailClient({
     }
   };
 
+  const currentSelectionKey = useMemo(
+    () =>
+      selectedRange
+        .map(
+          (item) =>
+            `${item.id}@${item.operatingDate}:${item.actualDate}-${item.endActualDate}:${item.startTime}-${item.endTime}`
+        )
+        .join("|"),
+    [selectedRange]
+  );
+
+  const canQuoteSelection =
+    isSelectionVerifiedAndCallReady &&
+    rangeSummary !== null &&
+    selectedRange.length >= 1 &&
+    selectedRange.length <= 1440 &&
+    rangeSummary.distinctOperatingDates.length === 1;
+
+  const hasDifferentOperatingDates =
+    isSelectionVerifiedAndCallReady &&
+    rangeSummary !== null &&
+    selectedRange.length > 1 &&
+    rangeSummary.distinctOperatingDates.length > 1;
+
+  const hasRangeTooLarge =
+    isSelectionVerifiedAndCallReady && selectedRange.length > 1440;
+
   const handleRequestQuote = useCallback(
-    async (slotId: number) => {
+    async (requestedSnapshot: readonly SlotRangeSnapshotItem[]) => {
       if (
         authRole !== "player" ||
         !isSelectionVerifiedAndCallReady ||
-        selectedRange.length !== 1 ||
-        selectedRange[0].id !== slotId
+        requestedSnapshot.length === 0 ||
+        requestedSnapshot.length > 1440
       ) {
         return;
       }
+      const distinctOps = new Set(requestedSnapshot.map((s) => s.operatingDate));
+      if (distinctOps.size !== 1) {
+        return;
+      }
+
+      const orderedIds = requestedSnapshot.map((s) => s.id);
+      const anchorSlotId = orderedIds[0];
+      const requestSelectionKey = requestedSnapshot
+        .map(
+          (item) =>
+            `${item.id}@${item.operatingDate}:${item.actualDate}-${item.endActualDate}:${item.startTime}-${item.endTime}`
+        )
+        .join("|");
+
       quoteAbortRef.current?.abort();
       const controller = new AbortController();
       quoteAbortRef.current = controller;
@@ -1258,23 +1299,90 @@ export function PitchDetailClient({
       setQuoteState({
         epoch: requestEpoch,
         boundary: sessionBoundary,
-        slotId,
+        selectionKey: requestSelectionKey,
         status: "loading",
         quote: null,
         error: null,
       });
       try {
-        const res = await fetchSlotQuoteClient(slotId, {
+        const res = await fetchSlotQuoteClient(anchorSlotId, {
+          slotIds: orderedIds.length > 1 ? orderedIds : undefined,
           signal: controller.signal,
         });
         if (!quoteGuardRef.current.isCurrent(token)) {
           return;
         }
         if (res.ok) {
+          // Verify every returned grouped item against the EXACT requested selection
+          if (orderedIds.length > 1) {
+            const items = res.data.slots;
+            const normClock = (c: string) => c.trim().slice(0, 5);
+            const itemsMatch =
+              res.data.hasGroupedBreakdown &&
+              items !== null &&
+              items.length === requestedSnapshot.length &&
+              items.every((item, idx) => {
+                const expected = requestedSnapshot[idx];
+                const expectedBounds = getSlotInstantBounds(expected.slot);
+                return (
+                  item.id === expected.id &&
+                  item.operatingDate === expected.operatingDate &&
+                  normClock(item.startTime) === normClock(expected.startTime) &&
+                  normClock(item.endTime) === normClock(expected.endTime) &&
+                  (!expectedBounds ||
+                    item.durationMinutes === expectedBounds.durationMinutes)
+                );
+              });
+            if (!itemsMatch) {
+              setQuoteState({
+                epoch: requestEpoch,
+                boundary: sessionBoundary,
+                selectionKey: requestSelectionKey,
+                status: "error",
+                quote: null,
+                error: {
+                  code: "malformed_response",
+                  status: 502,
+                  retryable: false,
+                  retryAfterMs: null,
+                },
+              });
+              return;
+            }
+          } else if (res.data.slots && res.data.slots.length === 1) {
+            const item = res.data.slots[0];
+            const expected = requestedSnapshot[0];
+            const expectedBounds = getSlotInstantBounds(expected.slot);
+            const normClock = (c: string) => c.trim().slice(0, 5);
+            if (
+              item.id !== expected.id ||
+              item.operatingDate !== expected.operatingDate ||
+              normClock(item.startTime) !== normClock(expected.startTime) ||
+              normClock(item.endTime) !== normClock(expected.endTime) ||
+              (expectedBounds &&
+                item.durationMinutes !== expectedBounds.durationMinutes)
+            ) {
+              setQuoteState({
+                epoch: requestEpoch,
+                boundary: sessionBoundary,
+                selectionKey: requestSelectionKey,
+                status: "error",
+                quote: null,
+                error: {
+                  code: "malformed_response",
+                  status: 502,
+                  retryable: false,
+                  retryAfterMs: null,
+                },
+              });
+              return;
+            }
+          }
+
           setQuoteState({
             epoch: requestEpoch,
             boundary: sessionBoundary,
-            slotId,
+            selectionKey: requestSelectionKey,
             status: "ready",
             quote: res.data,
             error: null,
@@ -1283,7 +1391,7 @@ export function PitchDetailClient({
           setQuoteState({
             epoch: requestEpoch,
             boundary: sessionBoundary,
-            slotId,
+            selectionKey: requestSelectionKey,
             status: "error",
             quote: null,
             error: res.error,
@@ -1299,7 +1407,7 @@ export function PitchDetailClient({
         setQuoteState({
           epoch: requestEpoch,
           boundary: sessionBoundary,
-          slotId,
+          selectionKey: requestSelectionKey,
           status: "error",
           quote: null,
           error: {
@@ -1315,26 +1423,22 @@ export function PitchDetailClient({
       authRole,
       isSelectionVerifiedAndCallReady,
       quoteSession.epoch,
-      selectedRange,
       sessionBoundary,
     ]
   );
 
-  const singleVerifiedSlot =
-    isSelectionVerifiedAndCallReady && selectedRange.length === 1
-      ? selectedRange[0]
-      : null;
   const activeQuoteState =
     authRole === "player" &&
-    singleVerifiedSlot !== null &&
+    canQuoteSelection &&
+    currentSelectionKey.length > 0 &&
     quoteState.epoch === quoteSession.epoch &&
     quoteState.boundary === sessionBoundary &&
-    quoteState.slotId === singleVerifiedSlot.id
+    quoteState.selectionKey === currentSelectionKey
       ? quoteState
       : {
           epoch: quoteSession.epoch,
           boundary: null,
-          slotId: null,
+          selectionKey: null,
           status: "idle" as const,
           quote: null,
           error: null,
@@ -2186,14 +2290,14 @@ export function PitchDetailClient({
               </p>
             )}
 
-            {/* Player 1 — Single-period online price review (never auto-prefetched, zero writes) */}
-            {singleVerifiedSlot && rangeSummary ? (
+            {/* Player 1 — Single- or grouped-period online price review (never auto-prefetched, zero writes) */}
+            {canQuoteSelection && rangeSummary ? (
               authRole === "player" ? (
                 activeQuoteState.status === "idle" ? (
                   <Button
                     type="button"
                     className="min-h-[44px] w-full text-sm font-bold"
-                    onClick={() => void handleRequestQuote(singleVerifiedSlot.id)}
+                    onClick={() => void handleRequestQuote(selectedRange)}
                   >
                     {priceCopy.reviewPriceCta}
                   </Button>
@@ -2203,16 +2307,35 @@ export function PitchDetailClient({
                     slot={{
                       pitchName: pitch.name,
                       venueName: pitch.venue.name,
-                      actualDate: singleVerifiedSlot.actualDate,
-                      endActualDate: singleVerifiedSlot.endActualDate,
-                      operatingDate: singleVerifiedSlot.operatingDate,
-                      isOvernightRollover: singleVerifiedSlot.isOvernightRollover,
-                      startTime: singleVerifiedSlot.startTime,
-                      endTime: singleVerifiedSlot.endTime,
+                      periodCount: selectedRange.length,
+                      actualDate: rangeSummary.startActualDate,
+                      endActualDate: rangeSummary.endActualDate,
+                      operatingDate: selectedRange[0].operatingDate,
+                      isOvernightRollover: selectedRange.some(
+                        (item) => item.isOvernightRollover
+                      ),
+                      startTime: rangeSummary.startTime,
+                      endTime: rangeSummary.endTime,
                       durationMinutes: rangeSummary.totalDurationMinutes,
-                      previousPrice: singleVerifiedSlot.onlinePrice,
+                      previousTotalPrice:
+                        rangeSummary.totalPriceState === "exact"
+                          ? rangeSummary.totalOnlinePrice
+                          : null,
                       previousCurrency:
-                        singleVerifiedSlot.currency ?? pitch.currency ?? "EGP",
+                        rangeSummary.currency ?? pitch.currency ?? "EGP",
+                      items: selectedRange.map((item) => ({
+                        id: item.id,
+                        operatingDate: item.operatingDate,
+                        actualDate: item.actualDate,
+                        endActualDate: item.endActualDate,
+                        startTime: item.startTime,
+                        endTime: item.endTime,
+                        durationMinutes:
+                          getSlotInstantBounds(item.slot)?.durationMinutes ?? 60,
+                        previousPrice: item.onlinePrice,
+                        previousCurrency:
+                          item.currency ?? pitch.currency ?? "EGP",
+                      })),
                     }}
                     status={activeQuoteState.status}
                     quote={activeQuoteState.quote}
@@ -2235,7 +2358,7 @@ export function PitchDetailClient({
                       persistActiveGuestSelection();
                     }}
                     onRefreshQuote={() =>
-                      void handleRequestQuote(singleVerifiedSlot.id)
+                      void handleRequestQuote(selectedRange)
                     }
                     onChangeTime={handleClearSelection}
                     onRefreshTimes={() => {
@@ -2269,8 +2392,13 @@ export function PitchDetailClient({
               ) : (
                 <InlineAlert tone="info" title={priceCopy.nonPlayerNotice} />
               )
-            ) : isSelectionVerifiedAndCallReady && selectedRange.length > 1 ? (
-              <InlineAlert tone="info" title={priceCopy.multiSlotNotice} />
+            ) : hasDifferentOperatingDates ? (
+              <InlineAlert
+                tone="info"
+                title={priceCopy.differentOperatingDatesNotice}
+              />
+            ) : hasRangeTooLarge ? (
+              <InlineAlert tone="info" title={priceCopy.rangeTooLargeNotice} />
             ) : null}
 
             {dialable && pitch.venue.phone ? (
@@ -2309,7 +2437,9 @@ export function PitchDetailClient({
                   <InlineAlert tone="info" title={dialNotice} />
                 ) : null}
 
-                {authRole === "guest" && selectedRange.length > 1 ? (
+                {authRole === "guest" &&
+                selectedRange.length > 1 &&
+                !canQuoteSelection ? (
                   <Link
                     href={buildAuthHref(locale, "login", buildCurrentPitchAuthPath())}
                     onClick={() => persistActiveGuestSelection()}

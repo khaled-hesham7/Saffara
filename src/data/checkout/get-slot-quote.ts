@@ -1,6 +1,8 @@
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import {
   fetchSlotQuote,
+  validateQuoteSlotSelection,
+  type ExpectedQuoteSlot,
   type PlayerSlotQuote,
 } from "@/features/checkout/adapters/quote-adapter";
 import { createApiError, err, type Result } from "@/lib/results";
@@ -8,23 +10,26 @@ import { assertServerOnly } from "@/server/assert-server";
 import { resolveServerApiConfig } from "@/server/env";
 import { readServerSession } from "@/server/session";
 
+export type QuoteErrorCode =
+  | "unauthorized"
+  | "forbidden"
+  | "invalid_request"
+  | "not_found"
+  | "validation_error"
+  | "grouped_quote_unsupported"
+  | "rate_limited"
+  | "timeout"
+  | "network_error"
+  | "malformed_response"
+  | "config_error"
+  | "upstream_error";
+
 export type QuoteReadOutcome =
   | { readonly ok: true; readonly data: PlayerSlotQuote }
   | {
       readonly ok: false;
       readonly error: {
-        readonly code:
-          | "unauthorized"
-          | "forbidden"
-          | "invalid_request"
-          | "not_found"
-          | "validation_error"
-          | "rate_limited"
-          | "timeout"
-          | "network_error"
-          | "malformed_response"
-          | "config_error"
-          | "upstream_error";
+        readonly code: QuoteErrorCode;
         readonly status: number;
         readonly retryable: boolean;
         readonly retryAfterMs: number | null;
@@ -46,6 +51,8 @@ function mapErrorStatus(code: string, upstreamStatus: number | null): number {
       return 404;
     case "validation_error":
       return 422;
+    case "grouped_quote_unsupported":
+      return 422;
     case "rate_limited":
       return 429;
     case "timeout":
@@ -60,6 +67,7 @@ function mapErrorStatus(code: string, upstreamStatus: number | null): number {
 /**
  * Private, uncached server-only reader for Player 1 (`GET /api/v1/player/slots/{slot}/quote`).
  *
+ * - Supports both single-period and grouped consecutive-period selections (`slot_ids[]`).
  * - Strictly requires a server-verified active player session via A04 (`getCurrentUser`).
  * - Never accepts or forwards `subscription_checkout` credentials.
  * - Never uses shared caches or cache tags.
@@ -67,11 +75,16 @@ function mapErrorStatus(code: string, upstreamStatus: number | null): number {
  */
 export async function getSlotQuote(
   slotId: number,
-  options?: { readonly signal?: AbortSignal }
+  options?: {
+    readonly slotIds?: readonly number[];
+    readonly expectedSlots?: readonly ExpectedQuoteSlot[];
+    readonly signal?: AbortSignal;
+  }
 ): Promise<QuoteReadOutcome> {
   assertServerOnly("src/data/checkout/get-slot-quote.ts");
 
-  if (!Number.isSafeInteger(slotId) || slotId <= 0) {
+  const selectionRes = validateQuoteSlotSelection(slotId, options?.slotIds);
+  if (!selectionRes.ok) {
     return {
       ok: false,
       error: {
@@ -82,6 +95,7 @@ export async function getSlotQuote(
       },
     };
   }
+  const slotIds = selectionRes.data;
 
   const userState = await getCurrentUser();
   if (userState.status === "anonymous" || userState.status === "expired") {
@@ -148,9 +162,11 @@ export async function getSlotQuote(
     };
   }
 
-  const result: Result<PlayerSlotQuote> = await fetchSlotQuote(slotId, session.t, {
+  const result: Result<PlayerSlotQuote> = await fetchSlotQuote(slotIds[0], session.t, {
     config: configRes.data,
     signal: options?.signal,
+    expectedSlotIds: slotIds,
+    expectedSlots: options?.expectedSlots,
   });
 
   if (result.ok) {
@@ -158,26 +174,32 @@ export async function getSlotQuote(
   }
 
   const rawCode = result.error.code;
-  const safeCode =
-    rawCode === "invalid_response"
-      ? "malformed_response"
-      : rawCode === "unauthorized" ||
-        rawCode === "forbidden" ||
-        rawCode === "invalid_request" ||
-        rawCode === "not_found" ||
-        rawCode === "validation_error" ||
-        rawCode === "rate_limited" ||
-        rawCode === "timeout" ||
-        rawCode === "network_error" ||
-        rawCode === "config_error"
-      ? rawCode
-      : "upstream_error";
+  const isLegacyMultiMismatch =
+    slotIds.length > 1 &&
+    rawCode === "invalid_response" &&
+    result.error.message.toLowerCase().includes("legacy single-period");
+
+  const safeCode: QuoteErrorCode = isLegacyMultiMismatch
+    ? "grouped_quote_unsupported"
+    : rawCode === "invalid_response"
+    ? "malformed_response"
+    : rawCode === "unauthorized" ||
+      rawCode === "forbidden" ||
+      rawCode === "invalid_request" ||
+      rawCode === "not_found" ||
+      rawCode === "validation_error" ||
+      rawCode === "rate_limited" ||
+      rawCode === "timeout" ||
+      rawCode === "network_error" ||
+      rawCode === "config_error"
+    ? rawCode
+    : "upstream_error";
 
   return {
     ok: false,
     error: {
       code: safeCode,
-      status: mapErrorStatus(safeCode, result.error.status),
+      status: isLegacyMultiMismatch ? 422 : mapErrorStatus(safeCode, result.error.status),
       retryable:
         safeCode === "network_error" ||
         safeCode === "timeout" ||
