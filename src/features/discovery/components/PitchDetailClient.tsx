@@ -331,14 +331,15 @@ export function PitchDetailClient({
     quoteGuardRef.current.nextToken();
   }, [authRole, sessionBoundary]);
 
-  // Discard any in-flight or displayed private quote immediately when another tab signs out
+  // Discard any in-flight or displayed private quote immediately when another tab
+  // signs out OR signs in (without clearing intentional M08 guest drafts on signed_in).
   useEffect(() => {
     if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
       return;
     }
     const ch = new BroadcastChannel("suffara_auth_events");
     ch.onmessage = (evt) => {
-      if (evt?.data?.type === "signed_out") {
+      if (evt?.data?.type === "signed_out" || evt?.data?.type === "signed_in") {
         resetQuote();
       }
     };

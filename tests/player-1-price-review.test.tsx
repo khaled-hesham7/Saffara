@@ -168,6 +168,152 @@ describe("Player 1 — Price review UI integration on PitchDetailClient", () => 
     expect(pricePanel()).not.toMatch(/210/);
   });
 
+  it.each(["shown","pending"] as const)("clears %s quote on signed_in with the same player role", async (mode) => {
+    let receive: ((event: MessageEvent) => void) | null = null;
+    vi.stubGlobal("BroadcastChannel", class {
+      set onmessage(fn: ((event: MessageEvent) => void) | null) { receive = fn; }
+      postMessage() {}
+      close() {}
+    });
+    let resolveLate!: (response: unknown) => void;
+    if (mode === "pending") {
+      quoteMock.mockImplementationOnce(() => new Promise(resolve => { resolveLate=resolve; }));
+    } else {
+      quoteMock.mockResolvedValueOnce({ok:true,data:baseQuote});
+    }
+    const {view}=await request();
+    if (mode==="shown") expect(pricePanel()).toMatch(/210/);
+    expect(quoteMock).toHaveBeenCalledTimes(1);
+    expect(receive).toBeTypeOf("function");
+    const deliver=receive as unknown as (event: MessageEvent) => void;
+    deliver(new MessageEvent("message",{data:{type:"signed_in"}}));
+    view.rerender(renderPitch("player"));
+    if(mode==="pending") resolveLate({ok:true,data:baseQuote});
+    await waitFor(()=>expect(document.getElementById("s04-price-review")===null).toBe(true));
+    expect(quoteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves multi-period selection and guest draft on signed_in, allows fresh review, and blocks delayed old quote from overwriting newer quote", async () => {
+    let receive: ((event: MessageEvent) => void) | null = null;
+    vi.stubGlobal("BroadcastChannel", class {
+      set onmessage(fn: ((event: MessageEvent) => void) | null) { receive = fn; }
+      postMessage() {}
+      close() {}
+    });
+
+    const groupedOld = {
+      slotId: 339,
+      slotIds: [339, 340],
+      periodCount: 2,
+      durationMinutes: 120,
+      hasGroupedBreakdown: true,
+      currency: "EGP",
+      precision: 2,
+      totalPrice: "520.00",
+      depositAmount: "100.00",
+      remainingAmount: "420.00",
+      totalMinorUnits: 52000,
+      depositMinorUnits: 10000,
+      remainingMinorUnits: 42000,
+      isFullPaymentDue: false,
+      cancellationDeadlineHours: 6,
+      slots: [
+        { id: 339, operatingDate: "2027-01-01", startTime: "22:00", endTime: "23:00", durationMinutes: 60, price: "260.00", priceMinorUnits: 26000 },
+        { id: 340, operatingDate: "2027-01-01", startTime: "23:00", endTime: "00:00", durationMinutes: 60, price: "260.00", priceMinorUnits: 26000 },
+      ],
+    };
+    const groupedNew = {
+      ...groupedOld,
+      totalPrice: "540.00",
+      depositAmount: "120.00",
+      remainingAmount: "420.00",
+      totalMinorUnits: 54000,
+      depositMinorUnits: 12000,
+      remainingMinorUnits: 42000,
+      slots: [
+        { ...groupedOld.slots[0], price: "270.00", priceMinorUnits: 27000 },
+        { ...groupedOld.slots[1], price: "270.00", priceMinorUnits: 27000 },
+      ],
+    };
+
+    let resolveOld!: (value: unknown) => void;
+    quoteMock
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce({ ok: true, data: groupedNew });
+
+    // First verify guest draft is NOT cleared by signed_in
+    const user = userEvent.setup();
+    const guestView = render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot22, slot23])}
+        initialSlotsError={null}
+        source="live"
+        authRole="guest"
+      />
+    );
+    const guestSlots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(guestSlots[0]);
+    const guestLink = screen.getByRole("link", { name: /Sign in to review price/i });
+    guestLink.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(guestLink);
+    expect(readGuestSelectionDraft()?.orderedSlotIds).toEqual([339]);
+    const deliverGuest = receive as unknown as (event: MessageEvent) => void;
+    deliverGuest(new MessageEvent("message", { data: { type: "signed_in" } }));
+    expect(readGuestSelectionDraft()?.orderedSlotIds).toEqual([339]);
+    guestView.unmount();
+    window.sessionStorage.clear();
+
+    // Now test active player multi-period selection across signed_in
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-01"
+        todayIsoDate="2026-12-30"
+        initialAvailability={makePayload([slot22, slot23])}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+    const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+    expect(quoteMock).toHaveBeenCalledTimes(1);
+
+    const deliver = receive as unknown as (event: MessageEvent) => void;
+    deliver(new MessageEvent("message", { data: { type: "signed_in" } }));
+
+    await waitFor(() => {
+      expect(document.getElementById("s04-price-review")).toBeNull();
+    });
+    // Both periods remain selected!
+    expect(slots[0]).toHaveAttribute("aria-pressed", "true");
+    expect(slots[1]).toHaveAttribute("aria-pressed", "true");
+
+    // Start a fresh explicit quote AFTER signed_in
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+    await waitFor(() => {
+      expect(document.getElementById("s04-price-review")?.textContent).toContain("540");
+    });
+
+    // Delayed pre-signed_in response resolves now -> must NEVER overwrite 540/120!
+    resolveOld({ ok: true, data: groupedOld });
+    await waitFor(() => {
+      const text = document.getElementById("s04-price-review")?.textContent ?? "";
+      expect(text).toMatch(/Server totalEGP\s*540/);
+      expect(text).toMatch(/Due at bookingEGP\s*120/);
+      expect(text).not.toMatch(/Server totalEGP\s*520/);
+      expect(text).not.toMatch(/Due at bookingEGP\s*100/);
+    });
+    expect(quoteMock).toHaveBeenCalledTimes(2);
+  });
+
   it("never auto-prefetches quote, loads partial/overnight breakdown on click, and states no hold/booking/payment", async () => {
     quoteMock.mockResolvedValueOnce({
       ok: true,
