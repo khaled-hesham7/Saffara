@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import userEvent from "@testing-library/user-event";
@@ -547,5 +547,317 @@ describe("Player 2 — Checkout action & BookingStatusClient UI", () => {
     });
     expect(fetchBookingsPageMock).toHaveBeenCalledTimes(1);
     expect(checkoutActionMock).toHaveBeenCalledTimes(1);
+  });
+
+  // ── P2-G / P2-H / P2-I follow-up regression tests ──────────────────────────
+
+  async function startSingleReview(locale: "en" | "ar" = "en", deposit = 50) {
+    const quote = {
+      ...GROUPED_QUOTE,
+      slotIds: [3],
+      periodCount: 1,
+      durationMinutes: 60,
+      totalPrice: "260.00",
+      totalMinorUnits: 26000,
+      depositAmount: deposit.toFixed(2),
+      depositMinorUnits: deposit * 100,
+      remainingAmount: (260 - deposit).toFixed(2),
+      remainingMinorUnits: (260 - deposit) * 100,
+      slots: [GROUPED_QUOTE.slots[0]],
+    };
+    quoteMock.mockResolvedValue({ ok: true, data: quote });
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale={locale}
+        pitch={PITCH_1}
+        initialDate="2027-01-03"
+        todayIsoDate="2027-01-01"
+        initialAvailability={AVAILABILITY}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+    await user.click(document.querySelectorAll("button[aria-pressed]:not([aria-label])")[0]);
+    const reviewLabel = locale === "ar" ? /^راجع السعر$/ : /^Review price$/i;
+    const startLabel = locale === "ar" ? /ابدأ الحجز المؤقت/ : /Start temporary booking/i;
+    await user.click(screen.getByRole("button", { name: reviewLabel }));
+    await screen.findByRole("button", { name: startLabel });
+    return { user, quote };
+  }
+
+  function makeFoundHold(deposit = 50, total = 260, overrides?: Partial<PlayerBooking>) {
+    const b: PlayerBooking = {
+      ...SAMPLE_BOOKING,
+      slot: { ...SAMPLE_BOOKING.slot, id: 3, startTime: "22:00", endTime: "23:00" },
+      slotIds: [3],
+      slots: [{ ...GROUPED_QUOTE.slots[0], price: total.toFixed(2), priceMinorUnits: total * 100 }],
+      periodCount: 1,
+      durationMinutes: 60,
+      totalPrice: total.toFixed(2),
+      totalMinorUnits: total * 100,
+      depositAmount: deposit.toFixed(2),
+      depositMinorUnits: deposit * 100,
+      remainingAmount: total.toFixed(2),
+      remainingMinorUnits: total * 100,
+      createdAt: new Date().toISOString(),
+      lockedUntil: new Date(Date.now() + 300000).toISOString(),
+      ...overrides,
+    };
+    return { ok: true, data: { items: [b], currentPage: 1, perPage: 50, total: 1, lastPage: 1 } };
+  }
+
+  it("P2-G never silently adopts a moved single period on the second click", async () => {
+    const { user, quote } = await startSingleReview("en");
+    const moved = {
+      ...quote,
+      slots: [{ ...quote.slots[0], startTime: "23:00", endTime: "00:00" }],
+    };
+    checkoutActionMock
+      .mockResolvedValueOnce({ status: "review_changed", freshQuote: moved })
+      .mockResolvedValueOnce({ status: "error", code: "validation_error", statusCode: 422 });
+
+    await user.click(screen.getByRole("button", { name: /Start temporary booking/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Selected period schedule changed/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Start temporary booking/i })).not.toBeInTheDocument();
+    const pricePanel = document.getElementById("s04-price-review");
+    expect(pricePanel).not.toBeNull();
+    expect(within(pricePanel!).getByRole("button", { name: /Refresh times/i })).toBeInTheDocument();
+    expect(checkoutActionMock).toHaveBeenCalledTimes(1);
+    expect(
+      checkoutActionMock.mock.calls.map(([a]) => a.reviewedQuote.slots[0].startTime)
+    ).toEqual(["22:00"]);
+  });
+
+  it("P2-G blocks grouped overnight drift in Arabic while keeping deposit/price-only changes reviewable", async () => {
+    const slotMidnight: ResolvedPlayingSlot = {
+      id: 1,
+      operatingDate: "2027-01-03",
+      actualDate: "2027-01-04",
+      endActualDate: "2027-01-04",
+      endsOnNextCalendarDay: false,
+      isOvernightRollover: true,
+      unresolvedDateReason: null,
+      timeLabel: null,
+      startTime: "00:00",
+      endTime: "01:00",
+      durationMinutes: 60,
+      onlinePrice: 260,
+      currency: "EGP",
+      eligibility: "selectable",
+    };
+    const overnightQuote = {
+      ...GROUPED_QUOTE,
+      slotIds: [2, 1],
+      slots: [
+        { id: 2, operatingDate: "2027-01-03", startTime: "23:00", endTime: "00:00", durationMinutes: 60, price: "260.00", priceMinorUnits: 26000 },
+        { id: 1, operatingDate: "2027-01-03", startTime: "00:00", endTime: "01:00", durationMinutes: 60, price: "260.00", priceMinorUnits: 26000 },
+      ],
+    };
+    quoteMock.mockResolvedValue({ ok: true, data: overnightQuote });
+    checkoutActionMock.mockResolvedValueOnce({
+      status: "review_changed",
+      freshQuote: {
+        ...overnightQuote,
+        slots: [
+          overnightQuote.slots[0],
+          { ...overnightQuote.slots[1], operatingDate: "2027-01-04" },
+        ],
+      },
+    });
+
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <PitchDetailClient
+        locale="ar"
+        pitch={PITCH_1}
+        initialDate="2027-01-03"
+        todayIsoDate="2027-01-01"
+        initialAvailability={{ ...AVAILABILITY, slots: [SLOT_23, slotMidnight] }}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+    const arSlots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(arSlots[0]);
+    await user.click(arSlots[1]);
+    await user.click(screen.getByRole("button", { name: /^راجع السعر$/ }));
+    await user.click(await screen.findByRole("button", { name: /ابدأ الحجز المؤقت/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/تغيّر توقيت أو تفاصيل الفترة المختارة/)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /ابدأ الحجز المؤقت/ })).not.toBeInTheDocument();
+    expect(checkoutActionMock).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // Control: deposit-only change keeps checkout reviewable and allows explicit confirmation
+    checkoutActionMock.mockReset();
+    const { quote: singleQuote } = await startSingleReview("en", 50);
+    checkoutActionMock
+      .mockResolvedValueOnce({
+        status: "review_changed",
+        freshQuote: {
+          ...singleQuote,
+          depositAmount: "70.00",
+          depositMinorUnits: 7000,
+          remainingAmount: "190.00",
+          remainingMinorUnits: 19000,
+        },
+      })
+      .mockResolvedValueOnce({
+        status: "created",
+        booking: { ...SAMPLE_BOOKING, slotIds: [3], periodCount: 1, durationMinutes: 60 },
+        quoteMismatches: [],
+        redirectPath: "/en/bookings/42",
+      });
+
+    await user.click(screen.getByRole("button", { name: /Start temporary booking/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Price or terms changed before creating the hold/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: /Start temporary booking/i }));
+    await waitFor(() => {
+      expect(checkoutActionMock).toHaveBeenCalledTimes(2);
+      expect(checkoutActionMock.mock.calls[1][0].reviewedQuote.depositMinorUnits).toBe(7000);
+    });
+  });
+
+  it("P2-H ignores a successful but late A47 after signed_out", async () => {
+    let deliver: ((event: MessageEvent) => void) | undefined;
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        set onmessage(handler: (event: MessageEvent) => void) {
+          deliver = handler;
+        }
+        close() {}
+      }
+    );
+    const { user } = await startSingleReview("en");
+    checkoutActionMock.mockRejectedValueOnce(new Error("lost response"));
+    await user.click(screen.getByRole("button", { name: /Start temporary booking/i }));
+
+    let complete!: (v: unknown) => void;
+    fetchBookingsPageMock.mockImplementationOnce(
+      () => new Promise((resolve) => { complete = resolve; })
+    );
+    await user.click(await screen.findByRole("button", { name: /Check booking status/i }));
+    expect(fetchBookingsPageMock).toHaveBeenCalledOnce();
+    const signal = fetchBookingsPageMock.mock.calls[0][0]?.signal as AbortSignal | undefined;
+
+    await act(async () => deliver!(new MessageEvent("message", { data: { type: "signed_out" } })));
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByRole("button", { name: /Check booking status/i })).toBeNull();
+
+    await act(async () => complete(makeFoundHold()));
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("P2-H ignores late A47 on signed_in and aborts late page-2 pagination on sign-out", async () => {
+    let deliver: ((event: MessageEvent) => void) | undefined;
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        set onmessage(handler: (event: MessageEvent) => void) {
+          deliver = handler;
+        }
+        close() {}
+      }
+    );
+
+    // 1. signed_in control
+    const { user } = await startSingleReview("en");
+    checkoutActionMock.mockRejectedValueOnce(new Error("lost response"));
+    await user.click(screen.getByRole("button", { name: /Start temporary booking/i }));
+    let completeSignIn!: (v: unknown) => void;
+    fetchBookingsPageMock.mockImplementationOnce(
+      () => new Promise((resolve) => { completeSignIn = resolve; })
+    );
+    await user.click(await screen.findByRole("button", { name: /Check booking status/i }));
+    const sig1 = fetchBookingsPageMock.mock.calls[0][0]?.signal as AbortSignal | undefined;
+    await act(async () => deliver!(new MessageEvent("message", { data: { type: "signed_in" } })));
+    expect(sig1?.aborted).toBe(true);
+    await act(async () => completeSignIn(makeFoundHold()));
+    expect(pushMock).not.toHaveBeenCalled();
+
+    // 2. late page-2 control
+    fetchBookingsPageMock.mockReset();
+    checkoutActionMock.mockReset();
+    let completePage2!: (v: unknown) => void;
+    fetchBookingsPageMock
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { items: [], currentPage: 1, perPage: 50, total: 51, lastPage: 2 },
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => { completePage2 = resolve; })
+      );
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+    await user.click(await screen.findByRole("button", { name: /Start temporary booking/i }));
+    await user.click(await screen.findByRole("button", { name: /Check booking status/i }));
+    await waitFor(() => expect(fetchBookingsPageMock).toHaveBeenCalledTimes(2));
+    const sig2 = fetchBookingsPageMock.mock.calls[1][0]?.signal as AbortSignal | undefined;
+
+    await act(async () => deliver!(new MessageEvent("message", { data: { type: "signed_out" } })));
+    expect(sig2?.aborted).toBe(true);
+    await act(async () => completePage2(makeFoundHold()));
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("P2-I preserves mismatch warning when deposit changes, resists Refresh quote, and omits warning when unchanged", async () => {
+    // 1. English changed deposit (50 -> 70)
+    const first = await startSingleReview("en", 50);
+    checkoutActionMock.mockRejectedValueOnce(new Error("lost response"));
+    await first.user.click(screen.getByRole("button", { name: /Start temporary booking/i }));
+    fetchBookingsPageMock.mockResolvedValueOnce(makeFoundHold(70));
+    await first.user.click(await screen.findByRole("button", { name: /Check booking status/i }));
+    expect(pushMock).toHaveBeenCalledWith("/en/bookings/42?notice=price_mismatch");
+
+    // 2. Unchanged control (50 -> 50)
+    pushMock.mockReset();
+    fetchBookingsPageMock.mockReset();
+    checkoutActionMock.mockReset();
+    quoteMock.mockReset();
+    document.body.innerHTML = "";
+    const second = await startSingleReview("en", 50);
+    checkoutActionMock.mockRejectedValueOnce(new Error("lost response"));
+    await second.user.click(screen.getByRole("button", { name: /Start temporary booking/i }));
+    fetchBookingsPageMock.mockResolvedValueOnce(makeFoundHold(50));
+    await second.user.click(await screen.findByRole("button", { name: /Check booking status/i }));
+    expect(pushMock).toHaveBeenCalledWith("/en/bookings/42");
+
+    // 3. Arabic + Refresh quote cannot erase mismatch warning against original baseline
+    pushMock.mockReset();
+    fetchBookingsPageMock.mockReset();
+    checkoutActionMock.mockReset();
+    quoteMock.mockReset();
+    document.body.innerHTML = "";
+    const third = await startSingleReview("ar", 50);
+    checkoutActionMock.mockRejectedValueOnce(new Error("lost response"));
+    await third.user.click(screen.getByRole("button", { name: /ابدأ الحجز المؤقت/ }));
+    await screen.findByText(/تعذّر التأكّد من نتيجة طلب الحجز/);
+
+    // Simulate Refresh quote returning the NEW deposit (70) before manual recovery
+    quoteMock.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...third.quote,
+        depositAmount: "70.00",
+        depositMinorUnits: 7000,
+        remainingAmount: "190.00",
+        remainingMinorUnits: 19000,
+      },
+    });
+    await third.user.click(screen.getByRole("button", { name: /تحديث السعر/ }));
+    await waitFor(() => expect(quoteMock).toHaveBeenCalledTimes(2));
+
+    fetchBookingsPageMock.mockResolvedValueOnce(makeFoundHold(70));
+    await third.user.click(screen.getByRole("button", { name: /تحقّق من حالة الحجز/ }));
+    expect(pushMock).toHaveBeenCalledWith("/bookings/42?notice=price_mismatch");
   });
 });

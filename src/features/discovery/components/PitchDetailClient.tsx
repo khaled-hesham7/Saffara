@@ -20,6 +20,12 @@ import { createCheckoutAction } from "@/actions/checkout/create-checkout-action"
 import { findUniqueMatchingHold } from "@/features/checkout/adapters/booking-adapter";
 import { fetchPlayerBookingsPageClient } from "@/features/checkout/client/booking-api";
 import {
+  compareBookingAgainstQuote,
+  doesQuoteMatchSelection,
+  type ComparablePeriodSchedule,
+  type ComparableQuoteSummary,
+} from "@/features/checkout/quote-comparison";
+import {
   fetchSlotQuoteClient,
   type ClientQuoteError,
   type ClientSlotQuote,
@@ -317,13 +323,8 @@ export function PitchDetailClient({
     readonly selectionKey: string;
     readonly pitchId: number;
     readonly orderedSlotIds: readonly number[];
-    readonly expectedSlots: readonly {
-      readonly id: number;
-      readonly operatingDate: string;
-      readonly startTime: string;
-      readonly endTime: string;
-      readonly durationMinutes: number;
-    }[];
+    readonly expectedSlots: readonly ComparablePeriodSchedule[];
+    readonly reviewedBaseline: ComparableQuoteSummary;
     readonly attemptStartedAtMs: number;
     readonly checkState: "idle" | "checking" | "not_found" | "ambiguous" | "error";
   } | null>(null);
@@ -331,10 +332,12 @@ export function PitchDetailClient({
   const guardRef = useRef(createStaleResponseGuard());
   const continuationGuardRef = useRef(createStaleResponseGuard());
   const quoteGuardRef = useRef(createStaleResponseGuard());
+  const reconcileGuardRef = useRef(createStaleResponseGuard());
   const checkoutAttemptRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const continuationAbortRef = useRef<AbortController | null>(null);
   const quoteAbortRef = useRef<AbortController | null>(null);
+  const reconcileAbortRef = useRef<AbortController | null>(null);
   const inFlightCheckoutRef = useRef(false);
   const hasReturnedOnceRef = useRef(false);
   const selectedDateRef = useRef(selectedDate);
@@ -343,6 +346,8 @@ export function PitchDetailClient({
   const resetQuote = useCallback(() => {
     quoteAbortRef.current?.abort();
     quoteGuardRef.current.nextToken();
+    reconcileAbortRef.current?.abort();
+    reconcileGuardRef.current.nextToken();
     checkoutAttemptRef.current += 1;
     inFlightCheckoutRef.current = false;
     setIsStartingCheckout(false);
@@ -359,18 +364,23 @@ export function PitchDetailClient({
     });
   }, [quoteSession.epoch]);
 
-  // Abort & invalidate any in-flight quote on unmount or identity/role/pitch transition
+  // Abort & invalidate any in-flight quote or reconciliation on unmount or identity/role/pitch transition
   useEffect(() => {
     const quoteGuard = quoteGuardRef.current;
+    const reconcileGuard = reconcileGuardRef.current;
     return () => {
       quoteAbortRef.current?.abort();
       quoteGuard.nextToken();
+      reconcileAbortRef.current?.abort();
+      reconcileGuard.nextToken();
     };
   }, []);
 
   useEffect(() => {
     quoteAbortRef.current?.abort();
     quoteGuardRef.current.nextToken();
+    reconcileAbortRef.current?.abort();
+    reconcileGuardRef.current.nextToken();
   }, [authRole, sessionBoundary]);
 
   // Discard any in-flight or displayed private quote immediately when another tab
@@ -1339,9 +1349,13 @@ export function PitchDetailClient({
       const token = quoteGuardRef.current.nextToken();
 
       const requestEpoch = quoteSession.epoch;
-      // P2-F: Refreshing quote must NEVER clear an unresolved or confirmed checkout notice!
+      // P2-F / P2-G: Refreshing quote must NEVER clear an unresolved, confirmed, or schedule-changed notice!
       setCheckoutNotice((prev) =>
-        prev?.kind === "ambiguous" || prev?.kind === "confirmed" ? prev : null
+        prev?.kind === "ambiguous" ||
+        prev?.kind === "confirmed" ||
+        prev?.kind === "schedule_changed"
+          ? prev
+          : null
       );
       setQuoteState({
         epoch: requestEpoch,
@@ -1360,70 +1374,31 @@ export function PitchDetailClient({
           return;
         }
         if (res.ok) {
-          // Verify every returned grouped item against the EXACT requested selection
-          if (orderedIds.length > 1) {
-            const items = res.data.slots;
-            const normClock = (c: string) => c.trim().slice(0, 5);
-            const itemsMatch =
-              res.data.hasGroupedBreakdown &&
-              items !== null &&
-              items.length === requestedSnapshot.length &&
-              items.every((item, idx) => {
-                const expected = requestedSnapshot[idx];
-                const expectedBounds = getSlotInstantBounds(expected.slot);
-                return (
-                  item.id === expected.id &&
-                  item.operatingDate === expected.operatingDate &&
-                  normClock(item.startTime) === normClock(expected.startTime) &&
-                  normClock(item.endTime) === normClock(expected.endTime) &&
-                  (!expectedBounds ||
-                    item.durationMinutes === expectedBounds.durationMinutes)
-                );
-              });
-            if (!itemsMatch) {
-              setQuoteState({
-                epoch: requestEpoch,
-                boundary: sessionBoundary,
-                selectionKey: requestSelectionKey,
-                status: "error",
-                quote: null,
-                error: {
-                  code: "malformed_response",
-                  status: 502,
-                  retryable: false,
-                  retryAfterMs: null,
-                },
-              });
-              return;
-            }
-          } else if (res.data.slots && res.data.slots.length === 1) {
-            const item = res.data.slots[0];
-            const expected = requestedSnapshot[0];
-            const expectedBounds = getSlotInstantBounds(expected.slot);
-            const normClock = (c: string) => c.trim().slice(0, 5);
-            if (
-              item.id !== expected.id ||
-              item.operatingDate !== expected.operatingDate ||
-              normClock(item.startTime) !== normClock(expected.startTime) ||
-              normClock(item.endTime) !== normClock(expected.endTime) ||
-              (expectedBounds &&
-                item.durationMinutes !== expectedBounds.durationMinutes)
-            ) {
-              setQuoteState({
-                epoch: requestEpoch,
-                boundary: sessionBoundary,
-                selectionKey: requestSelectionKey,
-                status: "error",
-                quote: null,
-                error: {
-                  code: "malformed_response",
-                  status: 502,
-                  retryable: false,
-                  retryAfterMs: null,
-                },
-              });
-              return;
-            }
+          // Verify every returned quote period strictly against the player's verified selection (P2-G)
+          const expectedSchedule: ComparablePeriodSchedule[] = requestedSnapshot.map(
+            (expected) => ({
+              id: expected.id,
+              operatingDate: expected.operatingDate,
+              startTime: expected.startTime.trim().slice(0, 5),
+              endTime: expected.endTime.trim().slice(0, 5),
+              durationMinutes: getSlotInstantBounds(expected.slot)?.durationMinutes ?? 60,
+            })
+          );
+          if (!doesQuoteMatchSelection(res.data, expectedSchedule)) {
+            setQuoteState({
+              epoch: requestEpoch,
+              boundary: sessionBoundary,
+              selectionKey: requestSelectionKey,
+              status: "error",
+              quote: null,
+              error: {
+                code: "malformed_response",
+                status: 502,
+                retryable: false,
+                retryAfterMs: null,
+              },
+            });
+            return;
           }
 
           setQuoteState({
@@ -1526,6 +1501,7 @@ export function PitchDetailClient({
       inFlightCheckoutRef.current ||
       activeConfirmedHold !== null ||
       activeUnresolvedCheckout !== null ||
+      checkoutNotice?.kind === "schedule_changed" ||
       authRole !== "player" ||
       !canQuoteSelection ||
       activeQuoteState.status !== "ready" ||
@@ -1535,26 +1511,41 @@ export function PitchDetailClient({
       return;
     }
 
+    // P2-G: Always build period schedule from verified player selection (never from a drifted quote).
+    const expectedSchedule: ComparablePeriodSchedule[] = selectedRange.map((item) => ({
+      id: item.id,
+      operatingDate: item.operatingDate,
+      startTime: item.startTime.trim().slice(0, 5),
+      endTime: item.endTime.trim().slice(0, 5),
+      durationMinutes: getSlotInstantBounds(item.slot)?.durationMinutes ?? 60,
+    }));
+
+    if (!doesQuoteMatchSelection(q, expectedSchedule)) {
+      setCheckoutNotice({ kind: "schedule_changed" });
+      return;
+    }
+
     const requestEpoch = quoteSession.epoch;
     const requestBoundary = sessionBoundary;
     const requestSelectionKey = currentSelectionKey;
     const requestToken = quoteGuardRef.current.nextToken();
     const attemptId = ++checkoutAttemptRef.current;
     const attemptStartedAtMs = Date.now();
-    const expectedSlots = selectedRange.map((item, idx) => {
-      const quotedItem = q.slots?.[idx];
-      const bounds = getSlotInstantBounds(item.slot);
-      return {
-        id: item.id,
-        operatingDate: item.operatingDate,
-        startTime: (quotedItem?.startTime ?? item.startTime).slice(0, 5),
-        endTime: (quotedItem?.endTime ?? item.endTime).slice(0, 5),
-        durationMinutes: quotedItem?.durationMinutes ?? bounds?.durationMinutes ?? 60,
-        priceMinorUnits:
-          quotedItem?.priceMinorUnits ??
-          (selectedRange.length === 1 ? q.totalMinorUnits : 0),
-      };
-    });
+    const expectedSlots = expectedSchedule.map((sched, idx) => ({
+      ...sched,
+      priceMinorUnits:
+        q.slots?.[idx]?.priceMinorUnits ??
+        (selectedRange.length === 1 ? q.totalMinorUnits : 0),
+    }));
+    const reviewedBaseline: ComparableQuoteSummary = {
+      slotIds: selectedRange.map((s) => s.id),
+      periodCount: selectedRange.length,
+      durationMinutes: expectedSchedule.reduce((acc, s) => acc + s.durationMinutes, 0),
+      currency: q.currency,
+      totalMinorUnits: q.totalMinorUnits,
+      depositMinorUnits: q.depositMinorUnits,
+      slots: expectedSlots,
+    };
 
     inFlightCheckoutRef.current = true;
     setIsStartingCheckout(true);
@@ -1605,6 +1596,11 @@ export function PitchDetailClient({
 
       if (res.status === "review_changed") {
         inFlightCheckoutRef.current = false;
+        // P2-G: Validate the refreshed review_changed quote against the player's actual selection!
+        if (!doesQuoteMatchSelection(res.freshQuote, expectedSchedule)) {
+          setCheckoutNotice({ kind: "schedule_changed" });
+          return;
+        }
         setQuoteState({
           epoch: requestEpoch,
           boundary: requestBoundary,
@@ -1625,13 +1621,8 @@ export function PitchDetailClient({
           selectionKey: requestSelectionKey,
           pitchId: pitch.id,
           orderedSlotIds: selectedRange.map((s) => s.id),
-          expectedSlots: expectedSlots.map(({ id, operatingDate, startTime, endTime, durationMinutes }) => ({
-            id,
-            operatingDate,
-            startTime,
-            endTime,
-            durationMinutes,
-          })),
+          expectedSlots: expectedSchedule,
+          reviewedBaseline,
           attemptStartedAtMs: res.attemptStartedAtMs,
           checkState: "idle",
         });
@@ -1654,13 +1645,8 @@ export function PitchDetailClient({
         selectionKey: requestSelectionKey,
         pitchId: pitch.id,
         orderedSlotIds: selectedRange.map((s) => s.id),
-        expectedSlots: expectedSlots.map(({ id, operatingDate, startTime, endTime, durationMinutes }) => ({
-          id,
-          operatingDate,
-          startTime,
-          endTime,
-          durationMinutes,
-        })),
+        expectedSlots: expectedSchedule,
+        reviewedBaseline,
         attemptStartedAtMs,
         checkState: "idle",
       });
@@ -1678,6 +1664,7 @@ export function PitchDetailClient({
     activeUnresolvedCheckout,
     authRole,
     canQuoteSelection,
+    checkoutNotice?.kind,
     currentSelectionKey,
     locale,
     pitch.id,
@@ -1692,54 +1679,105 @@ export function PitchDetailClient({
     if (!target || target.checkState === "checking") {
       return;
     }
+
+    // P2-H: Abort & guard recovery checks against sign-out, sign-in, account/selection swap, or unmount
+    reconcileAbortRef.current?.abort();
+    const controller = new AbortController();
+    reconcileAbortRef.current = controller;
+    const reconcileToken = reconcileGuardRef.current.nextToken();
+
     setUnresolvedCheckout((prev) =>
-      prev && prev.selectionKey === target.selectionKey
+      prev &&
+      prev.epoch === target.epoch &&
+      prev.boundary === target.boundary &&
+      prev.selectionKey === target.selectionKey
         ? { ...prev, checkState: "checking" }
         : prev
     );
+
     const candidates = [];
     let failed = false;
-    for (let page = 1; page <= 3; page++) {
-      const res = await fetchPlayerBookingsPageClient({ page, perPage: 50 });
-      if (!res.ok) {
-        failed = true;
-        break;
-      }
-      candidates.push(...res.data.items);
-      const match = findUniqueMatchingHold(candidates, {
-        pitchId: target.pitchId,
-        orderedSlotIds: target.orderedSlotIds,
-        expectedSlots: target.expectedSlots,
-        attemptStartedAtMs: target.attemptStartedAtMs,
-      });
-      if (match.status === "unique") {
-        const dest = localizePath(locale, `/bookings/${match.booking.id}`);
-        setUnresolvedCheckout(null);
-        setConfirmedHold({
-          epoch: target.epoch,
-          boundary: target.boundary,
-          selectionKey: target.selectionKey,
-          bookingCode: match.booking.bookingCode,
-          redirectPath: dest,
+    try {
+      for (let page = 1; page <= 3; page++) {
+        const res = await fetchPlayerBookingsPageClient({
+          page,
+          perPage: 50,
+          signal: controller.signal,
         });
-        router.push(dest);
+        if (!reconcileGuardRef.current.isCurrent(reconcileToken)) {
+          return;
+        }
+        if (!res.ok) {
+          failed = true;
+          break;
+        }
+        candidates.push(...res.data.items);
+        const match = findUniqueMatchingHold(candidates, {
+          pitchId: target.pitchId,
+          orderedSlotIds: target.orderedSlotIds,
+          expectedSlots: target.expectedSlots,
+          attemptStartedAtMs: target.attemptStartedAtMs,
+        });
+        if (match.status === "unique") {
+          if (!reconcileGuardRef.current.isCurrent(reconcileToken)) {
+            return;
+          }
+          // P2-I: Compare recovered hold against original reviewed monetary baseline!
+          const mismatches = compareBookingAgainstQuote(
+            match.booking,
+            target.reviewedBaseline,
+            target.pitchId
+          );
+          const baseDest = localizePath(locale, `/bookings/${match.booking.id}`);
+          const dest =
+            mismatches.length > 0 ? `${baseDest}?notice=price_mismatch` : baseDest;
+          setUnresolvedCheckout(null);
+          setConfirmedHold({
+            epoch: target.epoch,
+            boundary: target.boundary,
+            selectionKey: target.selectionKey,
+            bookingCode: match.booking.bookingCode,
+            redirectPath: dest,
+          });
+          router.push(dest);
+          return;
+        }
+        if (match.status === "ambiguous") {
+          if (!reconcileGuardRef.current.isCurrent(reconcileToken)) {
+            return;
+          }
+          setUnresolvedCheckout((prev) =>
+            prev &&
+            prev.epoch === target.epoch &&
+            prev.boundary === target.boundary &&
+            prev.selectionKey === target.selectionKey
+              ? { ...prev, checkState: "ambiguous" }
+              : prev
+          );
+          return;
+        }
+        if (page >= res.data.lastPage) {
+          break;
+        }
+      }
+    } catch (err) {
+      if (
+        (err instanceof Error && err.name === "AbortError") ||
+        !reconcileGuardRef.current.isCurrent(reconcileToken)
+      ) {
         return;
       }
-      if (match.status === "ambiguous") {
-        setUnresolvedCheckout((prev) =>
-          prev && prev.selectionKey === target.selectionKey
-            ? { ...prev, checkState: "ambiguous" }
-            : prev
-        );
-        return;
-      }
-      if (page >= res.data.lastPage) {
-        break;
-      }
+      failed = true;
     }
 
+    if (!reconcileGuardRef.current.isCurrent(reconcileToken)) {
+      return;
+    }
     setUnresolvedCheckout((prev) =>
-      prev && prev.selectionKey === target.selectionKey
+      prev &&
+      prev.epoch === target.epoch &&
+      prev.boundary === target.boundary &&
+      prev.selectionKey === target.selectionKey
         ? { ...prev, checkState: failed ? "error" : "not_found" }
         : prev
     );

@@ -20,6 +20,7 @@ import { getPriceReviewCopy } from "../copy";
 
 export type CheckoutUiNotice =
   | { readonly kind: "review_changed" }
+  | { readonly kind: "schedule_changed" }
   | {
       readonly kind: "confirmed";
       readonly bookingCode: string;
@@ -589,6 +590,22 @@ export function PriceReviewPanel({
                 {checkoutCopy.openBookingStatusCta}
               </Link>
             </div>
+          ) : checkoutNotice?.kind === "schedule_changed" ? (
+            <div className="space-y-2">
+              <InlineAlert
+                tone="danger"
+                title={checkoutCopy.scheduleChangedTitle}
+                description={checkoutCopy.scheduleChangedBody}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-[38px] px-3.5 text-xs"
+                onClick={onRefreshTimes}
+              >
+                {copy.refreshTimesCta}
+              </Button>
+            </div>
           ) : checkoutNotice?.kind === "review_changed" ? (
             <InlineAlert
               tone="warning"
@@ -661,7 +678,8 @@ export function PriceReviewPanel({
 
           {onStartCheckout &&
           checkoutNotice?.kind !== "ambiguous" &&
-          checkoutNotice?.kind !== "confirmed" ? (
+          checkoutNotice?.kind !== "confirmed" &&
+          checkoutNotice?.kind !== "schedule_changed" ? (
             <div className="space-y-2 rounded-[0.75rem] border border-[var(--sf-action)]/25 bg-[var(--sf-surface-selected)]/45 p-3">
               <p className="text-[11px] font-medium leading-relaxed text-[var(--sf-text-secondary)]">
                 {checkoutCopy.holdNotice}

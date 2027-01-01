@@ -7,6 +7,8 @@ export interface CheckoutCopy {
   readonly holdNotice: string;
   readonly reviewChangedTitle: string;
   readonly reviewChangedBody: string;
+  readonly scheduleChangedTitle: string;
+  readonly scheduleChangedBody: string;
   readonly ambiguousTitle: string;
   readonly ambiguousBody: string;
   readonly checkBookingStatusCta: string;
@@ -89,6 +91,9 @@ const AR: CheckoutCopy = {
   reviewChangedTitle: "تغيّر السعر أو الشروط قبل تثبيت الحجز",
   reviewChangedBody:
     "لم يتم إنشاء أي حجز. راجع تفاصيل العرض المحدّث أدناه واضغط «ابدأ الحجز المؤقت» مجدداً إذا كنت موافقاً.",
+  scheduleChangedTitle: "تغيّر توقيت أو تفاصيل الفترة المختارة",
+  scheduleChangedBody:
+    "أعاد الخادم توقيتاً أو تاريخاً مختلفاً عمّا اخترته، لذلك تم إيقاف الحجز المؤقت ولم يتم اعتماد التوقيت الجديد تلقائياً. حدّث جدول المواعيد وأعد اختيار ومراجعة الفترة.",
   ambiguousTitle: "تعذّر التأكّد من نتيجة طلب الحجز",
   ambiguousBody:
     "انقطع الاتصال أو تأخّر رد الخادم ولم نتمكّن من تأكيد ما إذا كان الحجز المؤقت قد أُنشئ. لا تُعِد المحاولة تلقائياً — استخدم التحقّق من حالة الحجز أدناه.",
@@ -196,6 +201,9 @@ const EN: CheckoutCopy = {
   reviewChangedTitle: "Price or terms changed before creating the hold",
   reviewChangedBody:
     "No booking was created. Please review the updated quote below and press “Start temporary booking” again to continue.",
+  scheduleChangedTitle: "Selected period schedule changed",
+  scheduleChangedBody:
+    "The server returned a different time or date than the period you selected, so checkout was stopped and the changed schedule was not adopted. Refresh times, re-select, and review again.",
   ambiguousTitle: "Could not confirm booking outcome",
   ambiguousBody:
     "The request timed out or dropped before confirmation. Do not automatically resubmit — use the read-only status check below to verify whether a hold was created.",

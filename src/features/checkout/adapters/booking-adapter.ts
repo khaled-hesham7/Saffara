@@ -8,6 +8,12 @@ import {
   validateQuoteSlotSelection,
   type PlayerSlotQuote,
 } from "./quote-adapter";
+import {
+  compareBookingAgainstQuote,
+  type BookingQuoteMismatchField,
+} from "../quote-comparison";
+
+export type { BookingQuoteMismatchField };
 
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -83,18 +89,6 @@ export interface PlayerBookingsPage {
   readonly total: number;
   readonly lastPage: number;
 }
-
-export type BookingQuoteMismatchField =
-  | "pitch"
-  | "slot_ids"
-  | "period_count"
-  | "duration_minutes"
-  | "currency"
-  | "total_price"
-  | "deposit_amount"
-  | "slot_prices"
-  | "slot_times"
-  | "slot_dates";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -394,54 +388,7 @@ export function compareBookingToReviewedQuote(
   >,
   expectedPitchId: number
 ): BookingQuoteMismatchField[] {
-  const mismatches: BookingQuoteMismatchField[] = [];
-  if (booking.pitch.id !== expectedPitchId) mismatches.push("pitch");
-  if (
-    booking.slotIds.length !== quote.slotIds.length ||
-    booking.slotIds.some((id, idx) => id !== quote.slotIds[idx])
-  ) {
-    mismatches.push("slot_ids");
-  }
-  if (booking.periodCount !== quote.periodCount) mismatches.push("period_count");
-  if (
-    quote.durationMinutes !== null &&
-    booking.durationMinutes !== quote.durationMinutes
-  ) {
-    mismatches.push("duration_minutes");
-  }
-  if (booking.currency !== quote.currency) mismatches.push("currency");
-  if (booking.totalMinorUnits !== quote.totalMinorUnits) mismatches.push("total_price");
-  if (booking.depositMinorUnits !== quote.depositMinorUnits) {
-    mismatches.push("deposit_amount");
-  }
-  if (
-    quote.slots &&
-    (quote.slots.length !== booking.slots.length ||
-      quote.slots.some((qs, idx) => qs.priceMinorUnits !== booking.slots[idx]?.priceMinorUnits))
-  ) {
-    mismatches.push("slot_prices");
-  }
-  if (quote.slots && quote.slots.length === booking.slots.length) {
-    const hasTimeMismatch = quote.slots.some((qs, idx) => {
-      const bs = booking.slots[idx];
-      if (!bs) return true;
-      return (
-        qs.startTime.slice(0, 5) !== bs.startTime.slice(0, 5) ||
-        qs.endTime.slice(0, 5) !== bs.endTime.slice(0, 5) ||
-        qs.durationMinutes !== bs.durationMinutes
-      );
-    });
-    if (hasTimeMismatch) {
-      mismatches.push("slot_times");
-    }
-    const hasDateMismatch = quote.slots.some(
-      (qs, idx) => qs.operatingDate !== booking.slots[idx]?.operatingDate
-    );
-    if (hasDateMismatch) {
-      mismatches.push("slot_dates");
-    }
-  }
-  return mismatches;
+  return compareBookingAgainstQuote(booking, quote, expectedPitchId);
 }
 
 export interface ExpectedHoldPeriod {
