@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   classifyBookingPayments,
   parseBookingResource,
+  parseBookingsListEnvelope,
   type PlayerBooking,
 } from "@/features/checkout/adapters/booking-adapter";
 import {
@@ -14,6 +15,7 @@ import {
   type VerifiedTransferRecipient,
 } from "@/features/checkout/payment-types";
 import {
+  defaultSubmitPaymentDeps,
   runSubmitPaymentReference,
   type SubmitPaymentActionDeps,
 } from "@/features/checkout/server/submit-payment-core";
@@ -421,5 +423,156 @@ describe("Player 3 — runSubmitPaymentReference server guardrails", () => {
     expect(timeoutRes.status).toBe("ambiguous");
     expect(timeoutSubmit).toHaveBeenCalledTimes(1);
     expect(timeoutGet).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Independent P3 review regressions — contract & recovery", () => {
+  const claim = {
+    payment_code: "WEB-SYNTH",
+    payment_type: "deposit",
+    payment_method: "instapay",
+    amount: "100.000",
+    currency: "EGP",
+    status: "completed",
+    paid_at: "2027-01-01T18:02:00Z",
+  };
+  const cancelled = {
+    ...BASE_BOOKING_RAW,
+    status: "cancelled",
+    cancelled_at: "2027-01-01T18:10:00Z",
+    remaining_amount: 0,
+    locked_until: undefined,
+    payments: [],
+  };
+  const refunded = {
+    ...cancelled,
+    paid_amount: 100,
+    payments: [
+      claim,
+      {
+        ...claim,
+        payment_code: "REF-SYNTH",
+        payment_type: "refund",
+        status: "pending",
+        paid_at: null,
+      },
+    ],
+  };
+
+  it("P3-A1 reads expired or rejected holds with a released balance", () => {
+    const r = parseBookingResource(
+      { ...cancelled, payments: [{ ...claim, status: "failed", paid_at: null }] },
+      "A48"
+    );
+    expect(r.ok && r.data.remainingMinorUnits).toBe(0);
+  });
+
+  it("P3-A2 reads cancelled deposit bookings with pending refunds", () => {
+    const r = parseBookingResource(refunded, "A48");
+    expect(r.ok && classifyBookingPayments(r.data.payments).refunds.length).toBe(1);
+  });
+
+  it("P3-A3 keeps cancelled and pending records on the same A47 page", () => {
+    const r = parseBookingsListEnvelope({
+      success: true,
+      data: [cancelled, { ...BASE_BOOKING_RAW, id: 78, booking_code: "MLB-OTHER", payments: [] }],
+      meta: { current_page: 1, last_page: 1, per_page: 15, total: 2 },
+    });
+    expect(r.ok && r.data.items.map((b) => b.id)).toEqual([77, 78]);
+  });
+
+  it("P3-A control still rejects a pending hold with a broken balance and cancelled with non-zero remaining", () => {
+    expect(parseBookingResource({ ...BASE_BOOKING_RAW, remaining_amount: 0 }, "A48").ok).toBe(false);
+    expect(parseBookingResource({ ...cancelled, remaining_amount: 520 }, "A48").ok).toBe(false);
+  });
+
+  it("P3-B1 rejects numeric fractional subunits in both A49 and A48 while allowing 3-decimal KWD", () => {
+    const amount = 100.005;
+    const a49 = parsePaymentClaimEnvelope(
+      { success: true, data: { payment_code: "WEB-SYNTH", amount, currency: "EGP", status: "pending", booking: BASE_BOOKING_RAW } },
+      77,
+      201
+    );
+    const a48 = parseBookingResource(
+      { ...BASE_BOOKING_RAW, payments: [{ ...claim, amount, status: "pending", paid_at: null }] },
+      "A48"
+    );
+    expect([a49.ok, a48.ok]).toEqual([false, false]);
+
+    const kwdBooking = {
+      ...BASE_BOOKING_RAW,
+      currency: "KWD",
+      unit_price: "10.000",
+      total_price: "20.000",
+      deposit_amount: "12.345",
+      paid_amount: "0.000",
+      remaining_amount: "20.000",
+      slots: [
+        { ...BASE_BOOKING_RAW.slots[0], price: "10.000" },
+        { ...BASE_BOOKING_RAW.slots[1], price: "10.000" },
+      ],
+      payments: [{ ...claim, currency: "KWD", amount: "12.345", status: "pending", paid_at: null }],
+    };
+    const kwdA48 = parseBookingResource(kwdBooking, "A48");
+    const kwdA49 = parsePaymentClaimEnvelope(
+      { success: true, data: { payment_code: "WEB-KWD", amount: "12.345", currency: "KWD", status: "pending", booking: kwdBooking } },
+      77,
+      201
+    );
+    expect([kwdA48.ok, kwdA49.ok]).toEqual([true, true]);
+  });
+
+  it("P3-B2 refuses mismatched A49 claims and reconciles invalid_response via read-only A48 without retrying POST", async () => {
+    const data = { payment_code: "WEB-SYNTH", amount: "70.000", currency: "EGP", status: "pending", booking: BASE_BOOKING_RAW };
+    expect(parsePaymentClaimEnvelope({ success: true, data }, 77, 201).ok).toBe(false);
+
+    const initial = makeParsedBooking();
+    const matched = makeParsedBooking({
+      payments: [
+        {
+          paymentCode: "WEB-REC",
+          paymentType: "deposit",
+          paymentMethod: "instapay",
+          amount: "100.00",
+          amountMinorUnits: 10000,
+          currency: "EGP",
+          precision: 2,
+          status: "pending",
+          paidAt: null,
+        },
+      ],
+    });
+    const badSubmit = vi.fn().mockResolvedValue(
+      err(createApiError({ code: "invalid_response", message: "bad amount", operationId: "A49" }))
+    );
+    const getOk = vi.fn().mockResolvedValueOnce(ok(initial)).mockResolvedValueOnce(ok(matched));
+    const recRes = await runSubmitPaymentReference(
+      { locale: "en", bookingId: 77, paymentMethod: "instapay", transactionId: "SYNTH-REC", reviewedSnapshot: makeSnapshot(initial) },
+      makeDeps({ getBooking: getOk, submitPayment: badSubmit })
+    );
+    expect(recRes.status).toBe("replayed");
+    expect(badSubmit).toHaveBeenCalledTimes(1);
+
+    // Mismatched recovered claim stays ambiguous (no false success claim)
+    const mismatched = makeParsedBooking({
+      payments: [{ ...matched.payments![0], amount: "70.00", amountMinorUnits: 7000 }],
+    });
+    const getMismatch = vi.fn().mockResolvedValueOnce(ok(initial)).mockResolvedValueOnce(ok(mismatched));
+    const misRes = await runSubmitPaymentReference(
+      { locale: "en", bookingId: 77, paymentMethod: "instapay", transactionId: "SYNTH-REC2", reviewedSnapshot: makeSnapshot(initial) },
+      makeDeps({ getBooking: getMismatch, submitPayment: badSubmit })
+    );
+    expect(misRes.status).toBe("ambiguous");
+  });
+
+  it("P3 control uses the real production recipient provider and never writes", async () => {
+    const b = makeParsedBooking();
+    const deps = makeDeps({ getVerifiedRecipients: defaultSubmitPaymentDeps.getVerifiedRecipients });
+    const result = await runSubmitPaymentReference(
+      { locale: "en", bookingId: 77, paymentMethod: "instapay", transactionId: "TEST-ONLY", reviewedSnapshot: makeSnapshot(b) },
+      deps
+    );
+    expect(result.status).toBe("recipient_unavailable");
+    expect(deps.submitPayment).not.toHaveBeenCalled();
   });
 });

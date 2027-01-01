@@ -141,7 +141,12 @@ function normalizeIsoTimestamp(raw: unknown): string | null {
   return trimmed;
 }
 
-function parseMoney(
+/**
+ * Parses a raw JSON string or number at exact currency precision WITHOUT rounding.
+ * - Accepts trailing zeros beyond precision (e.g. Laravel decimal:3 "100.000" for 2-decimal EGP).
+ * - Rejects scientific notation and any non-zero sub-unit digits (e.g. numeric 100.005 for EGP).
+ */
+export function parseExactCurrencyAmount(
   raw: unknown,
   precision: number
 ): { readonly formatted: string; readonly minorUnits: number } | null {
@@ -149,9 +154,22 @@ function parseMoney(
   if (typeof raw === "string") {
     str = raw.trim();
   } else if (typeof raw === "number" && Number.isFinite(raw)) {
-    str = raw.toFixed(precision);
+    str = String(raw);
+    if (/[eE]/.test(str)) {
+      return null;
+    }
   }
   if (!str) return null;
+
+  const dotMatch = str.match(/^(\d+)\.(\d+)$/);
+  if (dotMatch && dotMatch[2].length > precision) {
+    const extra = dotMatch[2].slice(precision);
+    if (!/^0+$/.test(extra)) {
+      return null;
+    }
+    str = `${dotMatch[1]}.${dotMatch[2].slice(0, precision)}`;
+  }
+
   const parsed = parseExactDecimalInput(str, {
     maxDecimals: precision,
     allowNegative: false,
@@ -163,6 +181,13 @@ function parseMoney(
     formatted: formatFixedMinorUnits(parsed.minorUnits, precision),
     minorUnits: parsed.minorUnits,
   };
+}
+
+function parseMoney(
+  raw: unknown,
+  precision: number
+): { readonly formatted: string; readonly minorUnits: number } | null {
+  return parseExactCurrencyAmount(raw, precision);
 }
 
 function malformed(operationId: "A46" | "A47" | "A48" | "A49", message: string): Result<never> {
@@ -230,30 +255,6 @@ export function classifyBookingPayments(
   };
 }
 
-function parsePaymentAmount(
-  raw: unknown,
-  precision: number
-): { readonly formatted: string; readonly minorUnits: number } | null {
-  let str: string | null = null;
-  if (typeof raw === "string") {
-    str = raw.trim();
-  } else if (typeof raw === "number" && Number.isFinite(raw)) {
-    str = raw.toFixed(precision);
-  }
-  if (!str) return null;
-  // Laravel Payment::$casts['amount'] = 'decimal:3' emits e.g. "100.000" even for 2-decimal EGP.
-  // Allow trailing zeros beyond currency precision, but strictly reject non-zero sub-unit digits.
-  const dotMatch = str.match(/^(\d+)\.(\d+)$/);
-  if (dotMatch && dotMatch[2].length > precision) {
-    const extra = dotMatch[2].slice(precision);
-    if (!/^0+$/.test(extra)) {
-      return null;
-    }
-    str = `${dotMatch[1]}.${dotMatch[2].slice(0, precision)}`;
-  }
-  return parseMoney(str, precision);
-}
-
 function parsePaymentSummaries(
   raw: unknown,
   operationId: "A46" | "A47" | "A48" | "A49"
@@ -289,7 +290,7 @@ function parsePaymentSummaries(
       return malformed(operationId, "Booking payment currency is invalid.");
     }
     const precision = getCurrencyFractionDigits(currency);
-    const amount = parsePaymentAmount(entry.amount, precision);
+    const amount = parseExactCurrencyAmount(entry.amount, precision);
     if (!amount || amount.minorUnits < 0) {
       return malformed(operationId, "Booking payment amount is invalid.");
     }
@@ -369,7 +370,16 @@ export function parseBookingResource(
   if (paid.minorUnits < 0 || remaining.minorUnits < 0) {
     return malformed(operationId, "Booking balance cannot be negative.");
   }
-  if (paid.minorUnits + remaining.minorUnits !== total.minorUnits) {
+  if (paid.minorUnits > total.minorUnits) {
+    return malformed(operationId, "Booking paid amount cannot exceed total.");
+  }
+  if (status === "cancelled") {
+    // Laravel 1f2f1b3 releases remaining_amount to 0 on cancellation while keeping
+    // the original total_price and actual paid_amount (refunds are separate records).
+    if (remaining.minorUnits !== 0) {
+      return malformed(operationId, "Cancelled booking remaining balance must be zero.");
+    }
+  } else if (paid.minorUnits + remaining.minorUnits !== total.minorUnits) {
     return malformed(operationId, "Booking paid and remaining amounts do not equal total.");
   }
 

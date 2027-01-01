@@ -80,6 +80,7 @@ export interface CheckoutCopy {
   readonly statusErrorTitle: string;
   readonly statusErrorBody: string;
   readonly pendingNotConfirmedNote: string;
+  readonly cancelledNoBalanceDueNote: string;
   readonly sessionChangedNotice: string;
 }
 
@@ -190,6 +191,8 @@ const AR: CheckoutCopy = {
   statusErrorBody: "حدث خطأ أثناء الاتصال بالخادم. أعد المحاولة بعد لحظات.",
   pendingNotConfirmedNote:
     "الحجز المؤقت لا يُعدّ مؤكّداً ولم يتم تحصيل أي مبلغ بعد.",
+  cancelledNoBalanceDueNote:
+    "هذا الحجز ملغى — لا يوجد مبلغ متبقٍ مستحق، وتُعرض أي طلبات استرداد بشكل منفصل.",
   sessionChangedNotice: "تغيّرت حالة تسجيل الدخول — جاري تحديث بيانات الجلسة.",
 };
 
@@ -296,6 +299,8 @@ const EN: CheckoutCopy = {
   statusErrorBody: "A server error occurred while loading your booking. Please retry shortly.",
   pendingNotConfirmedNote:
     "A temporary hold is not confirmed and no money has been collected yet.",
+  cancelledNoBalanceDueNote:
+    "This booking is cancelled — no unpaid balance is due. Any refunds are shown separately.",
   sessionChangedNotice: "Session state changed — refreshing account view.",
 };
 

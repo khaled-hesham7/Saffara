@@ -227,13 +227,30 @@ export function BookingStatusClient({
   const expiryReconciledRef = useRef<string | null>(null);
   const missingDeadlineReconciledRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
+  // P3-D: Monotonic generation & AbortController prevent late A48 reads from overwriting newer state.
+  const statusReadGenRef = useRef(0);
+  const statusAbortRef = useRef<AbortController | null>(null);
+
+  const invalidatePendingStatusReads = useCallback(() => {
+    statusReadGenRef.current += 1;
+    statusAbortRef.current?.abort();
+    statusAbortRef.current = null;
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      statusReadGenRef.current += 1;
+      statusAbortRef.current?.abort();
+      statusAbortRef.current = null;
     };
   }, []);
+
+  // Invalidate any in-flight read when switching booking ID
+  useEffect(() => {
+    invalidatePendingStatusReads();
+  }, [initialBooking.id, invalidatePendingStatusReads]);
 
   const isPending = booking?.status === "pending_payment";
   const deadlineMs =
@@ -244,7 +261,10 @@ export function BookingStatusClient({
 
   const applyAuthoritativeBooking = useCallback(
     (nextBooking: PlayerBooking) => {
+      // P3-D: Supersede any older in-flight A48 read before applying newer booking state.
+      invalidatePendingStatusReads();
       setBooking(nextBooking);
+      setRefreshState("idle");
       if (nextBooking.status === "pending_payment" && nextBooking.lockedUntil) {
         const nextDeadline = Date.parse(nextBooking.lockedUntil);
         setRemainingMs(
@@ -254,21 +274,29 @@ export function BookingStatusClient({
         setRemainingMs(null);
       }
     },
-    [nowMs]
+    [invalidatePendingStatusReads, nowMs]
   );
 
   const handleSessionChanged = useCallback(() => {
+    invalidatePendingStatusReads();
     setBooking(null);
     setSessionChanged(true);
+    setRefreshState("idle");
     router.refresh();
-  }, [router]);
+  }, [invalidatePendingStatusReads, router]);
 
   const refreshAuthoritativeStatus = useCallback(async () => {
     if (!booking) return;
+    invalidatePendingStatusReads();
+    const gen = statusReadGenRef.current;
+    const controller = new AbortController();
+    statusAbortRef.current = controller;
     setRefreshState("pending");
     try {
-      const res = await fetchPlayerBookingClient(booking.id);
-      if (!isMountedRef.current) return;
+      const res = await fetchPlayerBookingClient(booking.id, {
+        signal: controller.signal,
+      });
+      if (!isMountedRef.current || statusReadGenRef.current !== gen) return;
       if (!res.ok) {
         if (res.error.status === 401 || res.error.status === 403 || res.error.status === 404) {
           handleSessionChanged();
@@ -279,11 +307,21 @@ export function BookingStatusClient({
       }
       applyAuthoritativeBooking(res.data);
       setRefreshState("complete");
-    } catch {
-      if (!isMountedRef.current) return;
+    } catch (err) {
+      if (
+        (err instanceof Error && err.name === "AbortError") ||
+        !isMountedRef.current ||
+        statusReadGenRef.current !== gen
+      ) {
+        return;
+      }
       setRefreshState("failed");
+    } finally {
+      if (statusReadGenRef.current === gen && statusAbortRef.current === controller) {
+        statusAbortRef.current = null;
+      }
     }
-  }, [applyAuthoritativeBooking, booking, handleSessionChanged]);
+  }, [applyAuthoritativeBooking, booking, handleSessionChanged, invalidatePendingStatusReads]);
 
   // P2-C: Automatically reconcile a pending booking with a missing/invalid deadline ONCE per state key
   useEffect(() => {
@@ -697,6 +735,10 @@ export function BookingStatusClient({
         {isPending ? (
           <p className="text-xs font-semibold text-[var(--sf-text-secondary)]">
             {copy.pendingNotConfirmedNote}
+          </p>
+        ) : booking.status === "cancelled" ? (
+          <p className="text-xs font-semibold text-[var(--sf-text-secondary)]">
+            {copy.cancelledNoBalanceDueNote}
           </p>
         ) : null}
       </section>

@@ -1,5 +1,4 @@
 import { getCurrencyFractionDigits } from "@/lib/format";
-import { parseExactDecimalInput } from "@/lib/money";
 import { createApiError, err, ok, type Result } from "@/lib/results";
 import { assertServerOnly } from "@/server/assert-server";
 import { executeApiOperation, type TransportOptions } from "@/server/transport";
@@ -10,6 +9,7 @@ import {
 } from "../payment-types";
 import {
   parseBookingResource,
+  parseExactCurrencyAmount,
   type PlayerBooking,
   type PlayerPaymentStatus,
 } from "./booking-adapter";
@@ -73,31 +73,9 @@ export function parsePaymentClaimEnvelope(
   }
 
   const precision = getCurrencyFractionDigits(currency);
-  let amountStr: string | null = null;
-  if (typeof d.amount === "string") {
-    amountStr = d.amount.trim();
-  } else if (typeof d.amount === "number" && Number.isFinite(d.amount)) {
-    amountStr = d.amount.toFixed(precision);
-  }
-  if (!amountStr) {
-    return malformed("Payment claim amount is missing.");
-  }
-  // Laravel Payment::$casts['amount'] = 'decimal:3' emits e.g. "100.000" even for 2-decimal EGP.
-  // Allow trailing zeros beyond currency precision, but strictly reject non-zero sub-unit digits.
-  const dotMatch = amountStr.match(/^(\d+)\.(\d+)$/);
-  if (dotMatch && dotMatch[2].length > precision) {
-    const extra = dotMatch[2].slice(precision);
-    if (!/^0+$/.test(extra)) {
-      return malformed("Payment claim amount exceeds currency precision.");
-    }
-    amountStr = `${dotMatch[1]}.${dotMatch[2].slice(0, precision)}`;
-  }
-  const parsedAmount = parseExactDecimalInput(amountStr, {
-    maxDecimals: precision,
-    allowNegative: false,
-  });
-  if (parsedAmount.status !== "valid" || parsedAmount.minorUnits <= 0) {
-    return malformed("Payment claim amount is invalid.");
+  const parsedAmount = parseExactCurrencyAmount(d.amount, precision);
+  if (!parsedAmount || parsedAmount.minorUnits <= 0) {
+    return malformed("Payment claim amount is missing, invalid, or exceeds currency precision.");
   }
 
   const bookingRes = parseBookingResource(d.booking, "A49");
@@ -109,6 +87,10 @@ export function parsePaymentClaimEnvelope(
   }
   if (bookingRes.data.currency !== currency) {
     return malformed("Payment claim currency did not match booking currency.");
+  }
+  // P3-B: A49 claims must match the booking's authoritative deposit due.
+  if (parsedAmount.minorUnits !== bookingRes.data.depositMinorUnits) {
+    return malformed("Payment claim amount did not match booking deposit due.");
   }
 
   return ok({

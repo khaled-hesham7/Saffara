@@ -298,19 +298,30 @@ export async function runSubmitPaymentReference(
     const code = submitRes.error.code;
     const status = submitRes.error.status ?? 0;
 
-    if (code === "timeout" || code === "network_error" || status >= 500 || status === 0) {
+    if (
+      code === "timeout" ||
+      code === "network_error" ||
+      code === "invalid_response" ||
+      status >= 500 ||
+      status === 0
+    ) {
       // Read-only reconciliation via fresh A48 — NEVER retry the POST!
       const checkRes = await deps.getBooking(freshBooking.id, auth.token);
       if (checkRes.ok) {
         const afterClassified = classifyBookingPayments(checkRes.data.payments);
-        if (afterClassified.loaded && afterClassified.activeNonCashClaim) {
+        const found = afterClassified.loaded ? afterClassified.activeNonCashClaim : null;
+        if (
+          found &&
+          found.currency === freshBooking.currency &&
+          found.amountMinorUnits === freshBooking.depositMinorUnits
+        ) {
           return {
             status: "replayed",
             claim: {
-              paymentCode: afterClassified.activeNonCashClaim.paymentCode,
-              amount: afterClassified.activeNonCashClaim.amount,
-              currency: afterClassified.activeNonCashClaim.currency,
-              status: afterClassified.activeNonCashClaim.status,
+              paymentCode: found.paymentCode,
+              amount: found.amount,
+              currency: found.currency,
+              status: found.status,
             },
             booking: checkRes.data,
           };

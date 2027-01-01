@@ -329,7 +329,10 @@ describe("Player 2 — Checkout action & BookingStatusClient UI", () => {
       vi.advanceTimersByTime(5 * 60 * 1000 + 2000);
       await Promise.resolve();
     });
-    expect(fetchBookingMock).toHaveBeenCalledWith(42);
+    expect(fetchBookingMock).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
     expect(container.textContent).toContain("Cancelled");
   });
 

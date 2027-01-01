@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BookingStatusClient } from "@/features/checkout/components/BookingStatusClient";
-import type { PlayerBooking } from "@/features/checkout/adapters/booking-adapter";
+import { parseBookingResource, type PlayerBooking } from "@/features/checkout/adapters/booking-adapter";
 import type { VerifiedTransferRecipient } from "@/features/checkout/payment-types";
 
 const refreshMock = vi.fn();
@@ -345,5 +345,186 @@ describe("Player 3 — BookingPaymentSection & BookingStatusClient UI", () => {
       expect(container.textContent).not.toContain("MLB-P3UI77");
       expect(container.textContent).not.toContain("SYNTH-ACK-1");
     });
+  });
+
+  it("P3-A renders raw cancelled booking with deposit and pending refund parsed through parseBookingResource", () => {
+    const raw = {
+      id: 77,
+      booking_code: "MLB-CANCEL77",
+      booking_type: "online",
+      status: "cancelled",
+      venue: { id: 1, name: "Synthetic Test Arena", city: "Cairo" },
+      pitch: { id: 10, name: "Synthetic Pitch 1" },
+      slot: { id: 2, date: "2027-01-03", start_time: "23:00", end_time: "01:00", timezone: "Africa/Cairo" },
+      slot_ids: [2, 1],
+      period_count: 2,
+      duration_minutes: 120,
+      slots: [
+        { id: 2, date: "2027-01-03", start_time: "23:00", end_time: "00:00", duration_minutes: 60, price: 260 },
+        { id: 1, date: "2027-01-03", start_time: "00:00", end_time: "01:00", duration_minutes: 60, price: 260 },
+      ],
+      currency: "EGP",
+      unit_price: 260,
+      total_price: 520,
+      deposit_amount: 100,
+      paid_amount: 100,
+      remaining_amount: 0,
+      created_at: "2027-01-01T18:00:00Z",
+      cancelled_at: "2027-01-01T18:10:00Z",
+      payments: [
+        { payment_code: "WEB-DONE", payment_type: "deposit", payment_method: "instapay", amount: "100.000", currency: "EGP", status: "completed", paid_at: "2027-01-01T18:02:00Z" },
+        { payment_code: "REF-PEND", payment_type: "refund", payment_method: "instapay", amount: "100.000", currency: "EGP", status: "pending", paid_at: null },
+      ],
+    };
+    const parsed = parseBookingResource(raw, "A48");
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const { container } = render(
+      <BookingStatusClient
+        locale="ar"
+        initialBooking={parsed.data}
+        pitchSchedule={{ openingTime: "22:00", closingTime: "02:00" }}
+        verifiedRecipients={[]}
+        initialNowMs={BASE_MS}
+        nowMs={() => BASE_MS}
+      />
+    );
+    expect(container.textContent).toContain("ملغى");
+    expect(container.textContent).toContain("لا يوجد مبلغ متبقٍ مستحق");
+    expect(container.textContent).toContain("REF-PEND");
+    expect(container.textContent).toContain("استرداد قيد المراجعة");
+  });
+
+  it("P3-C clears the unknown outcome after an authoritative status check finds the claim", async () => {
+    const pending: PlayerBooking = {
+      ...OVERNIGHT_BOOKING,
+      payments: [
+        {
+          paymentCode: "WEB-SYNTH",
+          paymentType: "deposit",
+          paymentMethod: "instapay",
+          amount: "100.00",
+          amountMinorUnits: 10000,
+          currency: "EGP",
+          precision: 2,
+          status: "pending",
+          paidAt: null,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    const submit = vi.fn().mockResolvedValueOnce({ status: "ambiguous", booking: null });
+    fetchBookingMock.mockResolvedValueOnce({ ok: true, data: pending });
+    render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={OVERNIGHT_BOOKING}
+        verifiedRecipients={SYNTHETIC_RECIPIENTS}
+        initialNowMs={BASE_MS}
+        nowMs={() => BASE_MS}
+        submitPaymentOverride={submit}
+      />
+    );
+    await user.type(screen.getByLabelText(/Transfer reference/i), "TEST-ONLY");
+    await user.click(screen.getByRole("button", { name: /Submit transfer reference/i }));
+    await user.click(await screen.findByRole("button", { name: /Check booking status/i }));
+    expect(await screen.findByText(/^Transfer under review$/i)).toBeInTheDocument();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Could not confirm transfer submission/i)).toBeNull();
+  });
+
+  it("P3-D guards against late A48 success, late A48 error, and inverse ordering", async () => {
+    const pending: PlayerBooking = {
+      ...OVERNIGHT_BOOKING,
+      payments: [
+        {
+          paymentCode: "WEB-SYNTH",
+          paymentType: "deposit",
+          paymentMethod: "instapay",
+          amount: "100.00",
+          amountMinorUnits: 10000,
+          currency: "EGP",
+          precision: 2,
+          status: "pending",
+          paidAt: null,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    let release!: (x: unknown) => void;
+    fetchBookingMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const submit = vi.fn().mockResolvedValueOnce({
+      status: "submitted",
+      booking: pending,
+      claim: pending.payments![0],
+    });
+    const first = render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={OVERNIGHT_BOOKING}
+        verifiedRecipients={SYNTHETIC_RECIPIENTS}
+        initialNowMs={BASE_MS}
+        nowMs={() => BASE_MS}
+        submitPaymentOverride={submit}
+      />
+    );
+    await user.type(screen.getByLabelText(/Transfer reference/i), "TEST-ONLY");
+    await user.click(screen.getByRole("button", { name: /Refresh booking status/i }));
+    expect(fetchBookingMock).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: /Submit transfer reference/i }));
+    expect(await screen.findByText("WEB-SYNTH")).toBeInTheDocument();
+
+    // Late A48 success returning old empty payments MUST NOT erase WEB-SYNTH
+    await act(async () => release({ ok: true, data: OVERNIGHT_BOOKING }));
+    expect(screen.queryByText("WEB-SYNTH")).toBeInTheDocument();
+    first.unmount();
+
+    // Stale A48 error after newer submit MUST NOT show refresh error banner
+    let rejectOld!: (e: unknown) => void;
+    fetchBookingMock.mockImplementationOnce(() => new Promise((_r, rej) => { rejectOld = rej; }));
+    const submit2 = vi.fn().mockResolvedValueOnce({
+      status: "submitted",
+      booking: pending,
+      claim: pending.payments![0],
+    });
+    const second = render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={OVERNIGHT_BOOKING}
+        verifiedRecipients={SYNTHETIC_RECIPIENTS}
+        initialNowMs={BASE_MS}
+        nowMs={() => BASE_MS}
+        submitPaymentOverride={submit2}
+      />
+    );
+    await user.type(screen.getByLabelText(/Transfer reference/i), "TEST-ONLY");
+    await user.click(screen.getByRole("button", { name: /Refresh booking status/i }));
+    await user.click(screen.getByRole("button", { name: /Submit transfer reference/i }));
+    expect(await screen.findByText("WEB-SYNTH")).toBeInTheDocument();
+    await act(async () => rejectOld(new Error("late network fail")));
+    expect(screen.queryByText(/Could not refresh the booking status/i)).toBeNull();
+    expect(screen.queryByText("WEB-SYNTH")).toBeInTheDocument();
+    second.unmount();
+
+    // Inverse ordering: A48 finishes FIRST with pending claim while submit is still pending
+    let releaseSubmit!: (v: unknown) => void;
+    fetchBookingMock.mockResolvedValueOnce({ ok: true, data: pending });
+    const submit3 = vi.fn(() => new Promise((resolve) => { releaseSubmit = resolve; }));
+    render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={OVERNIGHT_BOOKING}
+        verifiedRecipients={SYNTHETIC_RECIPIENTS}
+        initialNowMs={BASE_MS}
+        nowMs={() => BASE_MS}
+        submitPaymentOverride={submit3 as never}
+      />
+    );
+    await user.type(screen.getByLabelText(/Transfer reference/i), "TEST-ONLY");
+    await user.click(screen.getByRole("button", { name: /Submit transfer reference/i }));
+    await user.click(screen.getByRole("button", { name: /Refresh booking status/i }));
+    expect(await screen.findByText("WEB-SYNTH")).toBeInTheDocument();
+    await act(async () => releaseSubmit({ status: "replayed", booking: pending, claim: pending.payments![0] }));
+    expect(screen.queryByText("WEB-SYNTH")).toBeInTheDocument();
   });
 });

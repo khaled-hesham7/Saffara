@@ -171,6 +171,10 @@ export function BookingPaymentSection({
   const isPendingBooking = booking.status === "pending_payment";
   const isCancelled = booking.status === "cancelled" || booking.status === "no_show";
 
+  // P3-C: Clear obsolete uncertainty once an authoritative claim, failure, or cancellation arrives.
+  const showAmbiguousNotice =
+    resultNotice?.kind === "ambiguous" && !activeClaim && !failedClaim && !isCancelled;
+
   const activeMethod: SupportedTransferMethod | null =
     selectedMethod && findVerifiedRecipient(matchingRecipients, selectedMethod, booking.currency)
       ? selectedMethod
@@ -340,7 +344,10 @@ export function BookingPaymentSection({
         : copy.claimUnderReviewTitle;
     const description =
       variant === "completed"
-        ? booking.status === "confirmed" || booking.status === "completed"
+        ? booking.status === "confirmed" ||
+          booking.status === "completed" ||
+          booking.status === "cancelled" ||
+          booking.status === "no_show"
           ? copy.claimCompletedBody
           : `${copy.claimCompletedBody} ${copy.claimCompletedPendingBookingNote}`
         : variant === "failed"
@@ -412,7 +419,7 @@ export function BookingPaymentSection({
           title={copy.holdExpiredSubmitTitle}
           description={copy.holdExpiredSubmitBody}
         />
-      ) : resultNotice?.kind === "ambiguous" ? (
+      ) : showAmbiguousNotice ? (
         <div className="space-y-2.5">
           <InlineAlert
             tone="warning"
