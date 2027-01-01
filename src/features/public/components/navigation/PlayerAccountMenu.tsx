@@ -10,7 +10,7 @@ import { clearGuestSelectionDraft } from "@/features/discovery/selection-draft";
 import type { ShellLogoutFeedback } from "@/features/discovery/components/PublicSiteShell";
 import { getAuthCopy } from "@/features/identity/copy";
 import type { PublicNavigationConfig } from "../../config/navigation";
-import { LogOutNavIcon, UserNavIcon } from "./icons";
+import { CalendarCheckNavIcon, LogOutNavIcon, UserNavIcon } from "./icons";
 
 export interface PlayerAccountMenuProps {
   nav: PublicNavigationConfig;
@@ -194,6 +194,17 @@ export function PlayerAccountMenu({
           ) : null}
 
           <div className="space-y-0.5 pt-1">
+            {nav.myBookingsItem ? (
+              <Link
+                href={nav.myBookingsItem.href}
+                onClick={() => setOpen(false)}
+                className="flex min-h-[40px] items-center gap-2.5 rounded-[10px] px-3 text-[13px] font-semibold text-[var(--sf-text)] transition-colors hover:bg-[var(--sf-surface-selected)] hover:text-[var(--sf-action)]"
+              >
+                <CalendarCheckNavIcon className="h-4 w-4 shrink-0 text-[var(--sf-action)]" />
+                <span>{nav.myBookingsItem.label}</span>
+              </Link>
+            ) : null}
+
             <Link
               href={nav.accountItem.href}
               onClick={() => setOpen(false)}

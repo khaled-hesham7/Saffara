@@ -91,6 +91,11 @@ export default async function ExplorePage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={outcome.source === "review_fixture"}
       isAuthenticated={userState.status === "authenticated"}
+      isActivePlayer={
+        userState.status === "authenticated" &&
+        userState.identity.role === "player" &&
+        userState.identity.status === "active"
+      }
       userName={userState.status === "authenticated" ? userState.identity.name : null}
       {...getApprovedPublicChannels()}
     >

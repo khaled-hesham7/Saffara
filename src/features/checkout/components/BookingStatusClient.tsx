@@ -10,16 +10,17 @@ import {
   LoadingRegion,
 } from "@/components/suffara";
 import { MixedTitle } from "@/features/discovery/components/MixedTitle";
-import { addDaysIso, localizePath } from "@/features/discovery/utils";
-import {
-  formatCurrency,
-  formatDate,
-  formatTime,
-  resolveActualCalendarDate,
-} from "@/lib/format";
+import { localizePath } from "@/features/discovery/utils";
+import { formatCurrency, formatDate, formatTime } from "@/lib/format";
 import type { Locale } from "@/i18n/config";
 import type { PlayerBooking } from "../adapters/booking-adapter";
 import { formatFixedMinorUnits } from "../adapters/quote-adapter";
+import {
+  buildBookingsListHref,
+  resolveBookingPeriodDates,
+  type BookingPitchSchedule,
+} from "../booking-dates";
+import { getBookingsListCopy } from "../bookings-list-copy";
 import { getCheckoutCopy } from "../checkout-copy";
 import { fetchPlayerBookingClient } from "../client/booking-api";
 import type { VerifiedTransferRecipient } from "../payment-types";
@@ -29,10 +30,7 @@ import type {
 } from "../server/submit-payment-core";
 import { BookingPaymentSection } from "./BookingPaymentSection";
 
-export interface BookingPitchSchedule {
-  readonly openingTime: string | null | undefined;
-  readonly closingTime: string | null | undefined;
-}
+export type { BookingPitchSchedule };
 
 export interface BookingStatusClientProps {
   locale: Locale;
@@ -40,6 +38,8 @@ export interface BookingStatusClientProps {
   priceMismatchNotice?: boolean;
   /** Verified pitch hours (A43) used under D29 to resolve standalone after-midnight dates. */
   pitchSchedule?: BookingPitchSchedule | null;
+  /** Optional safe return link preserving the player's bookings list page number. */
+  backToListHref?: string;
   /** Verified transfer recipients from the authoritative server source (empty at Laravel 1f2f1b3). */
   verifiedRecipients?: readonly VerifiedTransferRecipient[];
   /** Optional server-rendered timestamp snapshot ensuring deterministic SSR/hydration markup. */
@@ -56,135 +56,6 @@ const subscribeNoop = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
-function parseClockMinutes(clock: string | null): number | null {
-  if (!clock) return null;
-  const m = clock.trim().match(/^(\d{1,2}):(\d{2})/);
-  if (!m) return null;
-  return Number(m[1]) * 60 + Number(m[2]);
-}
-
-/**
- * Resolves actual calendar dates for booking periods using D29 when verified
- * pitch opening/closing hours are available.
- * - Never guesses that a standalone after-midnight slot starts on the operating date
- *   when operating hours are missing or ambiguous.
- * - Never shifts a regular 00:00-opening pitch by default.
- */
-function resolveBookingPeriodDates(
-  booking: PlayerBooking,
-  pitchSchedule?: BookingPitchSchedule | null
-): {
-  readonly items: readonly {
-    readonly id: number;
-    readonly operatingDate: string;
-    readonly actualStartDate: string | null;
-    readonly actualEndDate: string | null;
-    readonly startTime: string;
-    readonly endTime: string;
-    readonly durationMinutes: number;
-    readonly price: string;
-  }[];
-  readonly startActualDate: string | null;
-  readonly endActualDate: string | null;
-  readonly hasRollover: boolean;
-  readonly hasUnverifiedActualDate: boolean;
-} {
-  const first = booking.slots[0];
-  let initialDayOffset = 0;
-  let initialResolved = true;
-  let hasRollover = false;
-
-  if (first) {
-    const startMin = parseClockMinutes(first.startTime);
-    const hasHours = Boolean(pitchSchedule?.openingTime && pitchSchedule?.closingTime);
-    if (hasHours) {
-      const d29 = resolveActualCalendarDate(
-        first.operatingDate,
-        first.startTime,
-        pitchSchedule!.openingTime,
-        pitchSchedule!.closingTime
-      );
-      if (d29.status === "resolved") {
-        if (d29.isOvernightRollover) {
-          initialDayOffset = 1;
-          hasRollover = true;
-        }
-      } else {
-        initialResolved = false;
-      }
-    } else if (startMin !== null && startMin < 6 * 60) {
-      // Without verified operating hours, do not assume a post-midnight slot starts on operating date!
-      initialResolved = false;
-      hasRollover = true;
-    }
-  }
-
-  let prevEndMin: number | null = null;
-  let prevEndDayOffset = initialDayOffset;
-  let dayOffset = initialDayOffset;
-
-  const items = booking.slots.map((s, idx) => {
-    if (!initialResolved) {
-      return {
-        id: s.id,
-        operatingDate: s.operatingDate,
-        actualStartDate: null,
-        actualEndDate: null,
-        startTime: s.startTime,
-        endTime: s.endTime,
-        durationMinutes: s.durationMinutes,
-        price: s.price,
-      };
-    }
-
-    const startMin = parseClockMinutes(s.startTime);
-    const endMin = parseClockMinutes(s.endTime);
-
-    if (idx > 0 && prevEndMin !== null && startMin !== null) {
-      dayOffset = startMin < prevEndMin ? prevEndDayOffset + 1 : prevEndDayOffset;
-      if (dayOffset > 0) {
-        hasRollover = true;
-      }
-    }
-
-    const actualStartDate =
-      dayOffset > 0 ? addDaysIso(s.operatingDate, dayOffset) : s.operatingDate;
-    let endOffset = dayOffset;
-    if (startMin !== null && endMin !== null && endMin <= startMin) {
-      endOffset = dayOffset + 1;
-      hasRollover = true;
-    }
-    const actualEndDate =
-      endOffset > 0 ? addDaysIso(s.operatingDate, endOffset) : s.operatingDate;
-
-    prevEndMin = endMin;
-    prevEndDayOffset = endOffset;
-
-    return {
-      id: s.id,
-      operatingDate: s.operatingDate,
-      actualStartDate,
-      actualEndDate,
-      startTime: s.startTime,
-      endTime: s.endTime,
-      durationMinutes: s.durationMinutes,
-      price: s.price,
-    };
-  });
-
-  return {
-    items,
-    startActualDate: initialResolved
-      ? items[0]?.actualStartDate ?? booking.slot.operatingDate
-      : null,
-    endActualDate: initialResolved
-      ? items[items.length - 1]?.actualEndDate ?? booking.slot.operatingDate
-      : null,
-    hasRollover,
-    hasUnverifiedActualDate: !initialResolved,
-  };
-}
-
 function formatCountdownMmSs(remainingMs: number): string {
   const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
   const mins = Math.floor(totalSeconds / 60);
@@ -197,6 +68,7 @@ export function BookingStatusClient({
   initialBooking,
   priceMismatchNotice = false,
   pitchSchedule = null,
+  backToListHref,
   verifiedRecipients = [],
   initialNowMs,
   nowMs = () => Date.now(),
@@ -204,6 +76,8 @@ export function BookingStatusClient({
 }: BookingStatusClientProps) {
   const router = useRouter();
   const copy = getCheckoutCopy(locale);
+  const listCopy = getBookingsListCopy(locale);
+  const resolvedBackToListHref = backToListHref ?? buildBookingsListHref(locale, 1);
   const isClient = useSyncExternalStore(subscribeNoop, getClientSnapshot, getServerSnapshot);
 
   const [booking, setBooking] = useState<PlayerBooking | null>(initialBooking);
@@ -760,6 +634,12 @@ export function BookingStatusClient({
       />
 
       <div className="flex flex-wrap items-center gap-3">
+        <Link
+          href={resolvedBackToListHref}
+          className="inline-flex min-h-[42px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+        >
+          {listCopy.backToListCta}
+        </Link>
         <Button
           type="button"
           variant="outline"

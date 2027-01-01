@@ -57,6 +57,8 @@ export interface PublicSiteShellProps {
   showReviewBanner?: boolean;
   /** Minimal boolean auth state (never passes email, phone, permissions, or billing to shell!). */
   isAuthenticated?: boolean;
+  /** True only for verified active player accounts (controls "My bookings" visibility). */
+  isActivePlayer?: boolean;
   /** Optional safe player display name for the account dropdown trigger only. */
   userName?: string | null;
   /** Optional officially configured social & support destinations from server env. */
@@ -78,6 +80,7 @@ export function PublicSiteShell({
   switchLabel,
   showReviewBanner = false,
   isAuthenticated = false,
+  isActivePlayer = false,
   userName = null,
   socialLinks,
   supportChannels,
@@ -91,8 +94,8 @@ export function PublicSiteShell({
   const [logoutFeedback, setLogoutFeedback] = useState<ShellLogoutFeedback | null>(null);
 
   const nav = useMemo(
-    () => buildPublicNavigation(locale, isAuthenticated, authReturnTo),
-    [locale, isAuthenticated, authReturnTo]
+    () => buildPublicNavigation(locale, isAuthenticated, authReturnTo, isActivePlayer),
+    [locale, isAuthenticated, authReturnTo, isActivePlayer]
   );
 
   // Sync cross-tab sign-in / sign-out cleanly without transmitting any account data

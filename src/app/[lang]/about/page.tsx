@@ -73,6 +73,11 @@ export default async function AboutPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={isReviewSurfaceEnabled()}
       isAuthenticated={userState.status === "authenticated"}
+      isActivePlayer={
+        userState.status === "authenticated" &&
+        userState.identity.role === "player" &&
+        userState.identity.status === "active"
+      }
       userName={userState.status === "authenticated" ? userState.identity.name : null}
       {...getApprovedPublicChannels()}
     >

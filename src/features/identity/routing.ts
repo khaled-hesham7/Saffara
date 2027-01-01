@@ -21,6 +21,7 @@ const ALLOWED_PUBLIC_PREFIXES = [
   "/for-venues",
   "/for-venues/apply",
   "/pitches/",
+  "/bookings",
   "/bookings/",
   "/sports/",
 ];

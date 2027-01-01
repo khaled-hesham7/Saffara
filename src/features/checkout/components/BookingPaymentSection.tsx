@@ -200,8 +200,15 @@ export function BookingPaymentSection({
     matchingRecipients.length > 0 &&
     activeRecipient !== null;
 
-  // Hide entire section only when booking is confirmed/completed with no payment summaries or refunds
-  if (!isPendingBooking && !isCancelled && !classified.loaded && refunds.length === 0) {
+  // Hide entire section when booking is confirmed/completed and has no claim, failure, refund, or error banner to display
+  if (
+    !isPendingBooking &&
+    !isCancelled &&
+    !activeClaim &&
+    !failedClaim &&
+    refunds.length === 0 &&
+    !resultNotice
+  ) {
     return null;
   }
 

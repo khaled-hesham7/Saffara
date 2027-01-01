@@ -225,9 +225,21 @@ export function AccessOutcomePanel({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3 pt-1">
+        {identity.role === "player" && destination.kind === "redirect" ? (
+          <Link
+            href={localizePath(locale, "/bookings")}
+            className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-6 text-sm font-bold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+          >
+            {locale === "ar" ? "حجوزاتي" : "My bookings"}
+          </Link>
+        ) : null}
         <Link
           href={localizePath(locale, "/explore")}
-          className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-6 text-sm font-bold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+          className={
+            identity.role === "player" && destination.kind === "redirect"
+              ? "inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] border border-[var(--sf-border-control)] bg-[var(--sf-surface)] px-5 text-sm font-semibold text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+              : "inline-flex min-h-[48px] items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-6 text-sm font-bold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+          }
         >
           {copy.goToExplore}
         </Link>

@@ -103,6 +103,16 @@ export function UserNavIcon(props: IconProps) {
   );
 }
 
+export function CalendarCheckNavIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+      <path d="M8 3v4M16 3v4M3.5 9.5h17" />
+      <path d="m9 14.5 2 2 4-4" />
+    </svg>
+  );
+}
+
 export function LogOutNavIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
@@ -130,6 +140,8 @@ export function renderNavIcon(key: NavIconKey | undefined, className = "h-4 w-4"
       return <MailNavIcon className={className} />;
     case "venue":
       return <VenueNavIcon className={className} />;
+    case "bookings":
+      return <CalendarCheckNavIcon className={className} />;
     default:
       return null;
   }

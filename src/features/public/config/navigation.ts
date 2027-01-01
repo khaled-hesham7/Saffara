@@ -6,6 +6,7 @@ export type PublicRouteKey =
   | "home"
   | "explore"
   | "pitch"
+  | "bookings"
   | "for-venues"
   | "about"
   | "contact"
@@ -20,7 +21,8 @@ export type NavIconKey =
   | "workflow"
   | "help"
   | "mail"
-  | "venue";
+  | "venue"
+  | "bookings";
 
 export interface NavItemConfig {
   readonly id: string;
@@ -62,6 +64,7 @@ export interface PublicNavigationConfig {
   readonly signInItem: NavItemConfig;
   readonly registerItem: NavItemConfig;
   readonly accountItem: NavItemConfig;
+  readonly myBookingsItem?: NavItemConfig;
   readonly signOutLabel: string;
   readonly signingOutLabel: string;
   readonly footerGroups: readonly FooterGroupConfig[];
@@ -80,7 +83,8 @@ export interface PublicNavigationConfig {
 export function buildPublicNavigation(
   locale: Locale,
   isAuthenticated: boolean,
-  authReturnTo?: string | null
+  authReturnTo?: string | null,
+  showMyBookings: boolean = false
 ): PublicNavigationConfig {
   const isArabic = locale === "ar";
   const homeHref = localizePath(locale, "/");
@@ -217,8 +221,20 @@ export function buildPublicNavigation(
     href: loginHref,
   };
 
+  const myBookingsItem: NavItemConfig | undefined = showMyBookings
+    ? {
+        id: "my-bookings",
+        label: isArabic ? "حجوزاتي" : "My bookings",
+        href: localizePath(locale, "/bookings"),
+        icon: "bookings",
+        activeMatch: "bookings",
+      }
+    : undefined;
+
   const playerFooterItems: readonly NavItemConfig[] = isAuthenticated
-    ? [accountItem]
+    ? myBookingsItem
+      ? [myBookingsItem, accountItem]
+      : [accountItem]
     : [registerItem, signInItem];
 
   const footerGroups: readonly FooterGroupConfig[] = [
@@ -315,6 +331,7 @@ export function buildPublicNavigation(
     signInItem,
     registerItem,
     accountItem,
+    myBookingsItem,
     signOutLabel: isArabic ? "تسجيل الخروج" : "Sign out",
     signingOutLabel: isArabic ? "جاري الخروج..." : "Signing out...",
     footerGroups,

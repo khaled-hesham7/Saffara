@@ -14,7 +14,7 @@ import {
 import type { ShellLogoutFeedback } from "@/features/discovery/components/PublicSiteShell";
 import { getAuthCopy } from "@/features/identity/copy";
 import type { PublicNavigationConfig, PublicRouteKey } from "../../config/navigation";
-import { LogOutNavIcon, renderNavIcon, UserNavIcon } from "./icons";
+import { CalendarCheckNavIcon, LogOutNavIcon, renderNavIcon, UserNavIcon } from "./icons";
 
 export interface MobileNavigationProps {
   isOpen: boolean;
@@ -142,6 +142,22 @@ export function MobileNavigation({
                 </div>
               </div>
               <div className="flex flex-col gap-1.5 border-t border-[var(--sf-divider)] pt-2.5">
+                {nav.myBookingsItem ? (
+                  <Link
+                    href={nav.myBookingsItem.href}
+                    aria-current={activeRoute === "bookings" ? "page" : undefined}
+                    onClick={onClose}
+                    className={twMerge(
+                      "sf-touch-target flex items-center gap-2 rounded-[10px] px-3 text-sm font-semibold",
+                      activeRoute === "bookings"
+                        ? "bg-[var(--sf-surface-selected)] font-bold text-[var(--sf-action)]"
+                        : "bg-white text-[var(--sf-text)] hover:bg-[var(--sf-surface-selected)]"
+                    )}
+                  >
+                    <CalendarCheckNavIcon className="h-4 w-4 text-[var(--sf-action)]" />
+                    <span>{nav.myBookingsItem.label}</span>
+                  </Link>
+                ) : null}
                 <Link
                   href={nav.accountItem.href}
                   onClick={onClose}

@@ -5,6 +5,10 @@ import { EmptyState } from "@/components/suffara";
 import { getPlayerBooking } from "@/data/checkout/get-player-booking";
 import { getPitchDetail } from "@/data/discovery/get-pitch-detail";
 import { getCurrentUser } from "@/data/identity/get-current-user";
+import {
+  buildBookingsListHref,
+  parseBookingsPageParam,
+} from "@/features/checkout/booking-dates";
 import { getCheckoutCopy } from "@/features/checkout/checkout-copy";
 import { BookingStatusClient } from "@/features/checkout/components/BookingStatusClient";
 import { getVerifiedTransferRecipientsForBooking } from "@/features/checkout/transfer-recipients";
@@ -38,12 +42,21 @@ export default async function BookingStatusPage({
 
   const sp = await searchParams;
   const priceMismatchNotice = sp.notice === "price_mismatch";
+  const fromPageParam = parseBookingsPageParam(sp.from_page);
+  const backToListHref = buildBookingsListHref(
+    lang,
+    fromPageParam.valid ? fromPageParam.page : 1
+  );
   const copy = getCheckoutCopy(lang);
   const dict = getDictionary(lang);
   const publicChannels = getApprovedPublicChannels();
 
   const userState = await getCurrentUser();
   const isAuthenticated = userState.status === "authenticated";
+  const isActivePlayer =
+    isAuthenticated &&
+    userState.identity.role === "player" &&
+    userState.identity.status === "active";
   const userName = isAuthenticated ? userState.identity.name : null;
 
   const trimmed = rawBooking.trim();
@@ -52,9 +65,10 @@ export default async function BookingStatusPage({
     return (
       <PublicSiteShell
         locale={lang}
-        activeRoute="explore"
+        activeRoute="bookings"
         switchLabel={dict.common.switchLanguageLabel}
         isAuthenticated={isAuthenticated}
+        isActivePlayer={isActivePlayer}
         userName={userName}
         {...publicChannels}
       >
@@ -87,9 +101,10 @@ export default async function BookingStatusPage({
     return (
       <PublicSiteShell
         locale={lang}
-        activeRoute="explore"
+        activeRoute="bookings"
         switchLabel={dict.common.switchLanguageLabel}
         isAuthenticated={isAuthenticated}
+        isActivePlayer={isActivePlayer}
         userName={userName}
         {...publicChannels}
       >
@@ -152,18 +167,21 @@ export default async function BookingStatusPage({
   return (
     <PublicSiteShell
       locale={lang}
-      activeRoute="explore"
+      activeRoute="bookings"
       switchLabel={dict.common.switchLanguageLabel}
       isAuthenticated={isAuthenticated}
+      isActivePlayer={isActivePlayer}
       userName={userName}
       {...publicChannels}
     >
       <div className="mx-auto max-w-[var(--sf-container-public)] px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <BookingStatusClient
+          key={outcome.data.id}
           locale={lang}
           initialBooking={outcome.data}
           priceMismatchNotice={priceMismatchNotice}
           pitchSchedule={pitchSchedule}
+          backToListHref={backToListHref}
           verifiedRecipients={verifiedRecipients}
           initialNowMs={outcome.serverNowMs}
         />

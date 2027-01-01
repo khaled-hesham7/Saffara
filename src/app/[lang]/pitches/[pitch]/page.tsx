@@ -82,6 +82,10 @@ export default async function PitchDetailPage({
     getCurrentUser(),
   ]);
   const isAuthenticated = userState.status === "authenticated";
+  const isActivePlayer =
+    isAuthenticated &&
+    userState.identity.role === "player" &&
+    userState.identity.status === "active";
   const userName = isAuthenticated ? userState.identity.name : null;
   const authRole: "guest" | "player" | "other" =
     userState.status === "authenticated"
@@ -101,6 +105,7 @@ export default async function PitchDetailPage({
         switchLabel={dict.common.switchLanguageLabel}
         showReviewBanner={detailOutcome.source === "review_fixture"}
         isAuthenticated={isAuthenticated}
+        isActivePlayer={isActivePlayer}
         userName={userName}
         {...publicChannels}
       >
@@ -142,6 +147,7 @@ export default async function PitchDetailPage({
         switchLabel={dict.common.switchLanguageLabel}
         showReviewBanner={detailOutcome.source === "review_fixture"}
         isAuthenticated={isAuthenticated}
+        isActivePlayer={isActivePlayer}
         userName={userName}
         {...publicChannels}
       >
@@ -178,6 +184,7 @@ export default async function PitchDetailPage({
       switchLabel={dict.common.switchLanguageLabel}
       showReviewBanner={detailOutcome.source === "review_fixture"}
       isAuthenticated={isAuthenticated}
+      isActivePlayer={isActivePlayer}
       userName={userName}
       {...publicChannels}
     >
