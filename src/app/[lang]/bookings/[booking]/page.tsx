@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/suffara";
 import { getPlayerBooking } from "@/data/checkout/get-player-booking";
+import { getPitchDetail } from "@/data/discovery/get-pitch-detail";
 import { getCurrentUser } from "@/data/identity/get-current-user";
 import { getCheckoutCopy } from "@/features/checkout/checkout-copy";
 import { BookingStatusClient } from "@/features/checkout/components/BookingStatusClient";
@@ -135,6 +136,15 @@ export default async function BookingStatusPage({
     );
   }
 
+  // Fetch verified pitch hours (A43) so standalone post-midnight holds resolve under D29
+  const pitchRes = await getPitchDetail(String(outcome.data.pitch.id));
+  const pitchSchedule = pitchRes.ok
+    ? {
+        openingTime: pitchRes.data.openingTime,
+        closingTime: pitchRes.data.closingTime,
+      }
+    : null;
+
   return (
     <PublicSiteShell
       locale={lang}
@@ -149,6 +159,8 @@ export default async function BookingStatusPage({
           locale={lang}
           initialBooking={outcome.data}
           priceMismatchNotice={priceMismatchNotice}
+          pitchSchedule={pitchSchedule}
+          initialNowMs={outcome.serverNowMs}
         />
       </div>
     </PublicSiteShell>

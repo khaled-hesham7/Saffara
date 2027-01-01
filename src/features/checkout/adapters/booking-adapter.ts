@@ -92,7 +92,9 @@ export type BookingQuoteMismatchField =
   | "currency"
   | "total_price"
   | "deposit_amount"
-  | "slot_prices";
+  | "slot_prices"
+  | "slot_times"
+  | "slot_dates";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -419,7 +421,35 @@ export function compareBookingToReviewedQuote(
   ) {
     mismatches.push("slot_prices");
   }
+  if (quote.slots && quote.slots.length === booking.slots.length) {
+    const hasTimeMismatch = quote.slots.some((qs, idx) => {
+      const bs = booking.slots[idx];
+      if (!bs) return true;
+      return (
+        qs.startTime.slice(0, 5) !== bs.startTime.slice(0, 5) ||
+        qs.endTime.slice(0, 5) !== bs.endTime.slice(0, 5) ||
+        qs.durationMinutes !== bs.durationMinutes
+      );
+    });
+    if (hasTimeMismatch) {
+      mismatches.push("slot_times");
+    }
+    const hasDateMismatch = quote.slots.some(
+      (qs, idx) => qs.operatingDate !== booking.slots[idx]?.operatingDate
+    );
+    if (hasDateMismatch) {
+      mismatches.push("slot_dates");
+    }
+  }
   return mismatches;
+}
+
+export interface ExpectedHoldPeriod {
+  readonly id: number;
+  readonly operatingDate: string;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly durationMinutes: number;
 }
 
 export type HoldReconciliationResult =
@@ -429,14 +459,15 @@ export type HoldReconciliationResult =
 
 /**
  * Safely reconciles an ambiguous checkout POST against user-scoped recent bookings.
- * Matches ONLY pending_payment holds on the exact pitch, ordered slot IDs, and
- * recent creation window around `attemptStartedAtMs`.
+ * Matches ONLY pending_payment holds on the exact pitch, ordered slot IDs, optional
+ * exact slot dates/times/durations, and recent creation window around `attemptStartedAtMs`.
  */
 export function findUniqueMatchingHold(
   bookings: readonly PlayerBooking[],
   criteria: {
     readonly pitchId: number;
     readonly orderedSlotIds: readonly number[];
+    readonly expectedSlots?: readonly ExpectedHoldPeriod[];
     readonly attemptStartedAtMs: number;
   }
 ): HoldReconciliationResult {
@@ -450,6 +481,21 @@ export function findUniqueMatchingHold(
       b.slotIds.some((id, idx) => id !== criteria.orderedSlotIds[idx])
     ) {
       return false;
+    }
+    if (criteria.expectedSlots) {
+      if (b.slots.length !== criteria.expectedSlots.length) return false;
+      const allMatch = criteria.expectedSlots.every((exp, idx) => {
+        const bs = b.slots[idx];
+        return (
+          bs &&
+          bs.id === exp.id &&
+          bs.operatingDate === exp.operatingDate &&
+          bs.startTime.slice(0, 5) === exp.startTime.slice(0, 5) &&
+          bs.endTime.slice(0, 5) === exp.endTime.slice(0, 5) &&
+          bs.durationMinutes === exp.durationMinutes
+        );
+      });
+      if (!allMatch) return false;
     }
     if (!b.createdAt) return false;
     const createdMs = Date.parse(b.createdAt);

@@ -17,6 +17,8 @@ import { formatCurrency, formatDate, formatTime } from "@/lib/format";
 import { createStaleResponseGuard } from "@/lib/results";
 import { buildAuthHref } from "@/features/identity/routing";
 import { createCheckoutAction } from "@/actions/checkout/create-checkout-action";
+import { findUniqueMatchingHold } from "@/features/checkout/adapters/booking-adapter";
+import { fetchPlayerBookingsPageClient } from "@/features/checkout/client/booking-api";
 import {
   fetchSlotQuoteClient,
   type ClientQuoteError,
@@ -301,10 +303,35 @@ export function PitchDetailClient({
   });
   const [isStartingCheckout, setIsStartingCheckout] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState<CheckoutUiNotice | null>(null);
+  // P2-B / P2-F: Keep confirmed and unresolved checkout attempts independent of quote refreshes!
+  const [confirmedHold, setConfirmedHold] = useState<{
+    readonly epoch: number;
+    readonly boundary: string;
+    readonly selectionKey: string;
+    readonly bookingCode: string;
+    readonly redirectPath: string;
+  } | null>(null);
+  const [unresolvedCheckout, setUnresolvedCheckout] = useState<{
+    readonly epoch: number;
+    readonly boundary: string;
+    readonly selectionKey: string;
+    readonly pitchId: number;
+    readonly orderedSlotIds: readonly number[];
+    readonly expectedSlots: readonly {
+      readonly id: number;
+      readonly operatingDate: string;
+      readonly startTime: string;
+      readonly endTime: string;
+      readonly durationMinutes: number;
+    }[];
+    readonly attemptStartedAtMs: number;
+    readonly checkState: "idle" | "checking" | "not_found" | "ambiguous" | "error";
+  } | null>(null);
 
   const guardRef = useRef(createStaleResponseGuard());
   const continuationGuardRef = useRef(createStaleResponseGuard());
   const quoteGuardRef = useRef(createStaleResponseGuard());
+  const checkoutAttemptRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const continuationAbortRef = useRef<AbortController | null>(null);
   const quoteAbortRef = useRef<AbortController | null>(null);
@@ -316,9 +343,12 @@ export function PitchDetailClient({
   const resetQuote = useCallback(() => {
     quoteAbortRef.current?.abort();
     quoteGuardRef.current.nextToken();
+    checkoutAttemptRef.current += 1;
     inFlightCheckoutRef.current = false;
     setIsStartingCheckout(false);
     setCheckoutNotice(null);
+    setConfirmedHold(null);
+    setUnresolvedCheckout(null);
     setQuoteState({
       epoch: quoteSession.epoch,
       boundary: null,
@@ -1309,7 +1339,10 @@ export function PitchDetailClient({
       const token = quoteGuardRef.current.nextToken();
 
       const requestEpoch = quoteSession.epoch;
-      setCheckoutNotice(null);
+      // P2-F: Refreshing quote must NEVER clear an unresolved or confirmed checkout notice!
+      setCheckoutNotice((prev) =>
+        prev?.kind === "ambiguous" || prev?.kind === "confirmed" ? prev : null
+      );
       setQuoteState({
         epoch: requestEpoch,
         boundary: sessionBoundary,
@@ -1458,10 +1491,41 @@ export function PitchDetailClient({
           error: null,
         };
 
+  const activeConfirmedHold =
+    confirmedHold &&
+    confirmedHold.epoch === quoteSession.epoch &&
+    confirmedHold.boundary === sessionBoundary &&
+    confirmedHold.selectionKey === currentSelectionKey
+      ? confirmedHold
+      : null;
+
+  const activeUnresolvedCheckout =
+    unresolvedCheckout &&
+    unresolvedCheckout.epoch === quoteSession.epoch &&
+    unresolvedCheckout.boundary === sessionBoundary &&
+    unresolvedCheckout.selectionKey === currentSelectionKey
+      ? unresolvedCheckout
+      : null;
+
+  const effectiveCheckoutNotice: CheckoutUiNotice | null = activeConfirmedHold
+    ? {
+        kind: "confirmed",
+        bookingCode: activeConfirmedHold.bookingCode,
+        redirectPath: activeConfirmedHold.redirectPath,
+      }
+    : activeUnresolvedCheckout
+    ? {
+        kind: "ambiguous",
+        checkState: activeUnresolvedCheckout.checkState,
+      }
+    : checkoutNotice;
+
   const handleStartCheckout = useCallback(async () => {
     const q = activeQuoteState.quote;
     if (
       inFlightCheckoutRef.current ||
+      activeConfirmedHold !== null ||
+      activeUnresolvedCheckout !== null ||
       authRole !== "player" ||
       !canQuoteSelection ||
       activeQuoteState.status !== "ready" ||
@@ -1475,6 +1539,22 @@ export function PitchDetailClient({
     const requestBoundary = sessionBoundary;
     const requestSelectionKey = currentSelectionKey;
     const requestToken = quoteGuardRef.current.nextToken();
+    const attemptId = ++checkoutAttemptRef.current;
+    const attemptStartedAtMs = Date.now();
+    const expectedSlots = selectedRange.map((item, idx) => {
+      const quotedItem = q.slots?.[idx];
+      const bounds = getSlotInstantBounds(item.slot);
+      return {
+        id: item.id,
+        operatingDate: item.operatingDate,
+        startTime: (quotedItem?.startTime ?? item.startTime).slice(0, 5),
+        endTime: (quotedItem?.endTime ?? item.endTime).slice(0, 5),
+        durationMinutes: quotedItem?.durationMinutes ?? bounds?.durationMinutes ?? 60,
+        priceMinorUnits:
+          quotedItem?.priceMinorUnits ??
+          (selectedRange.length === 1 ? q.totalMinorUnits : 0),
+      };
+    });
 
     inFlightCheckoutRef.current = true;
     setIsStartingCheckout(true);
@@ -1496,6 +1576,7 @@ export function PitchDetailClient({
           slotPricesMinorUnits: q.slots
             ? q.slots.map((item) => item.priceMinorUnits)
             : [],
+          slots: expectedSlots,
         },
       });
 
@@ -1504,12 +1585,26 @@ export function PitchDetailClient({
       }
 
       if (res.status === "created" || res.status === "recovered") {
+        // P2-B: Keep checkout permanently locked until navigation commits or selection resets!
         clearGuestSelectionDraft();
+        setConfirmedHold({
+          epoch: requestEpoch,
+          boundary: requestBoundary,
+          selectionKey: requestSelectionKey,
+          bookingCode: res.booking.bookingCode,
+          redirectPath: res.redirectPath,
+        });
+        setCheckoutNotice({
+          kind: "confirmed",
+          bookingCode: res.booking.bookingCode,
+          redirectPath: res.redirectPath,
+        });
         router.push(res.redirectPath);
         return;
       }
 
       if (res.status === "review_changed") {
+        inFlightCheckoutRef.current = false;
         setQuoteState({
           epoch: requestEpoch,
           boundary: requestBoundary,
@@ -1523,25 +1618,64 @@ export function PitchDetailClient({
       }
 
       if (res.status === "ambiguous") {
-        setCheckoutNotice({ kind: "ambiguous" });
+        inFlightCheckoutRef.current = false;
+        setUnresolvedCheckout({
+          epoch: requestEpoch,
+          boundary: requestBoundary,
+          selectionKey: requestSelectionKey,
+          pitchId: pitch.id,
+          orderedSlotIds: selectedRange.map((s) => s.id),
+          expectedSlots: expectedSlots.map(({ id, operatingDate, startTime, endTime, durationMinutes }) => ({
+            id,
+            operatingDate,
+            startTime,
+            endTime,
+            durationMinutes,
+          })),
+          attemptStartedAtMs: res.attemptStartedAtMs,
+          checkState: "idle",
+        });
+        setCheckoutNotice({ kind: "ambiguous", checkState: "idle" });
         return;
       }
 
       if (res.status === "error") {
+        inFlightCheckoutRef.current = false;
         setCheckoutNotice({ kind: "error", code: res.code });
       }
     } catch {
       if (!quoteGuardRef.current.isCurrent(requestToken)) {
         return;
       }
-      setCheckoutNotice({ kind: "ambiguous" });
-    } finally {
       inFlightCheckoutRef.current = false;
-      setIsStartingCheckout(false);
+      setUnresolvedCheckout({
+        epoch: requestEpoch,
+        boundary: requestBoundary,
+        selectionKey: requestSelectionKey,
+        pitchId: pitch.id,
+        orderedSlotIds: selectedRange.map((s) => s.id),
+        expectedSlots: expectedSlots.map(({ id, operatingDate, startTime, endTime, durationMinutes }) => ({
+          id,
+          operatingDate,
+          startTime,
+          endTime,
+          durationMinutes,
+        })),
+        attemptStartedAtMs,
+        checkState: "idle",
+      });
+      setCheckoutNotice({ kind: "ambiguous", checkState: "idle" });
+    } finally {
+      // P2-B: Guard old finally callbacks from clearing a newer attempt!
+      if (checkoutAttemptRef.current === attemptId) {
+        setIsStartingCheckout(false);
+      }
     }
   }, [
+    activeConfirmedHold,
     activeQuoteState.quote,
     activeQuoteState.status,
+    activeUnresolvedCheckout,
     authRole,
     canQuoteSelection,
     currentSelectionKey,
@@ -1552,6 +1686,64 @@ export function PitchDetailClient({
     selectedRange,
     sessionBoundary,
   ]);
+
+  const handleCheckAmbiguousStatus = useCallback(async () => {
+    const target = activeUnresolvedCheckout;
+    if (!target || target.checkState === "checking") {
+      return;
+    }
+    setUnresolvedCheckout((prev) =>
+      prev && prev.selectionKey === target.selectionKey
+        ? { ...prev, checkState: "checking" }
+        : prev
+    );
+    const candidates = [];
+    let failed = false;
+    for (let page = 1; page <= 3; page++) {
+      const res = await fetchPlayerBookingsPageClient({ page, perPage: 50 });
+      if (!res.ok) {
+        failed = true;
+        break;
+      }
+      candidates.push(...res.data.items);
+      const match = findUniqueMatchingHold(candidates, {
+        pitchId: target.pitchId,
+        orderedSlotIds: target.orderedSlotIds,
+        expectedSlots: target.expectedSlots,
+        attemptStartedAtMs: target.attemptStartedAtMs,
+      });
+      if (match.status === "unique") {
+        const dest = localizePath(locale, `/bookings/${match.booking.id}`);
+        setUnresolvedCheckout(null);
+        setConfirmedHold({
+          epoch: target.epoch,
+          boundary: target.boundary,
+          selectionKey: target.selectionKey,
+          bookingCode: match.booking.bookingCode,
+          redirectPath: dest,
+        });
+        router.push(dest);
+        return;
+      }
+      if (match.status === "ambiguous") {
+        setUnresolvedCheckout((prev) =>
+          prev && prev.selectionKey === target.selectionKey
+            ? { ...prev, checkState: "ambiguous" }
+            : prev
+        );
+        return;
+      }
+      if (page >= res.data.lastPage) {
+        break;
+      }
+    }
+
+    setUnresolvedCheckout((prev) =>
+      prev && prev.selectionKey === target.selectionKey
+        ? { ...prev, checkState: failed ? "error" : "not_found" }
+        : prev
+    );
+  }, [activeUnresolvedCheckout, locale, router]);
 
   const showMobileSelectionBar =
     dialable &&
@@ -2484,12 +2676,20 @@ export function PitchDetailClient({
                       );
                     }}
                     onStartCheckout={
-                      authRole === "player" && canQuoteSelection
+                      authRole === "player" &&
+                      canQuoteSelection &&
+                      !activeConfirmedHold &&
+                      !activeUnresolvedCheckout
                         ? () => void handleStartCheckout()
                         : undefined
                     }
+                    onCheckAmbiguousStatus={
+                      activeUnresolvedCheckout
+                        ? () => void handleCheckAmbiguousStatus()
+                        : undefined
+                    }
                     isStartingCheckout={isStartingCheckout}
-                    checkoutNotice={checkoutNotice}
+                    checkoutNotice={effectiveCheckoutNotice}
                   />
                 )
               ) : authRole === "guest" ? (

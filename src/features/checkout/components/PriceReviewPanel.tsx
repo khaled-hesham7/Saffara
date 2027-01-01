@@ -20,7 +20,15 @@ import { getPriceReviewCopy } from "../copy";
 
 export type CheckoutUiNotice =
   | { readonly kind: "review_changed" }
-  | { readonly kind: "ambiguous" }
+  | {
+      readonly kind: "confirmed";
+      readonly bookingCode: string;
+      readonly redirectPath: string;
+    }
+  | {
+      readonly kind: "ambiguous";
+      readonly checkState: "idle" | "checking" | "not_found" | "ambiguous" | "error";
+    }
   | {
       readonly kind: "error";
       readonly code:
@@ -76,6 +84,7 @@ export interface PriceReviewPanelProps {
   onChangeTime: () => void;
   onRefreshTimes: () => void;
   onStartCheckout?: () => void;
+  onCheckAmbiguousStatus?: () => void;
   isStartingCheckout?: boolean;
   checkoutNotice?: CheckoutUiNotice | null;
 }
@@ -127,6 +136,7 @@ export function PriceReviewPanel({
   onChangeTime,
   onRefreshTimes,
   onStartCheckout,
+  onCheckAmbiguousStatus,
   isStartingCheckout = false,
   checkoutNotice = null,
 }: PriceReviewPanelProps) {
@@ -565,18 +575,56 @@ export function PriceReviewPanel({
             </p>
           ) : null}
 
-          {checkoutNotice?.kind === "review_changed" ? (
+          {checkoutNotice?.kind === "confirmed" ? (
+            <div className="space-y-2 rounded-[0.75rem] border border-[var(--sf-action)]/40 bg-[var(--sf-surface-selected)]/65 p-3">
+              <InlineAlert
+                tone="success"
+                title={checkoutCopy.confirmedHoldTitle}
+                description={checkoutCopy.confirmedHoldBody(checkoutNotice.bookingCode)}
+              />
+              <Link
+                href={checkoutNotice.redirectPath}
+                className="inline-flex min-h-[40px] w-full items-center justify-center rounded-[var(--sf-radius-control)] bg-[var(--sf-action)] px-4 text-xs font-extrabold text-[var(--sf-on-action)] hover:bg-[var(--sf-action-hover)]"
+              >
+                {checkoutCopy.openBookingStatusCta}
+              </Link>
+            </div>
+          ) : checkoutNotice?.kind === "review_changed" ? (
             <InlineAlert
               tone="warning"
               title={checkoutCopy.reviewChangedTitle}
               description={checkoutCopy.reviewChangedBody}
             />
           ) : checkoutNotice?.kind === "ambiguous" ? (
-            <InlineAlert
-              tone="warning"
-              title={checkoutCopy.ambiguousTitle}
-              description={checkoutCopy.ambiguousBody}
-            />
+            <div className="space-y-2">
+              <InlineAlert
+                tone="warning"
+                title={checkoutCopy.ambiguousTitle}
+                description={
+                  checkoutNotice.checkState === "not_found"
+                    ? checkoutCopy.reconcileNotFoundNotice
+                    : checkoutNotice.checkState === "ambiguous"
+                    ? checkoutCopy.reconcileAmbiguousNotice
+                    : checkoutNotice.checkState === "error"
+                    ? checkoutCopy.reconcileErrorNotice
+                    : checkoutCopy.ambiguousBody
+                }
+              />
+              {onCheckAmbiguousStatus ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  isPending={checkoutNotice.checkState === "checking"}
+                  disabled={checkoutNotice.checkState === "checking"}
+                  className="min-h-[38px] w-full px-3.5 text-xs"
+                  onClick={onCheckAmbiguousStatus}
+                >
+                  {checkoutNotice.checkState === "checking"
+                    ? checkoutCopy.checkingBookingStatusLabel
+                    : checkoutCopy.checkBookingStatusCta}
+                </Button>
+              ) : null}
+            </div>
           ) : checkoutNotice?.kind === "error" ? (
             <div className="space-y-2">
               <InlineAlert
@@ -611,7 +659,9 @@ export function PriceReviewPanel({
             </div>
           ) : null}
 
-          {onStartCheckout && checkoutNotice?.kind !== "ambiguous" ? (
+          {onStartCheckout &&
+          checkoutNotice?.kind !== "ambiguous" &&
+          checkoutNotice?.kind !== "confirmed" ? (
             <div className="space-y-2 rounded-[0.75rem] border border-[var(--sf-action)]/25 bg-[var(--sf-surface-selected)]/45 p-3">
               <p className="text-[11px] font-medium leading-relaxed text-[var(--sf-text-secondary)]">
                 {checkoutCopy.holdNotice}
@@ -630,17 +680,19 @@ export function PriceReviewPanel({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isStartingCheckout}
-              className="min-h-[38px] px-3.5 text-xs"
-              onClick={onRefreshQuote}
-            >
-              {copy.refreshQuoteButton}
-            </Button>
-          </div>
+          {checkoutNotice?.kind !== "confirmed" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isStartingCheckout}
+                className="min-h-[38px] px-3.5 text-xs"
+                onClick={onRefreshQuote}
+              >
+                {copy.refreshQuoteButton}
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

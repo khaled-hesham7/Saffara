@@ -1,4 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BookingStatusClient } from "@/features/checkout/components/BookingStatusClient";
@@ -29,8 +31,10 @@ vi.mock("@/actions/checkout/create-checkout-action", () => ({
 }));
 
 const fetchBookingMock = vi.fn();
+const fetchBookingsPageMock = vi.fn();
 vi.mock("@/features/checkout/client/booking-api", () => ({
   fetchPlayerBookingClient: (...args: unknown[]) => fetchBookingMock(...args),
+  fetchPlayerBookingsPageClient: (...args: unknown[]) => fetchBookingsPageMock(...args),
 }));
 
 const PITCH_1: PlayerPitchDetail = {
@@ -170,6 +174,7 @@ afterEach(() => {
   quoteMock.mockReset();
   checkoutActionMock.mockReset();
   fetchBookingMock.mockReset();
+  fetchBookingsPageMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -293,6 +298,8 @@ describe("Player 2 — Checkout action & BookingStatusClient UI", () => {
       <BookingStatusClient
         locale="en"
         initialBooking={SAMPLE_BOOKING}
+        pitchSchedule={{ openingTime: "22:00", closingTime: "02:00" }}
+        initialNowMs={baseMs}
         nowMs={() => Date.now()}
       />
     );
@@ -348,7 +355,7 @@ describe("Player 2 — Checkout action & BookingStatusClient UI", () => {
     expect(container.textContent).toContain("تختلف عن العرض السابق");
     expect(container.textContent).toContain("مهلة الحجز غير متوفّرة");
     expect(container.textContent).toContain("في انتظار الدفع");
-    expect(container.textContent).not.toContain("Player 3 لم يبدأ بعد");
+    expect(container.textContent).not.toContain("Player 3");
 
     act(() => {
       const deliver = receive as unknown as (e: MessageEvent) => void;
@@ -358,5 +365,187 @@ describe("Player 2 — Checkout action & BookingStatusClient UI", () => {
       expect(container.textContent).not.toContain("MLB-HOLD9999");
       expect(container.textContent).toContain("تغيّرت حالة تسجيل الدخول");
     });
+  });
+
+  it("P2-B keeps checkout locked with direct status link after created until navigation commits", async () => {
+    quoteMock.mockResolvedValue({ ok: true, data: GROUPED_QUOTE });
+    checkoutActionMock.mockResolvedValue({
+      status: "created",
+      booking: {
+        ...SAMPLE_BOOKING,
+        slotIds: [3, 2],
+        slots: GROUPED_QUOTE.slots,
+        slot: { ...SAMPLE_BOOKING.slot, id: 3, startTime: "22:00", endTime: "00:00" },
+      },
+      quoteMismatches: [],
+      redirectPath: "/en/bookings/42",
+    });
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-03"
+        todayIsoDate="2027-01-01"
+        initialAvailability={AVAILABILITY}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+    const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+    await user.click(await screen.findByRole("button", { name: /Start temporary booking/i }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+
+    const statusLink = screen.getByRole("link", { name: /Open booking status/i });
+    expect(statusLink).toHaveAttribute("href", "/en/bookings/42");
+    expect(screen.queryByRole("button", { name: /Start temporary booking/i })).not.toBeInTheDocument();
+    expect(checkoutActionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("P2-C reconciles a missing hold deadline once with A48 without looping and shows retry on failure", async () => {
+    const b = { ...SAMPLE_BOOKING, lockedUntil: null };
+    fetchBookingMock.mockResolvedValueOnce({ ok: false, error: { code: "network_error", status: 0 } });
+    render(<BookingStatusClient locale="en" initialBooking={b} />);
+    await waitFor(() => expect(fetchBookingMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(screen.getByText(/Could not refresh the booking status/i)).toBeInTheDocument();
+    });
+    expect(fetchBookingMock).toHaveBeenCalledTimes(1);
+
+    // Retry succeeds with same missing deadline -> never loops
+    fetchBookingMock.mockResolvedValueOnce({ ok: true, data: b });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Refresh booking status/i }));
+    await waitFor(() => expect(fetchBookingMock).toHaveBeenCalledTimes(2));
+    expect(fetchBookingMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("P2-D hydrates a status page crossing a one-second boundary with zero mismatch", async () => {
+    const t = Date.parse("2027-01-01T18:00:00Z");
+    const node = document.createElement("div");
+    document.body.appendChild(node);
+    const view = (now: number) => (
+      <BookingStatusClient locale="en" initialBooking={SAMPLE_BOOKING} nowMs={() => now} />
+    );
+    node.innerHTML = renderToString(view(t));
+    const errors: string[] = [];
+    let root!: ReturnType<typeof hydrateRoot>;
+    try {
+      await act(async () => {
+        root = hydrateRoot(node, view(t + 1200), {
+          onRecoverableError: (e) => {
+            errors.push(String(e).slice(0, 140));
+          },
+        });
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await act(async () => root?.unmount());
+      node.remove();
+    }
+  });
+
+  it("P2-E resolves standalone midnight slots under D29 (unverified without hours, Jan 4 for 22:00-02:00, Jan 3 for 00:00-06:00)", () => {
+    const standalone = {
+      ...SAMPLE_BOOKING,
+      slot: { ...SAMPLE_BOOKING.slot, id: 1, startTime: "00:00", endTime: "01:00" },
+      slotIds: [1],
+      slots: [SAMPLE_BOOKING.slots[1]],
+      periodCount: 1,
+      durationMinutes: 60,
+      totalPrice: "260.00",
+      totalMinorUnits: 26000,
+      remainingAmount: "260.00",
+      remainingMinorUnits: 26000,
+      depositAmount: "50.00",
+      depositMinorUnits: 5000,
+    };
+
+    // 1. No pitch schedule -> never assume Sun, Jan 3!
+    const noHours = render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={standalone}
+        nowMs={() => Date.parse("2027-01-01T18:00:00Z")}
+      />
+    );
+    expect(noHours.container.querySelector("li")?.textContent).not.toContain("Sun, Jan 3");
+    expect(noHours.container.textContent).toContain("Actual playing date unverified");
+    noHours.unmount();
+
+    // 2. Overnight 22:00-02:00 pitch -> Mon, Jan 4 + return link ?date=2027-01-04
+    const overnight = render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={standalone}
+        pitchSchedule={{ openingTime: "22:00", closingTime: "02:00" }}
+        nowMs={() => Date.parse("2027-01-01T18:00:00Z")}
+      />
+    );
+    expect(overnight.container.querySelector("li")?.textContent).toContain("Mon, Jan 4");
+    expect(overnight.getByRole("link", { name: /Back to pitch/i })).toHaveAttribute(
+      "href",
+      "/en/pitches/1?date=2027-01-04"
+    );
+    overnight.unmount();
+
+    // 3. Regular 00:00-06:00 opening control -> Sun, Jan 3
+    const regular = render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={standalone}
+        pitchSchedule={{ openingTime: "00:00", closingTime: "06:00" }}
+        nowMs={() => Date.parse("2027-01-01T18:00:00Z")}
+      />
+    );
+    expect(regular.container.querySelector("li")?.textContent).toContain("Sun, Jan 3");
+  });
+
+  it("P2-F keeps unresolved checkout locked across Refresh quote and supports read-only status check", async () => {
+    quoteMock.mockResolvedValue({ ok: true, data: GROUPED_QUOTE });
+    checkoutActionMock.mockRejectedValue(new Error("lost response"));
+    fetchBookingsPageMock.mockResolvedValueOnce({
+      ok: true,
+      data: { items: [], currentPage: 1, perPage: 50, total: 0, lastPage: 1 },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <PitchDetailClient
+        locale="en"
+        pitch={PITCH_1}
+        initialDate="2027-01-03"
+        todayIsoDate="2027-01-01"
+        initialAvailability={AVAILABILITY}
+        initialSlotsError={null}
+        source="live"
+        authRole="player"
+      />
+    );
+    const slots = document.querySelectorAll("button[aria-pressed]:not([aria-label])");
+    await user.click(slots[0]);
+    await user.click(slots[1]);
+    await user.click(screen.getByRole("button", { name: /^Review price$/i }));
+    await user.click(await screen.findByRole("button", { name: /Start temporary booking/i }));
+    expect(await screen.findByText(/Could not confirm booking outcome/i)).toBeInTheDocument();
+
+    const refresh = screen.getByRole("button", { name: /Refresh quote/i });
+    await user.click(refresh);
+    await waitFor(() => expect(quoteMock).toHaveBeenCalledTimes(2));
+
+    expect(screen.queryByRole("button", { name: /Start temporary booking/i })).not.toBeInTheDocument();
+    expect(checkoutActionMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: /Check booking status/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/No matching pending hold was found/i)).toBeInTheDocument();
+    });
+    expect(fetchBookingsPageMock).toHaveBeenCalledTimes(1);
+    expect(checkoutActionMock).toHaveBeenCalledTimes(1);
   });
 });

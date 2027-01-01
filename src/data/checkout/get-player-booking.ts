@@ -20,7 +20,7 @@ export type BookingErrorCode =
   | "upstream_error";
 
 export type BookingReadOutcome =
-  | { readonly ok: true; readonly data: PlayerBooking }
+  | { readonly ok: true; readonly data: PlayerBooking; readonly serverNowMs: number }
   | {
       readonly ok: false;
       readonly error: {
@@ -104,7 +104,7 @@ export async function getPlayerBooking(
   });
 
   if (res.ok) {
-    return { ok: true, data: res.data };
+    return { ok: true, data: res.data, serverNowMs: Date.now() };
   }
 
   const rawCode = res.error.code;

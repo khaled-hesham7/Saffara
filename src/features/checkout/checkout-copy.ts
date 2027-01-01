@@ -9,6 +9,14 @@ export interface CheckoutCopy {
   readonly reviewChangedBody: string;
   readonly ambiguousTitle: string;
   readonly ambiguousBody: string;
+  readonly checkBookingStatusCta: string;
+  readonly checkingBookingStatusLabel: string;
+  readonly reconcileNotFoundNotice: string;
+  readonly reconcileAmbiguousNotice: string;
+  readonly reconcileErrorNotice: string;
+  readonly confirmedHoldTitle: string;
+  readonly confirmedHoldBody: (bookingCode: string) => string;
+  readonly openBookingStatusCta: string;
   readonly checkoutErrorTitle: string;
   readonly checkoutErrorMessages: Readonly<{
     forbidden_origin: string;
@@ -51,6 +59,8 @@ export interface CheckoutCopy {
   readonly holdMissingDeadlineTitle: string;
   readonly holdMissingDeadlineBody: string;
   readonly holdVerifyingLabel: string;
+  readonly refreshFailedRetryNotice: string;
+  readonly unverifiedActualDateLabel: string;
   readonly paymentStepPendingNotice: string;
   readonly mismatchBannerTitle: string;
   readonly mismatchBannerBody: string;
@@ -81,7 +91,19 @@ const AR: CheckoutCopy = {
     "لم يتم إنشاء أي حجز. راجع تفاصيل العرض المحدّث أدناه واضغط «ابدأ الحجز المؤقت» مجدداً إذا كنت موافقاً.",
   ambiguousTitle: "تعذّر التأكّد من نتيجة طلب الحجز",
   ambiguousBody:
-    "انقطع الاتصال أو تأخّر رد الخادم ولم نتمكّن من تأكيد ما إذا كان الحجز المؤقت قد أُنشئ. لا تُعِد المحاولة تلقائياً حتى تتأكّد من حالة حجوزاتك أو تحدّث جدول المواعيد.",
+    "انقطع الاتصال أو تأخّر رد الخادم ولم نتمكّن من تأكيد ما إذا كان الحجز المؤقت قد أُنشئ. لا تُعِد المحاولة تلقائياً — استخدم التحقّق من حالة الحجز أدناه.",
+  checkBookingStatusCta: "تحقّق من حالة الحجز",
+  checkingBookingStatusLabel: "جاري التحقّق من حجوزاتك...",
+  reconcileNotFoundNotice:
+    "لم نعثر على حجز مؤقت مطابق لهذا الاختيار في الصفحات الأخيرة حتى الآن. قد يكون لم يُنشأ أو ما زال قيد المعالجة — لا تعِد الإرسال إلا بعد مراجعة المواعيد.",
+  reconcileAmbiguousNotice:
+    "وُجد أكثر من حجز مؤقت مطابق. يُرجى مراجعة حجوزاتك أو التواصل مع الملعب لتأكيد المرجع الصحيح.",
+  reconcileErrorNotice:
+    "تعذّر التحقّق من قائمة الحجوزات حالياً. تحقّق من اتصالك وأعد المحاولة.",
+  confirmedHoldTitle: "تم إنشاء الحجز المؤقت",
+  confirmedHoldBody: (bookingCode) =>
+    `تم تسجيل الحجز المؤقت برقم ${bookingCode}. جارٍ فتح صفحة حالة الحجز — لا تضغط إعادة الإرسال.`,
+  openBookingStatusCta: "عرض حالة الحجز",
   checkoutErrorTitle: "تعذّر بدء الحجز المؤقت",
   checkoutErrorMessages: {
     forbidden_origin: "تعذّر التحقق من مصدر الطلب. أعد تحميل الصفحة ثم حاول مجدداً.",
@@ -140,8 +162,11 @@ const AR: CheckoutCopy = {
   holdMissingDeadlineBody:
     "لم نستلم موعد انتهاء صالح لهذا الحجز المؤقت من الخادم، لذلك تم إيقاف خطوة الدفع احترازياً.",
   holdVerifyingLabel: "جاري التحقق من حالة الحجز من الخادم...",
+  refreshFailedRetryNotice:
+    "تعذّر تحديث حالة الحجز من الخادم حالياً. أعد المحاولة قبل أي خطوة تالية.",
+  unverifiedActualDateLabel: "التاريخ الفعلي غير محدّد بدون ساعات تشغيل مؤكّدة",
   paymentStepPendingNotice:
-    "تم إنشاء الحجز المؤقت بنجاح. خطوة إرسال بيانات الدفع غير مفعّلة في هذه المرحلة (Player 3 لم يبدأ بعد).",
+    "تم إنشاء الحجز المؤقت بنجاح. إرسال بيانات الدفع عبر الموقع غير متاح حالياً.",
   mismatchBannerTitle: "ملاحظة: تفاصيل الحجز المنشأ تختلف عن العرض السابق",
   mismatchBannerBody:
     "تغيّرت تفاصيل أو أسعار الحجز قبل التنفيذ الفعلي. يُرجى مراجعة الأرقام الرسمية المعروضة أدناه، وقد تم إيقاف الانتقال للدفع ولن يتم إنشاء حجز بديل تلقائياً.",
@@ -173,7 +198,19 @@ const EN: CheckoutCopy = {
     "No booking was created. Please review the updated quote below and press “Start temporary booking” again to continue.",
   ambiguousTitle: "Could not confirm booking outcome",
   ambiguousBody:
-    "The request timed out or dropped before confirmation. Do not automatically resubmit — check your bookings or refresh availability to verify whether a hold was created.",
+    "The request timed out or dropped before confirmation. Do not automatically resubmit — use the read-only status check below to verify whether a hold was created.",
+  checkBookingStatusCta: "Check booking status",
+  checkingBookingStatusLabel: "Checking your recent bookings...",
+  reconcileNotFoundNotice:
+    "No matching pending hold was found in recent bookings yet. It may not have been created or may still be processing — refresh times before trying again.",
+  reconcileAmbiguousNotice:
+    "More than one matching pending hold was found. Check your bookings or contact the venue to confirm the exact reference.",
+  reconcileErrorNotice:
+    "Could not check recent bookings right now. Check your connection and retry.",
+  confirmedHoldTitle: "Temporary hold created",
+  confirmedHoldBody: (bookingCode) =>
+    `Temporary booking ${bookingCode} was created. Opening the booking status page — do not resubmit.`,
+  openBookingStatusCta: "Open booking status",
   checkoutErrorTitle: "Could not start temporary booking",
   checkoutErrorMessages: {
     forbidden_origin: "Request origin could not be verified. Reload the page and try again.",
@@ -228,8 +265,11 @@ const EN: CheckoutCopy = {
   holdMissingDeadlineBody:
     "No valid hold expiration timestamp was returned by the server, so payment progression is paused for safety.",
   holdVerifyingLabel: "Verifying booking status with server...",
+  refreshFailedRetryNotice:
+    "Could not refresh the booking status from the server right now. Please retry.",
+  unverifiedActualDateLabel: "Actual playing date unverified without confirmed operating hours",
   paymentStepPendingNotice:
-    "Temporary hold created. Payment submission is not enabled yet in this stage (Player 3 has not started).",
+    "Temporary hold created. Online payment submission is not available yet.",
   mismatchBannerTitle: "Created booking differs from the previously reviewed quote",
   mismatchBannerBody:
     "Amounts or period details changed before the server finalized the hold. Review the authoritative figures below — payment progression is blocked and no replacement hold was created automatically.",

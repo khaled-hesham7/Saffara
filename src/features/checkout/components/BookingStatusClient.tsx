@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Button,
   CopyControl,
@@ -11,20 +11,38 @@ import {
 } from "@/components/suffara";
 import { MixedTitle } from "@/features/discovery/components/MixedTitle";
 import { addDaysIso, localizePath } from "@/features/discovery/utils";
-import { formatCurrency, formatDate, formatTime } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatTime,
+  resolveActualCalendarDate,
+} from "@/lib/format";
 import type { Locale } from "@/i18n/config";
 import type { PlayerBooking } from "../adapters/booking-adapter";
 import { formatFixedMinorUnits } from "../adapters/quote-adapter";
 import { getCheckoutCopy } from "../checkout-copy";
 import { fetchPlayerBookingClient } from "../client/booking-api";
 
+export interface BookingPitchSchedule {
+  readonly openingTime: string | null | undefined;
+  readonly closingTime: string | null | undefined;
+}
+
 export interface BookingStatusClientProps {
   locale: Locale;
   initialBooking: PlayerBooking;
   priceMismatchNotice?: boolean;
+  /** Verified pitch hours (A43) used under D29 to resolve standalone after-midnight dates. */
+  pitchSchedule?: BookingPitchSchedule | null;
+  /** Optional server-rendered timestamp snapshot ensuring deterministic SSR/hydration markup. */
+  initialNowMs?: number;
   /** Optional clock override for deterministic unit tests. */
   nowMs?: () => number;
 }
+
+const subscribeNoop = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 function parseClockMinutes(clock: string | null): number | null {
   if (!clock) return null;
@@ -34,14 +52,21 @@ function parseClockMinutes(clock: string | null): number | null {
 }
 
 /**
- * Resolves actual calendar date for a booking period relative to the booking's
- * first operating period (handles overnight rollovers past midnight accurately).
+ * Resolves actual calendar dates for booking periods using D29 when verified
+ * pitch opening/closing hours are available.
+ * - Never guesses that a standalone after-midnight slot starts on the operating date
+ *   when operating hours are missing or ambiguous.
+ * - Never shifts a regular 00:00-opening pitch by default.
  */
-function resolveBookingPeriodDates(booking: PlayerBooking): {
+function resolveBookingPeriodDates(
+  booking: PlayerBooking,
+  pitchSchedule?: BookingPitchSchedule | null
+): {
   readonly items: readonly {
     readonly id: number;
-    readonly actualStartDate: string;
-    readonly actualEndDate: string;
+    readonly operatingDate: string;
+    readonly actualStartDate: string | null;
+    readonly actualEndDate: string | null;
     readonly startTime: string;
     readonly endTime: string;
     readonly durationMinutes: number;
@@ -50,17 +75,60 @@ function resolveBookingPeriodDates(booking: PlayerBooking): {
   readonly startActualDate: string | null;
   readonly endActualDate: string | null;
   readonly hasRollover: boolean;
+  readonly hasUnverifiedActualDate: boolean;
 } {
-  let prevEndMin: number | null = null;
-  let prevEndDayOffset = 0;
-  let dayOffset = 0;
+  const first = booking.slots[0];
+  let initialDayOffset = 0;
+  let initialResolved = true;
   let hasRollover = false;
 
-  const items = booking.slots.map((s) => {
+  if (first) {
+    const startMin = parseClockMinutes(first.startTime);
+    const hasHours = Boolean(pitchSchedule?.openingTime && pitchSchedule?.closingTime);
+    if (hasHours) {
+      const d29 = resolveActualCalendarDate(
+        first.operatingDate,
+        first.startTime,
+        pitchSchedule!.openingTime,
+        pitchSchedule!.closingTime
+      );
+      if (d29.status === "resolved") {
+        if (d29.isOvernightRollover) {
+          initialDayOffset = 1;
+          hasRollover = true;
+        }
+      } else {
+        initialResolved = false;
+      }
+    } else if (startMin !== null && startMin < 6 * 60) {
+      // Without verified operating hours, do not assume a post-midnight slot starts on operating date!
+      initialResolved = false;
+      hasRollover = true;
+    }
+  }
+
+  let prevEndMin: number | null = null;
+  let prevEndDayOffset = initialDayOffset;
+  let dayOffset = initialDayOffset;
+
+  const items = booking.slots.map((s, idx) => {
+    if (!initialResolved) {
+      return {
+        id: s.id,
+        operatingDate: s.operatingDate,
+        actualStartDate: null,
+        actualEndDate: null,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        durationMinutes: s.durationMinutes,
+        price: s.price,
+      };
+    }
+
     const startMin = parseClockMinutes(s.startTime);
     const endMin = parseClockMinutes(s.endTime);
 
-    if (prevEndMin !== null && startMin !== null) {
+    if (idx > 0 && prevEndMin !== null && startMin !== null) {
       dayOffset = startMin < prevEndMin ? prevEndDayOffset + 1 : prevEndDayOffset;
       if (dayOffset > 0) {
         hasRollover = true;
@@ -82,6 +150,7 @@ function resolveBookingPeriodDates(booking: PlayerBooking): {
 
     return {
       id: s.id,
+      operatingDate: s.operatingDate,
       actualStartDate,
       actualEndDate,
       startTime: s.startTime,
@@ -93,9 +162,14 @@ function resolveBookingPeriodDates(booking: PlayerBooking): {
 
   return {
     items,
-    startActualDate: items[0]?.actualStartDate ?? booking.slot.operatingDate,
-    endActualDate: items[items.length - 1]?.actualEndDate ?? booking.slot.operatingDate,
+    startActualDate: initialResolved
+      ? items[0]?.actualStartDate ?? booking.slot.operatingDate
+      : null,
+    endActualDate: initialResolved
+      ? items[items.length - 1]?.actualEndDate ?? booking.slot.operatingDate
+      : null,
     hasRollover,
+    hasUnverifiedActualDate: !initialResolved,
   };
 }
 
@@ -110,23 +184,42 @@ export function BookingStatusClient({
   locale,
   initialBooking,
   priceMismatchNotice = false,
+  pitchSchedule = null,
+  initialNowMs,
   nowMs = () => Date.now(),
 }: BookingStatusClientProps) {
   const router = useRouter();
   const copy = getCheckoutCopy(locale);
+  const isClient = useSyncExternalStore(subscribeNoop, getClientSnapshot, getServerSnapshot);
+
   const [booking, setBooking] = useState<PlayerBooking | null>(initialBooking);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [refreshState, setRefreshState] = useState<"idle" | "pending" | "failed" | "complete">("idle");
   const [sessionChanged, setSessionChanged] = useState(false);
+
+  // P2-D: Deterministic SSR/hydration initial countdown value (zero mismatch without suppressing warnings)
   const [remainingMs, setRemainingMs] = useState<number | null>(() => {
-    if (initialBooking.status !== "pending_payment" || !initialBooking.lockedUntil) {
+    if (
+      initialNowMs === undefined ||
+      initialBooking.status !== "pending_payment" ||
+      !initialBooking.lockedUntil
+    ) {
       return null;
     }
     const deadline = Date.parse(initialBooking.lockedUntil);
     if (!Number.isFinite(deadline)) return null;
-    return Math.max(0, deadline - nowMs());
+    return Math.max(0, deadline - initialNowMs);
   });
+
   const expiryReconciledRef = useRef<string | null>(null);
+  const missingDeadlineReconciledRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const isPending = booking?.status === "pending_payment";
   const deadlineMs =
@@ -137,10 +230,10 @@ export function BookingStatusClient({
 
   const refreshAuthoritativeStatus = useCallback(async () => {
     if (!booking) return;
-    setIsRefreshing(true);
-    setRefreshError(null);
+    setRefreshState("pending");
     try {
       const res = await fetchPlayerBookingClient(booking.id);
+      if (!isMountedRef.current) return;
       if (!res.ok) {
         if (res.error.status === 401 || res.error.status === 403 || res.error.status === 404) {
           setBooking(null);
@@ -148,10 +241,11 @@ export function BookingStatusClient({
           router.refresh();
           return;
         }
-        setRefreshError(copy.statusErrorBody);
+        setRefreshState("failed");
         return;
       }
       setBooking(res.data);
+      setRefreshState("complete");
       if (res.data.status === "pending_payment" && res.data.lockedUntil) {
         const nextDeadline = Date.parse(res.data.lockedUntil);
         setRemainingMs(
@@ -161,11 +255,26 @@ export function BookingStatusClient({
         setRemainingMs(null);
       }
     } catch {
-      setRefreshError(copy.statusErrorBody);
-    } finally {
-      setIsRefreshing(false);
+      if (!isMountedRef.current) return;
+      setRefreshState("failed");
     }
-  }, [booking, copy.statusErrorBody, nowMs, router]);
+  }, [booking, nowMs, router]);
+
+  // P2-C: Automatically reconcile a pending booking with a missing/invalid deadline ONCE per state key
+  useEffect(() => {
+    if (!isDeadlineMissing || !booking) {
+      return;
+    }
+    const key = `${booking.id}:${booking.lockedUntil ?? "missing"}`;
+    if (missingDeadlineReconciledRef.current === key) {
+      return;
+    }
+    missingDeadlineReconciledRef.current = key;
+    const timer = window.setTimeout(() => {
+      void refreshAuthoritativeStatus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [booking, isDeadlineMissing, refreshAuthoritativeStatus]);
 
   // Immediately clear private booking details on cross-tab sign-out OR sign-in
   useEffect(() => {
@@ -185,7 +294,7 @@ export function BookingStatusClient({
     };
   }, [router]);
 
-  // Absolute deadline countdown (never resets on reload, reconciles on visibilitychange)
+  // Absolute deadline countdown (syncs immediately on mount, reconciles on visibilitychange, never resets)
   useEffect(() => {
     if (!hasValidDeadline) {
       return;
@@ -199,7 +308,8 @@ export function BookingStatusClient({
       }
     };
 
-    const timer = window.setInterval(updateTick, 1000);
+    const initTimer = window.setTimeout(updateTick, 0);
+    const interval = window.setInterval(updateTick, 1000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         updateTick();
@@ -207,7 +317,8 @@ export function BookingStatusClient({
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [booking?.lockedUntil, deadlineMs, hasValidDeadline, nowMs, refreshAuthoritativeStatus]);
@@ -226,7 +337,7 @@ export function BookingStatusClient({
     );
   }
 
-  const dates = resolveBookingPeriodDates(booking);
+  const dates = resolveBookingPeriodDates(booking, pitchSchedule);
   const pitchDisplay =
     booking.venue.name &&
     booking.pitch.name &&
@@ -246,8 +357,10 @@ export function BookingStatusClient({
   const formatMoney = (decimalStr: string) =>
     formatCurrency(Number(decimalStr), locale, booking.currency, booking.precision);
 
+  const returnDateParam =
+    dates.startActualDate ?? booking.slot.operatingDate ?? null;
   const pitchHref = `${localizePath(locale, `/pitches/${booking.pitch.id}`)}${
-    booking.slot.operatingDate ? `?date=${booking.slot.operatingDate}` : ""
+    returnDateParam ? `?date=${returnDateParam}` : ""
   }`;
 
   const statusTone =
@@ -256,6 +369,15 @@ export function BookingStatusClient({
       : booking.status === "cancelled" || booking.status === "no_show"
       ? "bg-[var(--sf-danger)]/10 text-[var(--sf-danger)]"
       : "bg-[#FEF6E6] text-[#9A5B00]";
+
+  // P2-D: Show server snapshot value identically until client mount; when no server
+  // snapshot was supplied, render deterministic "--:--" placeholder until hydrated.
+  const displayedCountdown =
+    remainingMs !== null
+      ? formatCountdownMmSs(remainingMs)
+      : isClient && hasValidDeadline
+      ? formatCountdownMmSs(Math.max(0, deadlineMs - nowMs()))
+      : "--:--";
 
   return (
     <div className="mx-auto max-w-[46rem] space-y-5">
@@ -319,7 +441,7 @@ export function BookingStatusClient({
           </div>
         </div>
 
-        {isPending && hasValidDeadline && remainingMs !== null && !isHoldExpired ? (
+        {isPending && hasValidDeadline && !isHoldExpired ? (
           <div className="space-y-1 rounded-[0.75rem] bg-[var(--sf-surface-selected)]/70 p-3">
             <span className="block text-xs font-bold text-[var(--sf-action)]">
               {copy.holdTimerLabel}
@@ -329,7 +451,7 @@ export function BookingStatusClient({
               aria-live="off"
               className="sf-tabular font-mono text-2xl font-extrabold text-[var(--sf-text)]"
             >
-              <bdi dir="ltr">{formatCountdownMmSs(remainingMs)}</bdi>
+              <bdi dir="ltr">{displayedCountdown}</bdi>
             </p>
             <p className="text-[11px] leading-relaxed text-[var(--sf-text-secondary)]">
               {copy.holdTimerHint}
@@ -338,8 +460,12 @@ export function BookingStatusClient({
         ) : null}
       </section>
 
-      {isRefreshing ? <LoadingRegion label={copy.holdVerifyingLabel} /> : null}
-      {refreshError ? <InlineAlert tone="warning" title={refreshError} /> : null}
+      {refreshState === "pending" ? (
+        <LoadingRegion label={copy.holdVerifyingLabel} />
+      ) : null}
+      {refreshState === "failed" ? (
+        <InlineAlert tone="warning" title={copy.refreshFailedRetryNotice} />
+      ) : null}
 
       {/* Venue, dates & period breakdown */}
       <section className="space-y-3 rounded-[1rem] border border-[var(--sf-divider)] bg-[var(--sf-surface)] p-4 sm:p-5">
@@ -362,31 +488,37 @@ export function BookingStatusClient({
             </div>
           ) : null}
 
-          {dates.startActualDate ? (
-            <div>
-              <dt className="text-xs text-[var(--sf-text-secondary)]">
-                {copy.actualDateLabel}
-              </dt>
-              <dd className="mt-0.5 font-bold text-[var(--sf-text)]">
-                {formatDate(dates.startActualDate, locale, {
-                  weekday: "short",
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  numberingSystem: "latn",
-                })}
-                {dates.endActualDate && dates.endActualDate !== dates.startActualDate
-                  ? ` (${copy.endsNextDayPrefix} ${formatDate(dates.endActualDate, locale, {
-                      weekday: "short",
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                      numberingSystem: "latn",
-                    })})`
-                  : ""}
-              </dd>
-            </div>
-          ) : null}
+          <div>
+            <dt className="text-xs text-[var(--sf-text-secondary)]">
+              {copy.actualDateLabel}
+            </dt>
+            <dd className="mt-0.5 font-bold text-[var(--sf-text)]">
+              {dates.startActualDate ? (
+                <>
+                  {formatDate(dates.startActualDate, locale, {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                    numberingSystem: "latn",
+                  })}
+                  {dates.endActualDate && dates.endActualDate !== dates.startActualDate
+                    ? ` (${copy.endsNextDayPrefix} ${formatDate(dates.endActualDate, locale, {
+                        weekday: "short",
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        numberingSystem: "latn",
+                      })})`
+                    : ""}
+                </>
+              ) : (
+                <span className="font-semibold text-[var(--sf-warning)]">
+                  {copy.unverifiedActualDateLabel}
+                </span>
+              )}
+            </dd>
+          </div>
 
           {booking.slot.startTime && booking.slot.endTime ? (
             <div>
@@ -406,7 +538,8 @@ export function BookingStatusClient({
             </div>
           ) : null}
 
-          {dates.hasRollover && booking.slot.operatingDate ? (
+          {(dates.hasRollover || dates.hasUnverifiedActualDate) &&
+          booking.slot.operatingDate ? (
             <div>
               <dt className="text-xs text-[var(--sf-text-secondary)]">
                 {copy.operatingDateLabel}
@@ -442,20 +575,28 @@ export function BookingStatusClient({
                       </bdi>
                     </span>
                     <span className="block text-[11px] text-[var(--sf-text-secondary)]">
-                      {formatDate(item.actualStartDate, locale, {
-                        weekday: "short",
-                        day: "numeric",
-                        month: "short",
-                        numberingSystem: "latn",
-                      })}
-                      {item.actualEndDate !== item.actualStartDate
-                        ? ` (${copy.endsNextDayPrefix} ${formatDate(item.actualEndDate, locale, {
+                      {item.actualStartDate ? (
+                        <>
+                          {formatDate(item.actualStartDate, locale, {
                             weekday: "short",
                             day: "numeric",
                             month: "short",
                             numberingSystem: "latn",
-                          })})`
-                        : ""}
+                          })}
+                          {item.actualEndDate && item.actualEndDate !== item.actualStartDate
+                            ? ` (${copy.endsNextDayPrefix} ${formatDate(item.actualEndDate, locale, {
+                                weekday: "short",
+                                day: "numeric",
+                                month: "short",
+                                numberingSystem: "latn",
+                              })})`
+                            : ""}
+                        </>
+                      ) : (
+                        <span className="font-semibold text-[var(--sf-warning)]">
+                          {copy.unverifiedActualDateLabel}
+                        </span>
+                      )}
                       {" · "}
                       <span className="sf-tabular">
                         {item.durationMinutes} {copy.minutesUnit}
@@ -535,7 +676,7 @@ export function BookingStatusClient({
         ) : null}
       </section>
 
-      {/* Player 3 boundary — no payment form or submission yet */}
+      {/* Truthful payment availability notice (zero internal milestone jargon) */}
       {isPending && !isHoldExpired && !isDeadlineMissing && !priceMismatchNotice ? (
         <InlineAlert tone="info" title={copy.paymentStepPendingNotice} />
       ) : null}
@@ -544,10 +685,12 @@ export function BookingStatusClient({
         <Button
           type="button"
           variant="outline"
-          isPending={isRefreshing}
+          isPending={refreshState === "pending"}
           onClick={() => void refreshAuthoritativeStatus()}
         >
-          {isRefreshing ? copy.refreshingStatusLabel : copy.refreshStatusButton}
+          {refreshState === "pending"
+            ? copy.refreshingStatusLabel
+            : copy.refreshStatusButton}
         </Button>
         <Link
           href={pitchHref}

@@ -7,6 +7,7 @@ import {
   fetchCreateCheckout,
   findUniqueMatchingHold,
   type BookingQuoteMismatchField,
+  type ExpectedHoldPeriod,
   type PlayerBooking,
 } from "@/features/checkout/adapters/booking-adapter";
 import {
@@ -21,6 +22,15 @@ import { verifyServerActionOrigin } from "@/server/csrf";
 import { resolveServerApiConfig } from "@/server/env";
 import { readServerSession } from "@/server/session";
 
+export interface ReviewedQuotePeriod {
+  readonly id: number;
+  readonly operatingDate: string;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly durationMinutes: number;
+  readonly priceMinorUnits: number;
+}
+
 export interface ReviewedQuoteBaseline {
   readonly currency: string;
   readonly precision: number;
@@ -29,6 +39,8 @@ export interface ReviewedQuoteBaseline {
   readonly remainingMinorUnits: number;
   readonly cancellationDeadlineHours: number;
   readonly slotPricesMinorUnits: readonly number[];
+  /** Exact reviewed period schedule (dates, normalized HH:mm times, durations, prices). */
+  readonly slots: readonly ReviewedQuotePeriod[];
 }
 
 export interface CreateCheckoutInput {
@@ -71,10 +83,21 @@ export type CreateCheckoutActionResult =
     };
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CLOCK_HM_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
+const MAX_RECONCILE_PAGES = 3;
+const RECONCILE_PER_PAGE = 50;
+
+function normalizeHm(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const m = raw.trim().match(CLOCK_HM_RE);
+  if (!m) return null;
+  return `${m[1]}:${m[2]}`;
+}
 
 function isValidBaseline(
   baseline: unknown,
-  slotCount: number
+  orderedIds: readonly number[],
+  operatingDate: string
 ): baseline is ReviewedQuoteBaseline {
   if (!baseline || typeof baseline !== "object" || Array.isArray(baseline)) {
     return false;
@@ -104,12 +127,51 @@ function isValidBaseline(
   ) {
     return false;
   }
-  if (slotCount > 1) {
+
+  // Require exact reviewed period details (P2-A: fail closed on missing times/dates/durations).
+  if (!Array.isArray(b.slots) || b.slots.length !== orderedIds.length) {
+    return false;
+  }
+  let sumPrices = 0;
+  for (let i = 0; i < orderedIds.length; i++) {
+    const item = b.slots[i] as Record<string, unknown> | null;
+    if (!item || typeof item !== "object") return false;
+    if (item.id !== orderedIds[i]) return false;
+    if (typeof item.operatingDate !== "string" || item.operatingDate.trim() !== operatingDate) {
+      return false;
+    }
+    if (!normalizeHm(item.startTime) || !normalizeHm(item.endTime)) {
+      return false;
+    }
+    if (
+      typeof item.durationMinutes !== "number" ||
+      !Number.isSafeInteger(item.durationMinutes) ||
+      item.durationMinutes <= 0
+    ) {
+      return false;
+    }
+    if (
+      typeof item.priceMinorUnits !== "number" ||
+      !Number.isSafeInteger(item.priceMinorUnits) ||
+      item.priceMinorUnits < 0
+    ) {
+      return false;
+    }
+    sumPrices += item.priceMinorUnits;
+  }
+  if (sumPrices !== b.totalMinorUnits) {
+    return false;
+  }
+
+  if (orderedIds.length > 1) {
     if (
       !Array.isArray(b.slotPricesMinorUnits) ||
-      b.slotPricesMinorUnits.length !== slotCount ||
+      b.slotPricesMinorUnits.length !== orderedIds.length ||
       b.slotPricesMinorUnits.some(
-        (p) => typeof p !== "number" || !Number.isSafeInteger(p) || p < 0
+        (p, idx) =>
+          typeof p !== "number" ||
+          !Number.isSafeInteger(p) ||
+          p !== (b.slots as ReviewedQuotePeriod[])[idx].priceMinorUnits
       )
     ) {
       return false;
@@ -145,22 +207,70 @@ function hasQuoteChanged(
   ) {
     return true;
   }
-  if (expectedSlotIds.length > 1) {
-    if (!fresh.hasGroupedBreakdown || !fresh.slots) return true;
+
+  // P2-A: Always verify exact dates, normalized start/end times, durations, and prices!
+  if (!fresh.slots || fresh.slots.length !== baseline.slots.length) {
+    // Legacy single-period response lacks period schedule details -> fail closed unless multi (handled earlier)
+    return true;
+  }
+
+  for (let i = 0; i < baseline.slots.length; i++) {
+    const exp = baseline.slots[i];
+    const got = fresh.slots[i];
     if (
-      fresh.slots.length !== baseline.slotPricesMinorUnits.length ||
-      fresh.slots.some(
-        (item, idx) => item.priceMinorUnits !== baseline.slotPricesMinorUnits[idx]
-      )
+      got.id !== exp.id ||
+      got.operatingDate !== exp.operatingDate ||
+      normalizeHm(got.startTime) !== normalizeHm(exp.startTime) ||
+      normalizeHm(got.endTime) !== normalizeHm(exp.endTime) ||
+      got.durationMinutes !== exp.durationMinutes ||
+      got.priceMinorUnits !== exp.priceMinorUnits
     ) {
       return true;
     }
-  } else if (fresh.slots && fresh.slots.length === 1 && baseline.slotPricesMinorUnits.length === 1) {
-    if (fresh.slots[0].priceMinorUnits !== baseline.slotPricesMinorUnits[0]) {
-      return true;
+  }
+
+  const expectedDurationSum = baseline.slots.reduce(
+    (acc, s) => acc + s.durationMinutes,
+    0
+  );
+  if (fresh.durationMinutes !== null && fresh.durationMinutes !== expectedDurationSum) {
+    return true;
+  }
+
+  return false;
+}
+
+async function reconcileAcrossRecentPages(criteria: {
+  readonly pitchId: number;
+  readonly orderedSlotIds: readonly number[];
+  readonly expectedSlots: readonly ExpectedHoldPeriod[];
+  readonly attemptStartedAtMs: number;
+}): Promise<
+  | { readonly status: "unique"; readonly booking: PlayerBooking }
+  | { readonly status: "ambiguous" | "not_found" | "error" }
+> {
+  const candidates: PlayerBooking[] = [];
+  for (let page = 1; page <= MAX_RECONCILE_PAGES; page++) {
+    const listRes = await listPlayerBookings({
+      page,
+      perPage: RECONCILE_PER_PAGE,
+    });
+    if (!listRes.ok) {
+      return { status: "error" };
+    }
+    candidates.push(...listRes.data.items);
+    const match = findUniqueMatchingHold(candidates, criteria);
+    if (match.status === "unique") {
+      return match;
+    }
+    if (match.status === "ambiguous") {
+      return { status: "ambiguous" };
+    }
+    if (page >= listRes.data.lastPage) {
+      break;
     }
   }
-  return false;
+  return findUniqueMatchingHold(candidates, criteria);
 }
 
 /**
@@ -169,13 +279,14 @@ function hasQuoteChanged(
  * Security & correctness guarantees:
  * 1. Verifies same-origin CSRF boundary.
  * 2. Requires server-verified active player session (rejects restricted/non-player/expired).
- * 3. Rejects invalid, duplicate, non-anchor-first, or >1440 slot selections before any call.
+ * 3. Validates exact ordered IDs, operating date, AND period schedule times/durations/prices.
  * 4. Re-fetches authoritative A45 quote immediately before writing; refuses legacy 1-slot
- *    responses for multi-period requests; stops on ANY price/deposit/currency/terms/period drift.
+ *    responses for multi-period requests; fails closed on ANY drift in time, date, duration,
+ *    price, deposit, currency, cancellation hours, or slot order (P2-A).
  * 5. Sends EXACTLY ONE `POST /api/v1/player/slots/{anchor}/checkout` with `{"slot_ids": [...]}`
  *    only (zero deposit, payment, recurring, or customer fields; zero automatic retries).
  * 6. Invalidates the pitch's D33 cache tag on confirmed creation.
- * 7. Reconciles ambiguous timeout/network/malformed responses against A47 without repeating POST.
+ * 7. Reconciles ambiguous outcomes across bounded A47 pages verifying exact times/dates/pitch (P2-F).
  */
 export async function createCheckoutAction(
   input: CreateCheckoutInput
@@ -185,13 +296,13 @@ export async function createCheckoutAction(
   }
 
   const locale: Locale = input?.locale === "en" ? "en" : "ar";
+  const operatingDate = typeof input?.operatingDate === "string" ? input.operatingDate.trim() : "";
   if (
     !input ||
     typeof input.pitchId !== "number" ||
     !Number.isSafeInteger(input.pitchId) ||
     input.pitchId <= 0 ||
-    typeof input.operatingDate !== "string" ||
-    !ISO_DATE_RE.test(input.operatingDate.trim())
+    !ISO_DATE_RE.test(operatingDate)
   ) {
     return { status: "error", code: "invalid_request", statusCode: 400 };
   }
@@ -205,7 +316,7 @@ export async function createCheckoutAction(
   }
   const orderedIds = selectionRes.data;
 
-  if (!isValidBaseline(input.reviewedQuote, orderedIds.length)) {
+  if (!isValidBaseline(input.reviewedQuote, orderedIds, operatingDate)) {
     return { status: "error", code: "invalid_request", statusCode: 400 };
   }
 
@@ -238,7 +349,15 @@ export async function createCheckoutAction(
     return { status: "error", code: "config_error", statusCode: 503 };
   }
 
-  // Mandatory pre-write quote re-check (never trust client-supplied numbers!)
+  const expectedSlots: ExpectedHoldPeriod[] = input.reviewedQuote.slots.map((s) => ({
+    id: s.id,
+    operatingDate: s.operatingDate,
+    startTime: normalizeHm(s.startTime)!,
+    endTime: normalizeHm(s.endTime)!,
+    durationMinutes: s.durationMinutes,
+  }));
+
+  // Mandatory pre-write quote re-check (never trust client-supplied numbers or times!)
   const quoteRes = await fetchSlotQuote(orderedIds[0], session.t, {
     config: configRes.data,
     expectedSlotIds: orderedIds,
@@ -275,17 +394,6 @@ export async function createCheckoutAction(
 
   const freshQuote = quoteRes.data;
   if (hasQuoteChanged(freshQuote, input.reviewedQuote, orderedIds)) {
-    return {
-      status: "review_changed",
-      freshQuote,
-    };
-  }
-
-  // Verify returned grouped slot operating dates match the reviewed operating day
-  if (
-    freshQuote.slots &&
-    freshQuote.slots.some((s) => s.operatingDate !== input.operatingDate.trim())
-  ) {
     return {
       status: "review_changed",
       freshQuote,
@@ -332,32 +440,30 @@ export async function createCheckoutAction(
   }
 
   // Ambiguous outcome (timeout / network drop / malformed 201 / 5xx):
-  // Reconcile strictly via read-only user-scoped A47 list — NEVER repeat the POST!
-  const listRes = await listPlayerBookings({ page: 1, perPage: 15 });
-  if (listRes.ok) {
-    const match = findUniqueMatchingHold(listRes.data.items, {
-      pitchId: input.pitchId,
-      orderedSlotIds: orderedIds,
-      attemptStartedAtMs,
-    });
-    if (match.status === "unique") {
-      revalidatePitchAfterCheckout(input.pitchId);
-      const quoteMismatches = compareBookingToReviewedQuote(
-        match.booking,
-        freshQuote,
-        input.pitchId
-      );
-      return {
-        status: "recovered",
-        booking: match.booking,
-        quoteMismatches,
-        redirectPath: buildBookingRedirect(
-          locale,
-          match.booking.id,
-          quoteMismatches.length > 0
-        ),
-      };
-    }
+  // Reconcile read-only across bounded A47 pages — NEVER repeat the POST!
+  const match = await reconcileAcrossRecentPages({
+    pitchId: input.pitchId,
+    orderedSlotIds: orderedIds,
+    expectedSlots,
+    attemptStartedAtMs,
+  });
+  if (match.status === "unique") {
+    revalidatePitchAfterCheckout(input.pitchId);
+    const quoteMismatches = compareBookingToReviewedQuote(
+      match.booking,
+      freshQuote,
+      input.pitchId
+    );
+    return {
+      status: "recovered",
+      booking: match.booking,
+      quoteMismatches,
+      redirectPath: buildBookingRedirect(
+        locale,
+        match.booking.id,
+        quoteMismatches.length > 0
+      ),
+    };
   }
 
   return {
