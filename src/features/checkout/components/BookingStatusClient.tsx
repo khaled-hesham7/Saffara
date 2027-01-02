@@ -67,6 +67,8 @@ const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
+// P4b-E: Stable module-level default clock avoids reallocating timer/effect dependencies every render.
+const defaultNowMs = () => Date.now();
 
 function formatCountdownMmSs(remainingMs: number): string {
   const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
@@ -83,7 +85,7 @@ export function BookingStatusClient({
   backToListHref,
   verifiedRecipients = [],
   initialNowMs,
-  nowMs = () => Date.now(),
+  nowMs = defaultNowMs,
   submitPaymentOverride,
   cancelBookingOverride,
 }: BookingStatusClientProps) {
@@ -99,15 +101,35 @@ export function BookingStatusClient({
     forInitial: PlayerBooking;
     booking: PlayerBooking;
   } | null>(null);
+  const [lastInitial, setLastInitial] = useState<PlayerBooking>(initialBooking);
   const [cancelledGuard, setCancelledGuard] = useState<{
     bookingId: number;
     booking: PlayerBooking;
-  } | null>(null);
+  } | null>(() =>
+    initialBooking.status === "cancelled"
+      ? { bookingId: initialBooking.id, booking: initialBooking }
+      : null
+  );
   const [clearedForInitial, setClearedForInitial] = useState<PlayerBooking | null>(null);
   const [refreshMeta, setRefreshMeta] = useState<{
     forInitial: PlayerBooking;
     state: "idle" | "pending" | "failed" | "complete";
   }>({ forInitial: initialBooking, state: "idle" });
+
+  // P4b-F: Track terminal cancellation established via initial/refreshed server props as well as
+  // client actions/reads, scoped strictly to the current booking ID.
+  if (initialBooking !== lastInitial) {
+    setLastInitial(initialBooking);
+    if (cancelledGuard && cancelledGuard.bookingId !== initialBooking.id) {
+      setCancelledGuard(
+        initialBooking.status === "cancelled"
+          ? { bookingId: initialBooking.id, booking: initialBooking }
+          : null
+      );
+    } else if (initialBooking.status === "cancelled") {
+      setCancelledGuard({ bookingId: initialBooking.id, booking: initialBooking });
+    }
+  }
 
   // P4b-B: Deterministic SSR/hydration server-anchored clock that advances on start boundaries
   // and visibility changes even for confirmed bookings with no hold timer.
@@ -160,6 +182,8 @@ export function BookingStatusClient({
 
   const expiryReconciledRef = useRef<string | null>(null);
   const missingDeadlineReconciledRef = useRef<string | null>(null);
+  const countdownInitKeyRef = useRef<string | null>(null);
+  const refreshStatusRef = useRef<() => Promise<void>>(async () => {});
   const isMountedRef = useRef(true);
   // P3-D: Monotonic generation & AbortController prevent late A48 reads from overwriting newer state.
   const statusReadGenRef = useRef(0);
@@ -191,7 +215,11 @@ export function BookingStatusClient({
 
   const syncClockNow = useCallback(() => {
     const nextNow = getAnchoredNowMs();
-    setClockState({ forInitialNow: initialNowMs, value: nextNow });
+    setClockState((prev) =>
+      prev.forInitialNow === initialNowMs && prev.value === nextNow
+        ? prev
+        : { forInitialNow: initialNowMs, value: nextNow }
+    );
     return nextNow;
   }, [getAnchoredNowMs, initialNowMs]);
 
@@ -259,7 +287,11 @@ export function BookingStatusClient({
       const current = getAnchoredNowMs();
       const delay = firstStartMs - current;
       if (delay <= 0) {
-        setClockState({ forInitialNow: initialNowMs, value: current });
+        setClockState((prev) =>
+          prev.forInitialNow === initialNowMs && prev.value === current
+            ? prev
+            : { forInitialNow: initialNowMs, value: current }
+        );
         return;
       }
       timeoutId = window.setTimeout(arm, Math.min(delay, MAX_TIMEOUT_MS));
@@ -328,6 +360,7 @@ export function BookingStatusClient({
     invalidatePendingStatusReads();
     setClearedForInitial(initialBooking);
     setOverrideState(null);
+    setCancelledGuard(null);
     setRefreshMeta({ forInitial: initialBooking, state: "idle" });
     router.refresh();
   }, [initialBooking, invalidatePendingStatusReads, router]);
@@ -370,6 +403,10 @@ export function BookingStatusClient({
     }
   }, [applyAuthoritativeBooking, booking, handleSessionChanged, initialBooking, invalidatePendingStatusReads]);
 
+  useEffect(() => {
+    refreshStatusRef.current = refreshAuthoritativeStatus;
+  }, [refreshAuthoritativeStatus]);
+
   // P2-C: Automatically reconcile a pending booking with a missing/invalid deadline ONCE per state key
   useEffect(() => {
     if (!isDeadlineMissing || !booking) {
@@ -397,6 +434,7 @@ export function BookingStatusClient({
         invalidatePendingStatusReads();
         setClearedForInitial(initialBooking);
         setOverrideState(null);
+        setCancelledGuard(null);
         router.refresh();
       }
     };
@@ -405,23 +443,37 @@ export function BookingStatusClient({
     };
   }, [initialBooking, invalidatePendingStatusReads, router]);
 
-  // Absolute deadline countdown (syncs immediately on mount, reconciles on visibilitychange, never resets)
+  // Absolute deadline countdown (syncs once per deadline key, updates 1s interval, reconciles on visibilitychange)
   useEffect(() => {
     if (!hasValidDeadline) {
+      countdownInitKeyRef.current = null;
       return;
     }
     const updateTick = () => {
       const current = getAnchoredNowMs();
       const next = Math.max(0, deadlineMs - current);
-      setClockState({ forInitialNow: initialNowMs, value: current });
-      setRemainingState({ forKey: remainingKey, ms: next });
+      setClockState((prev) =>
+        prev.forInitialNow === initialNowMs && prev.value === current
+          ? prev
+          : { forInitialNow: initialNowMs, value: current }
+      );
+      setRemainingState((prev) =>
+        prev?.forKey === remainingKey && prev.ms === next
+          ? prev
+          : { forKey: remainingKey, ms: next }
+      );
       if (next <= 0 && booking?.lockedUntil && expiryReconciledRef.current !== booking.lockedUntil) {
         expiryReconciledRef.current = booking.lockedUntil;
-        void refreshAuthoritativeStatus();
+        void refreshStatusRef.current();
       }
     };
 
-    const initTimer = window.setTimeout(updateTick, 0);
+    const initKey = `${remainingKey}:${deadlineMs}`;
+    let initTimer: number | null = null;
+    if (countdownInitKeyRef.current !== initKey) {
+      countdownInitKeyRef.current = initKey;
+      initTimer = window.setTimeout(updateTick, 0);
+    }
     const interval = window.setInterval(updateTick, 1000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
@@ -430,7 +482,7 @@ export function BookingStatusClient({
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.clearTimeout(initTimer);
+      if (initTimer !== null) window.clearTimeout(initTimer);
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -440,7 +492,6 @@ export function BookingStatusClient({
     getAnchoredNowMs,
     hasValidDeadline,
     initialNowMs,
-    refreshAuthoritativeStatus,
     remainingKey,
   ]);
 

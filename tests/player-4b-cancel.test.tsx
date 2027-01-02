@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -5,8 +6,9 @@ import { BookingStatusClient } from "@/features/checkout/components/BookingStatu
 import type { PlayerBooking } from "@/features/checkout/adapters/booking-adapter";
 
 const refreshMock = vi.fn();
+const stableRouter = { push: vi.fn(), refresh: refreshMock, replace: vi.fn() };
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: refreshMock, replace: vi.fn() }),
+  useRouter: () => stableRouter,
   usePathname: () => "/bookings/88",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -516,4 +518,131 @@ describe("P4b independent review", () => {
     expect(enSuccess.textContent?.toLowerCase()).not.toContain("below");
     enCopyTest.unmount();
   });
+});
+
+describe("P4b-E production clock", () => {
+  for (const status of ["confirmed", "pending_payment"] as const) {
+    it("does not render continuously between timer boundaries for " + status, async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(NOW_BEFORE_MS);
+        const commits = vi.fn();
+        const booking = {
+          ...FUTURE_OVERNIGHT_BOOKING,
+          status,
+          lockedUntil: status === "confirmed" ? null : FUTURE_OVERNIGHT_BOOKING.lockedUntil,
+        };
+        const view = render(
+          <Profiler id="booking" onRender={commits}>
+            <BookingStatusClient
+              locale="en"
+              initialBooking={booking}
+              pitchSchedule={PITCH_HOURS}
+              initialNowMs={NOW_BEFORE_MS}
+            />
+          </Profiler>
+        );
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10);
+        });
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        commits.mockClear();
+        for (let i = 0; i < 20; i++) {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(10);
+          });
+        }
+        const renders = commits.mock.calls.length;
+        expect(renders).toBeLessThanOrEqual(2);
+
+        // Verify pending countdown still visibly advances on 1-second boundaries
+        if (status === "pending_payment") {
+          const beforeText = view.container.textContent ?? "";
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);
+          });
+          const afterText = view.container.textContent ?? "";
+          expect(afterText).not.toBe(beforeText);
+        }
+        view.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+});
+
+it("P4b-F does not revive an active booking after a server-rendered cancellation, accepts newer refund progress, and clears on auth transition", () => {
+  let deliver: ((event: MessageEvent) => void) | null = null;
+  const OriginalBC = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class MockBC {
+    name: string;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    constructor(name: string) {
+      this.name = name;
+      Object.defineProperty(this, "onmessage", {
+        set(fn) {
+          deliver = fn;
+        },
+        get() {
+          return deliver;
+        },
+      });
+    }
+    postMessage() {}
+    close() {}
+  } as unknown as typeof BroadcastChannel;
+
+  try {
+    const props = { locale: "en" as const, pitchSchedule: PITCH_HOURS, nowMs: () => NOW_BEFORE_MS };
+    const active: PlayerBooking = {
+      ...FUTURE_OVERNIGHT_BOOKING,
+      status: "confirmed",
+      lockedUntil: null,
+      paidAmount: "100.00",
+      paidMinorUnits: 10000,
+      remainingAmount: "420.00",
+      remainingMinorUnits: 42000,
+      payments: CANCELLED_WITH_REFUND.payments!.slice(0, 1),
+    };
+    const cancelledCompletedRefund: PlayerBooking = {
+      ...CANCELLED_WITH_REFUND,
+      payments: [
+        CANCELLED_WITH_REFUND.payments![0],
+        { ...CANCELLED_WITH_REFUND.payments![1], status: "completed", paidAt: "2027-01-02T12:05:00Z" },
+      ],
+    };
+
+    const view = render(<BookingStatusClient {...props} initialBooking={active} initialNowMs={NOW_BEFORE_MS} />);
+    view.rerender(<BookingStatusClient {...props} initialBooking={CANCELLED_WITH_REFUND} initialNowMs={NOW_BEFORE_MS + 2000} />);
+    expect(view.container.textContent).toContain("REF-P4B");
+
+    // Stale out-of-order active prop must NOT revive Cancel booking or drop refund
+    view.rerender(<BookingStatusClient {...props} initialBooking={{ ...active }} initialNowMs={NOW_BEFORE_MS + 1000} />);
+    expect({
+      refund: view.container.textContent?.includes("REF-P4B"),
+      cancel: !!screen.queryByRole("button", { name: "Cancel booking" }),
+    }).toEqual({ refund: true, cancel: false });
+
+    // Newer cancelled prop advancing refund pending -> completed IS adopted
+    view.rerender(<BookingStatusClient {...props} initialBooking={cancelledCompletedRefund} initialNowMs={NOW_BEFORE_MS + 5000} />);
+    expect(view.container.textContent).toMatch(/Refund completed/i);
+
+    // Cross-tab signed_out clears private snapshot and guard completely
+    act(() => {
+      deliver?.(new MessageEvent("message", { data: { type: "signed_out" } }));
+    });
+    expect(view.container.textContent).not.toContain("REF-P4B");
+    expect(view.container.textContent).not.toContain("MLB-P4B88");
+
+    // Switching to another booking ID clears cancellation guard
+    const otherActive: PlayerBooking = { ...active, id: 99, bookingCode: "MLB-OTHER99" };
+    view.rerender(<BookingStatusClient {...props} initialBooking={otherActive} initialNowMs={NOW_BEFORE_MS + 6000} />);
+    expect(view.container.textContent).toContain("MLB-OTHER99");
+    expect(screen.getByRole("button", { name: "Cancel booking" })).toBeInTheDocument();
+  } finally {
+    globalThis.BroadcastChannel = OriginalBC;
+  }
 });
