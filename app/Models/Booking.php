@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\CustomerPhone;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,6 +20,9 @@ class Booking extends Model
 
     protected $fillable = [
         'booking_code',
+        'receipt_details',
+        'created_by_actor',
+        'cancelled_by_actor',
         'tenant_id',
         'pitch_id',
         'pitch_slot_id',
@@ -42,7 +46,12 @@ class Booking extends Model
         'cancelled_at',
     ];
 
+    protected $hidden = ['receipt_details', 'created_by_actor', 'cancelled_by_actor', 'has_refund', 'customer_phone_key', 'booking_link_id', 'bookingLink'];
+
     protected $casts = [
+        'receipt_details'   => 'array',
+        'created_by_actor'  => 'array',
+        'cancelled_by_actor' => 'array',
         'period_count'      => 'integer',
         'unit_price'        => 'decimal:3',
         'total_price'       => 'decimal:3',
@@ -56,6 +65,8 @@ class Booking extends Model
 
     protected static function booted(): void
     {
+        static::saving(CustomerPhone::capture(...));
+
         // Single-period bookings also come from recurring collections, imports and seeders.
         static::created(function (Booking $booking) {
             if (($booking->period_count ?? 1) === 1) {
@@ -95,17 +106,75 @@ class Booking extends Model
             return null;
         }
 
-        return $pitch->setRelation('tenant', $tenant)->slotEndsAt($slot->date, $slot->start_time, $slot->end_time)->utc();
+        // Legacy walk-ins may have no end snapshot. A continuous session spans at
+        // most one operating day; only its final period decides the end date.
+        $end = $this->period_count > 1 ? $this->items->last()?->slot_end : null;
+
+        return $slot->endsAt($pitch->setRelation('tenant', $tenant), $end)->utc();
+    }
+
+    public function scopeWithRefundFlag(Builder $query): Builder
+    {
+        return $query->withExists([
+            'refundEntries as has_refund' => fn ($refunds) => $refunds->whereColumn('payments.tenant_id', 'bookings.tenant_id'),
+        ]);
+    }
+
+    /** The end of play and the pitch's closing time are different deadlines. */
+    public function scopeWithAttendanceTimes(Builder $query): Builder
+    {
+        return $query->afterQuery(function ($bookings) {
+            $unpaid = $bookings->whereNotIn('status', ['cancelled', 'pending_payment'])
+                ->filter(fn (Booking $booking) => $booking->paid_amount < $booking->total_price);
+            $unpaid->loadMissing([
+                'pitch' => fn ($pitch) => $pitch->withTrashed(),
+                'slot' => fn ($slot) => $slot->withTrashed(),
+            ]);
+            $unpaid->whereNull('settles_at')->where('period_count', '>', 1)->loadMissing('items');
+        });
     }
 
     public function scopeWithHistoryDetails(Builder $query): Builder
     {
-        return $query->with([
+        return $query->withRefundFlag()->with([
             'items',
             'tenant' => fn ($tenant) => $tenant->withTrashed(),
             'pitch' => fn ($pitch) => $pitch->withTrashed(),
             'slot' => fn ($slot) => $slot->withTrashed(),
         ]);
+    }
+
+    public function bookingLink(): BelongsTo
+    {
+        return $this->belongsTo(BookingLink::class);
+    }
+
+    /** A phone match is never a read grant. Keep the OR inside all booking/receipt filters. */
+    public function scopeVisibleToPlayer(Builder $query, User $player): Builder
+    {
+        return $query->where(fn (Builder $scope) => $scope
+            ->where('bookings.user_id', $player->id)
+            ->orWhere(fn (Builder $manual) => $manual
+                ->where('bookings.booking_type', 'manual')->whereNull('bookings.user_id')
+                ->whereHas('bookingLink', fn (Builder $links) => $links
+                    ->whereColumn('booking_links.tenant_id', 'bookings.tenant_id')
+                    ->where('player_id', $player->id)->whereNotNull('accepted_at')->whereNull('revoked_at'))));
+    }
+
+    public function refundEntries(): HasMany
+    {
+        // Only cancellation refunds determine whether a cancellation retained money.
+        return $this->payments()->where('payment_type', 'refund')->whereNull('booking_move_id')
+            ->whereIn('status', ['pending', 'completed']);
+    }
+
+    /** Cash still allocated to an online booking, excluding prior price adjustments. */
+    public function cashBalance(): string
+    {
+        return (string) $this->payments()->where('tenant_id', $this->tenant_id)->where('currency', $this->currency ?? $this->tenant->currency)
+            ->where('status', 'completed')->where('payment_method', 'cash')
+            ->selectRaw("COALESCE(SUM(CASE WHEN payment_type = 'refund' THEN -amount ELSE amount END), 0) AS balance")
+            ->value('balance');
     }
 
     // =====================

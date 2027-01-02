@@ -6,6 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreRecurringScheduleRequest extends FormRequest
 {
+    use FillsBookedCustomerName;
+
     public function authorize(): bool
     {
         return true;
@@ -16,6 +18,8 @@ class StoreRecurringScheduleRequest extends FormRequest
         return [
             'booking_type'   => ['sometimes', 'in:manual'],
             'user_id'        => ['prohibited'],
+            'player_id'      => ['prohibited'],
+            'booking_link_id' => ['prohibited'],
             'deposit_amount' => ['nullable', 'numeric', 'size:0'],
             'pitch_id'       => ['required', 'integer', 'exists:pitches,id'],
             'customer_name'  => ['required', 'string', 'max:100'],

@@ -2,10 +2,14 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Http\Requests\Concerns\ValidatesAccountContact;
+use App\Support\AccountContact;
 use Illuminate\Foundation\Http\FormRequest;
 
 class RegisterRequest extends FormRequest
 {
+    use ValidatesAccountContact;
+
     public function authorize(): bool
     {
         return true;
@@ -15,8 +19,7 @@ class RegisterRequest extends FormRequest
     {
         return [
             'name'     => ['required', 'string', 'max:255'],
-            'phone'    => ['required', 'string', 'max:20', 'unique:users,phone'],
-            'email'    => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            ...$this->contactRules(),
             'password' => ['required', 'string', 'min:8'],
         ];
     }
@@ -26,7 +29,7 @@ class RegisterRequest extends FormRequest
         return [
             'name.required'     => 'The name field is required.',
             'phone.required'    => 'The phone number field is required.',
-            'phone.unique'      => 'The phone number has already been taken.',
+            ...AccountContact::messages(),
             'email.required'    => 'The email address field is required.',
             'email.email'       => 'Please provide a valid email address.',
             'email.unique'      => 'The email address has already been taken.',

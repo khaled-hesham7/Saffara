@@ -19,6 +19,11 @@ class SubscriptionPaymentService
             return false;
         }
 
+        // An expired club's temporary checkout session is not a standing renewal mandate.
+        if ($tenant->isOperational() && $user->currentAccessToken()?->name === 'subscription_checkout') {
+            return false;
+        }
+
         // The actual owner is inactive until the first paid subscription is approved.
         if ($user->hasRole('tenant_owner')) {
             return (int) $user->id === (int) $tenant->owner_id;
@@ -32,9 +37,11 @@ class SubscriptionPaymentService
     {
         return DB::transaction(function () use ($actor, $method, $reference) {
             $tenant = Tenant::lockForUpdate()->findOrFail($actor->tenant_id);
+            $period = self::nextPeriod($tenant);
+            abort_unless($period, 409, 'No payable subscription term is configured.');
             $owner = $this->lockAndVerifyParties($tenant, $actor->id);
-            abort_unless($owner, 403);
-            $this->assertPaymentDue($tenant);
+            // The fresh, locked account has no reference to the presented API token.
+            abort_unless($owner && self::canAccess($actor, $tenant, pay: true), 403);
 
             $pending = $tenant->subscriptionPayments()->where('status', 'pending')->lockForUpdate()->first();
             if ($pending) {
@@ -47,16 +54,18 @@ class SubscriptionPaymentService
                 return $pending;
             }
 
-            // The schema requires proposed dates. Recalculate them at approval,
-            // so time spent waiting for review never shortens a subscription.
-            $start = VenueTime::now($tenant);
+            // Once a payment is approved the club is eligible again, but retrying
+            // that same transfer must not create a new pending renewal.
+            abort_if($tenant->subscriptionPayments()->withTrashed()->where('transaction_id', $reference)->exists(),
+                409, 'This subscription transfer has already been recorded.');
+
             return $tenant->subscriptionPayments()->create([
                 'amount' => $tenant->subscription_price,
                 'currency' => $tenant->currency,
                 'payment_method' => $method,
                 'status' => 'pending',
-                'billing_period_start' => $start->toDateString(),
-                'billing_period_end' => $this->endDate($tenant, $start)->toDateString(),
+                'billing_period_start' => $period['start']->toDateString(),
+                'billing_period_end' => $period['end']->toDateString(),
                 // Do not reserve a globally unique transaction ID on an unverified claim.
                 'payload' => [
                     'submitted_reference' => $reference,
@@ -64,6 +73,7 @@ class SubscriptionPaymentService
                     'submitted_by' => $actor->id,
                     'billing_period' => $tenant->subscription_billing_period,
                     'period_days' => $tenant->subscription_period_days,
+                    'payment_kind' => $period['kind'],
                 ],
             ]);
         }, 3);
@@ -100,7 +110,10 @@ class SubscriptionPaymentService
                     return $payment;
                 }
 
-                $this->assertPaymentDue($tenant);
+                // Recalculate under lock: approval may happen after the old
+                // period ended or after a login marked the club as suspended.
+                $period = self::nextPeriod($tenant);
+                abort_unless($period, 409, 'No payable subscription term is configured.');
                 abort_unless($owner && (int) $owner->id === $originalOwner
                     && filled($claim['submitted_reference'] ?? null)
                     && $payment->amount === $tenant->subscription_price && $payment->currency === $tenant->currency
@@ -108,8 +121,7 @@ class SubscriptionPaymentService
                     && ($claim['period_days'] ?? null) === $tenant->subscription_period_days,
                     409, 'Payment details no longer match this subscription. Reject the request and resubmit.');
 
-                $start = VenueTime::now($tenant);
-                $end = $this->endDate($tenant, $start);
+                ['start' => $start, 'end' => $end] = $period;
                 TransferReference::record($claim['submitted_reference'], 'incoming');
                 $payment->update([
                     'status' => 'completed',
@@ -117,12 +129,15 @@ class SubscriptionPaymentService
                     'paid_at' => now(),
                     'billing_period_start' => $start->toDateString(),
                     'billing_period_end' => $end->toDateString(),
+                    'payload' => $payment->payload + [
+                        'billing_period_start_local' => $start->toIso8601String(),
+                        'billing_period_end_local' => $end->toIso8601String(),
+                    ],
                 ]);
                 $tenant->update([
                     'status' => 'active',
-                    'subscription_starts_at' => $start->utc(),
-                    'subscription_expires_at' => $end->utc(),
-                ]);
+                    'subscription_expires_at' => $end->copy()->utc(),
+                ] + ($period['kind'] === 'early_renewal' ? [] : ['subscription_starts_at' => $start->copy()->utc()]));
                 $owner->update(['status' => 'active']);
                 Sanctum::personalAccessTokenModel()::where('tokenable_type', $owner->getMorphClass())
                     ->whereIn('tokenable_id', $tenant->users()->withTrashed()->select('users.id'))
@@ -142,7 +157,8 @@ class SubscriptionPaymentService
             ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $owner = $users->get($tenant->owner_id);
         $submitter = $users->get($submittedBy);
-        if (!$owner || $owner->status === 'banned' || !$owner->hasRole('tenant_owner')
+        if (!$owner || $owner->status === 'banned' || ($tenant->isOperational() && $owner->status !== 'active')
+            || !$owner->hasRole('tenant_owner')
             || !$submitter || !self::canAccess($submitter, $tenant, pay: true)) {
             return null;
         }
@@ -150,22 +166,30 @@ class SubscriptionPaymentService
         return $owner;
     }
 
-    private function assertPaymentDue(Tenant $tenant): void
+    /** @return array{kind: string, start: Carbon, end: Carbon}|null Dates in the venue's local time. */
+    public static function nextPeriod(Tenant $tenant): ?array
     {
-        $eligible = in_array($tenant->status, ['awaiting_payment', 'suspended'], true)
-            || ($tenant->status === 'active' && $tenant->hasExpiredSubscription());
-        abort_unless($eligible && (float) $tenant->subscription_price > 0, 409, 'No subscription payment is due.');
-    }
+        if ((float) $tenant->subscription_price <= 0
+            || !in_array($tenant->status, ['active', 'suspended', 'awaiting_payment'], true)
+            || ($tenant->status === 'active' && !$tenant->subscription_expires_at)) {
+            return null;
+        }
 
-    private function endDate(Tenant $tenant, Carbon $start): Carbon
-    {
-        return match ($tenant->subscription_billing_period) {
+        $now = VenueTime::now($tenant);
+        $expiry = $tenant->subscription_expires_at?->copy()->setTimezone(VenueTime::timezone($tenant));
+        $kind = match (true) {
+            $tenant->status === 'awaiting_payment' => 'activation',
+            $expiry?->gt($now) => 'early_renewal',
+            default => 'renewal',
+        };
+        $start = $kind === 'early_renewal' ? $expiry : $now;
+        $end = match ($tenant->subscription_billing_period) {
             'monthly' => $start->copy()->addMonthNoOverflow(),
             'yearly' => $start->copy()->addYearNoOverflow(),
-            'custom' => $tenant->subscription_period_days > 0
-                ? $start->copy()->addDays($tenant->subscription_period_days)
-                : abort(409, 'An administrator must set the custom subscription duration.'),
-            default => abort(409, 'Invalid subscription duration.'),
+            'custom' => $tenant->subscription_period_days > 0 ? $start->copy()->addDays($tenant->subscription_period_days) : null,
+            default => null,
         };
+
+        return $end ? compact('kind', 'start', 'end') : null;
     }
 }

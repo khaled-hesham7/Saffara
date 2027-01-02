@@ -8,6 +8,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Traits\HasRoles;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\MediaLibrary\HasMedia;
@@ -35,6 +36,22 @@ class User extends Authenticatable implements HasMedia
         'email_verified_at' => 'datetime',
         'password'          => 'hashed',
     ];
+
+    protected static function booted(): void
+    {
+        // Applies to self-service profile edits and club-managed staff accounts alike.
+        static::updating(function (User $user) {
+            if ($user->isDirty('email')) {
+                $user->email_verified_at = null;
+            }
+        });
+        static::updated(function (User $user) {
+            if ($user->wasChanged(['email', 'password', 'status', 'email_verified_at'])) {
+                DB::table('email_otps')->where('user_id', $user->id)->delete();
+            }
+        });
+        static::deleted(fn (User $user) => DB::table('email_otps')->where('user_id', $user->id)->delete());
+    }
 
     // =====================
     // Relationships

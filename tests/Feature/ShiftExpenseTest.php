@@ -73,10 +73,11 @@ class ShiftExpenseTest extends TestCase
         $this->postJson($url.'/close', ['declared_cash' => -1])->assertUnprocessable();
         $this->postJson($url.'/close', ['declared_cash' => '31.000', 'expected_cash' => 99])
             ->assertOk()->assertJsonPath('data.status', 'closed')->assertJsonPath('data.declared_variance', -0.025);
+        // Exercise the closed-shift conflict, not the no-active-shift guard.
+        $secondShift = $this->postJson(self::SHIFTS)->assertCreated()->json('data.id');
         $this->postJson($url.'/close', ['declared_cash' => 0])->assertConflict();
         $this->postJson($url.'/confirm', ['received_cash' => 31])->assertForbidden();
 
-        $secondShift = $this->postJson(self::SHIFTS)->assertCreated()->json('data.id');
         $bookings->cancelBooking($second, 'Other shift refund', $this->staff, true);
         $this->getJson(self::SHIFTS.'/'.$secondShift)->assertOk()->assertJsonPath('data.expected_cash', -31.025);
         Sanctum::actingAs($this->owner);
@@ -100,6 +101,7 @@ class ShiftExpenseTest extends TestCase
         Sanctum::actingAs($other);
         $this->getJson($url)->assertNotFound();
         $this->getJson(self::SHIFTS)->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson(self::SHIFTS)->assertCreated();
         $this->postJson($url.'/close', ['declared_cash' => 5])->assertNotFound();
         $this->postJson(self::SHIFTS, ['staff_id' => $this->owner->id])->assertForbidden();
 

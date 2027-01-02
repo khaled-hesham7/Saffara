@@ -4,21 +4,35 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Partner\FinanceReportRequest;
+use App\Services\Documents\FinanceTables;
+use App\Services\Documents\ReportDownload;
 use App\Services\FinanceReport;
-use Illuminate\Http\JsonResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 class PartnerFinanceController extends Controller
 {
-    public function summary(FinanceReportRequest $request): JsonResponse
-    {
-        $report = new FinanceReport($request->user()->tenant, $request->validated());
+    public function __construct(private ReportDownload $export, private FinanceTables $tables) {}
 
-        return response()->json(['success' => true, 'data' => $report->summary()]);
+    public function summary(FinanceReportRequest $request): Response
+    {
+        $tenant = $request->user()->tenant;
+        $filters = $request->validated();
+        $data = (new FinanceReport($tenant, $filters))->summary();
+        if (($filters['format'] ?? 'json') !== 'json') {
+            return $this->export->download('finance-summary', $tenant, $filters, $data, $this->tables->summary($data));
+        }
+
+        return response()->json(['success' => true, 'data' => $data]);
     }
 
-    public function transactions(FinanceReportRequest $request): JsonResponse
+    public function transactions(FinanceReportRequest $request): Response
     {
-        $report = new FinanceReport($request->user()->tenant, $request->validated());
+        $tenant = $request->user()->tenant;
+        $filters = $request->validated();
+        $report = new FinanceReport($tenant, $filters);
+        if (($filters['format'] ?? 'json') !== 'json') {
+            return $this->export->download('finance-transactions', $tenant, $filters, $report->period(), $this->tables->transactions($report));
+        }
         $page = $report->transactions();
 
         return response()->json([

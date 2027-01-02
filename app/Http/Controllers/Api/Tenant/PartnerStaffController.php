@@ -7,6 +7,8 @@ use App\Http\Requests\Staff\StoreStaffRequest;
 use App\Http\Requests\Staff\UpdateStaffRequest;
 use App\Http\Resources\Staff\StaffResource;
 use App\Models\User;
+use App\Services\RegistrationOtpService;
+use App\Services\ShiftService;
 use App\Support\PartnerPermissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,6 +18,8 @@ use Spatie\Permission\Models\Permission;
 
 class PartnerStaffController extends Controller
 {
+    public function __construct(private ShiftService $shifts, private RegistrationOtpService $otp) {}
+
     public function index(Request $request): JsonResponse
     {
         $tenant = $request->user()->tenant;
@@ -48,6 +52,8 @@ class PartnerStaffController extends Controller
         return DB::transaction(function () use ($request) {
             $permissions = $request->validated('permissions') ?? [];
             $actor = $this->lockManager($request, $permissions);
+            $this->otp->consume($request->validated('verification_token'), $request->validated('email'),
+                $request->validated('phone'), 'tenant_staff', $actor->tenant_id);
             $user = User::create([
                 'tenant_id' => $actor->tenant_id,
                 'name'      => $request->validated('name'),
@@ -56,6 +62,7 @@ class PartnerStaffController extends Controller
                 'password'  => Hash::make($request->validated('password')),
                 'status'    => 'active',
             ]);
+            $user->markEmailAsVerified();
             $user->assignRole('tenant_staff');
             $user->syncPermissions($permissions);
 
@@ -92,8 +99,8 @@ class PartnerStaffController extends Controller
                 $data['password'] = Hash::make($request->validated('password'));
             }
 
-            $staff->update($data);
-            if (isset($data['password']) || $staff->status === 'inactive') {
+            $emailChanged = $this->otp->updateAccount($staff, $data, $request->validated('verification_token'));
+            if ($emailChanged || isset($data['password']) || $staff->status === 'inactive') {
                 $staff->tokens()->delete();
             }
             if ($permissions !== null) {
@@ -108,7 +115,7 @@ class PartnerStaffController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'تم تحديث بيانات وصلاحيات الموظف بنجاح.',
-                'data'    => new StaffResource($staff->fresh($this->staffRelations())),
+                'data'    => $this->afterStaffChange($request, $staff),
             ]);
         }, 3);
     }
@@ -128,7 +135,7 @@ class PartnerStaffController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => "تم {$statusMsg} حساب الموظف بنجاح.",
-                'data'    => new StaffResource($staff->fresh($this->staffRelations())),
+                'data'    => $this->afterStaffChange($request, $staff),
             ]);
         }, 3);
     }
@@ -143,8 +150,18 @@ class PartnerStaffController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'تم حذف حساب الموظف بنجاح.',
+                'data'    => $this->afterStaffChange($request, $staff),
             ]);
         }, 3);
+    }
+
+    /** The account lock, shift handoff, token revocation and staff audit entry commit together. */
+    private function afterStaffChange(Request $request, User $staff): array
+    {
+        $closed = $this->shifts->closeForInactiveStaff($staff, $request->user());
+        $data = $staff->trashed() ? [] : (new StaffResource($staff->fresh($this->staffRelations())))->resolve($request);
+
+        return $data + ['closed_shift_id' => $closed];
     }
 
     // Only filter for display: authorization must see even non-partner privileges on a target.

@@ -46,12 +46,17 @@ class PartnerSlotController extends Controller
         $today = VenueTime::now($pitch->tenant)->startOfDay();
         $selectedDate = $request->validated('date') ?? $today->toDateString();
         $this->ensureWithinHorizon($pitch, $selectedDate);
+        $day = VenueTime::date($selectedDate, $pitch->tenant);
 
-        $slots = PitchSlot::with(['booking.user', 'recurringSchedule', 'pitch.tenant'])
+        $slots = PitchSlot::with([
+            'booking' => fn ($query) => $query->with('user')->withAttendanceTimes(),
+            'recurringSchedule',
+        ])
             ->where('pitch_id', $pitch->id)
             ->where('date', $selectedDate)
             ->inOperatingOrder($pitch)
             ->get();
+        $slots->each->setRelation('pitch', $pitch);
 
         // إحصائيات سريعة لليوم
         $stats = [
@@ -72,9 +77,10 @@ class PartnerSlotController extends Controller
                     'id'   => $pitch->id,
                     'name' => $pitch->name,
                     'slot_duration_minutes' => $pitch->slot_duration_minutes ?? 60,
-                    'schedule' => $pitch->scheduleSummary(),
+                    'schedule' => $pitch->scheduleSummary($day),
                 ],
                 'date'  => $selectedDate,
+                'operating_hours' => $pitch->hoursForDate($day),
                 'currency' => $pitch->tenant->currency,
                 'timezone' => VenueTime::timezone($pitch->tenant),
                 'stats' => $stats,
@@ -96,7 +102,7 @@ class PartnerSlotController extends Controller
             $slot = PitchSlot::whereKey($slot->id)->lockForUpdate()->firstOrFail();
             $this->ensureWithinHorizon($pitch, $slot->date->toDateString());
 
-            if ($pitch->slotStartsAt($slot->date, $slot->start_time)->lte(now())) {
+            if ($slot->startsAt($pitch)->lte(now())) {
                 return response()->json([
                     'success' => false,
                     'message' => 'لا يمكن تعديل فترة بدأت بالفعل.',
@@ -248,6 +254,9 @@ class PartnerSlotController extends Controller
             'message' => 'تم تسجيل الحجز اليدوي لكل الفترات المختارة.',
             'data'    => [
                 'booking' => new BookingResource($booking),
+                'payment_id' => $booking->paid_amount > 0
+                    ? $booking->payments()->where('created_by_user_id', $request->user()->id)->oldest('id')->value('id')
+                    : null,
                 'slot'    => new PitchSlotResource($slot->fresh(['booking'])->setRelation('pitch', $slot->pitch)),
             ],
         ], 201);
@@ -270,7 +279,7 @@ class PartnerSlotController extends Controller
             $slot = PitchSlot::whereKey($slot->id)->lockForUpdate()->firstOrFail();
             $this->ensureWithinHorizon($pitch, $slot->date->toDateString());
 
-            if ($slot->isLocked() || $pitch->slotStartsAt($slot->date, $slot->start_time)->lte(now())) {
+            if ($slot->isLocked() || $slot->startsAt($pitch)->lte(now())) {
                 return response()->json(['success' => false, 'message' => 'لا يمكن تعديل سعر فترة بدأت أو قيد الدفع.'], 422);
             }
 
@@ -369,7 +378,7 @@ class PartnerSlotController extends Controller
                 ], 422);
             }
 
-            if ($pitch->slotStartsAt($slot->date, $slot->start_time)->lte(now())) {
+            if ($slot->startsAt($pitch)->lte(now())) {
                 return response()->json([
                     'success' => false,
                     'message' => 'لا يمكن إلغاء حجز فترة بدأت بالفعل.',

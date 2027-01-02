@@ -7,9 +7,13 @@ use App\Http\Requests\Profile\UploadAvatarRequest;
 use App\Http\Requests\Profile\ChangePasswordRequest;
 use App\Http\Requests\Profile\UpdateProfileRequest;
 use App\Http\Resources\Profile\ProfileResource;
+use App\Models\User;
+use App\Services\RegistrationOtpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
@@ -31,11 +35,19 @@ class ProfileController extends Controller
      * تحديث البيانات الأساسية للملف الشخصي (الاسم، الهاتف، البريد)
      * PUT/PATCH /api/v1/profile
      */
-    public function update(UpdateProfileRequest $request): JsonResponse
+    public function update(UpdateProfileRequest $request, RegistrationOtpService $otp): JsonResponse
     {
-        $user = $request->user();
+        $user = DB::transaction(function () use ($request, $otp) {
+            $user = User::lockForUpdate()->findOrFail($request->user()->id);
+            $changes = $request->safe()->only(['name', 'phone', 'email']);
+            if (isset($changes['email']) && $changes['email'] !== $user->email
+                && !Hash::check($request->validated('current_password', ''), $user->password)) {
+                throw ValidationException::withMessages(['current_password' => 'أدخل كلمة المرور الحالية لتغيير البريد.']);
+            }
+            $otp->updateAccount($user, $changes, $request->validated('verification_token'));
 
-        $user->update($request->only(['name', 'phone', 'email']));
+            return $user;
+        }, 3);
 
         return response()->json([
             'success' => true,
@@ -50,18 +62,17 @@ class ProfileController extends Controller
      */
     public function changePassword(ChangePasswordRequest $request): JsonResponse
     {
-        $user = $request->user();
+        $changed = DB::transaction(function () use ($request) {
+            $user = User::lockForUpdate()->findOrFail($request->user()->id);
+            if (!Hash::check($request->current_password, $user->password)) {
+                return false;
+            }
 
-        if (!Hash::check($request->current_password, $user->password)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'كلمة المرور الحالية غير صحيحة.',
-            ], 422);
+            return $user->update(['password' => Hash::make($request->password)]);
+        }, 3);
+        if (!$changed) {
+            return response()->json(['success' => false, 'message' => 'كلمة المرور الحالية غير صحيحة.'], 422);
         }
-
-        $user->update([
-            'password' => Hash::make($request->password),
-        ]);
 
         return response()->json([
             'success' => true,

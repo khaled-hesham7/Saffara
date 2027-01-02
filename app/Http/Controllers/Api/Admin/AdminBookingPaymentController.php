@@ -49,7 +49,8 @@ final class AdminBookingPaymentController extends Controller
     private function details(Payment $payment): array
     {
         return $payment->only(['id', 'payment_code', 'tenant_id', 'booking_id', 'payment_type', 'payment_method',
-            'amount', 'currency', 'status', 'transaction_id', 'paid_at', 'created_at']) + [
+            'amount', 'currency', 'status', 'transaction_id', 'paid_at', 'created_at', 'booking_move_id']) + [
+            'refund_kind' => $payment->refundKind(),
             'booking_status' => $payment->booking->status,
             'booking_code' => $payment->booking->booking_code,
             'player_id' => $payment->booking->user_id,

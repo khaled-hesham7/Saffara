@@ -2,11 +2,19 @@
 
 namespace App\Http\Requests\Profile;
 
+use App\Http\Requests\Concerns\ValidatesAccountContact;
+use App\Support\AccountContact;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateProfileRequest extends FormRequest
 {
+    use ValidatesAccountContact;
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeContact(current: $this->user());
+    }
+
     public function authorize(): bool
     {
         return true;
@@ -14,12 +22,10 @@ class UpdateProfileRequest extends FormRequest
 
     public function rules(): array
     {
-        $userId = $this->user()->id;
-
         return [
             'name'  => ['sometimes', 'required', 'string', 'max:100'],
-            'phone' => ['sometimes', 'required', 'string', 'max:20', Rule::unique('users', 'phone')->ignore($userId)],
-            'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($userId)],
+            ...$this->contactRules($this->user()),
+            'current_password' => ['sometimes', 'string'],
         ];
     }
 
@@ -28,7 +34,7 @@ class UpdateProfileRequest extends FormRequest
         return [
             'name.required'  => 'الاسم مطلوب.',
             'phone.required' => 'رقم الهاتف مطلوب.',
-            'phone.unique'   => 'رقم الهاتف مسجل بالفعل بحساب آخر.',
+            ...AccountContact::messages(),
             'email.required' => 'البريد الإلكتروني مطلوب.',
             'email.email'    => 'صيغة البريد الإلكتروني غير صحيحة.',
             'email.unique'   => 'البريد الإلكتروني مسجل بالفعل بحساب آخر.',

@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PitchPricingRule extends Model
@@ -43,12 +43,9 @@ class PitchPricingRule extends Model
     }
 
     /** النادي المالك للملعب (عبر الملعب) */
-    public function tenant(): BelongsTo
+    public function tenant(): HasOneThrough
     {
-        return $this->belongsTo(Tenant::class, 'tenant_id')
-            ->through('pitch'); // through pitch → pitch.tenant_id
-        // ملاحظة: استخدم $this->pitch->tenant للوصول المباشر في الكود
-        // أو استخدم HasOneThrough مع تحديد المفاتيح بدقة إذا احتجت eager loading
+        return $this->hasOneThrough(Tenant::class, Pitch::class, 'id', 'id', 'pitch_id', 'tenant_id');
     }
 
     // =====================

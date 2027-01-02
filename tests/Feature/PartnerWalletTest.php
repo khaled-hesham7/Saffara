@@ -13,11 +13,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
+use Tests\Support\HasPayoutAccount;
 use Tests\TestCase;
 
 class PartnerWalletTest extends TestCase
 {
-    use RefreshDatabase;
+    use HasPayoutAccount, RefreshDatabase;
 
     private const WALLET = '/api/v1/partner/wallet';
     private const PAYOUTS = self::WALLET.'/payouts';
@@ -27,6 +28,7 @@ class PartnerWalletTest extends TestCase
     private Tenant $venue;
     private User $owner;
     private User $admin;
+    private int $account;
 
     protected function setUp(): void
     {
@@ -40,6 +42,7 @@ class PartnerWalletTest extends TestCase
         $this->owner = User::factory()->for($this->venue)->create()->assignRole('tenant_owner');
         $this->venue->update(['owner_id' => $this->owner->id]);
         $this->admin = User::factory()->create()->assignRole(Role::findOrCreate('super_admin', 'web'));
+        $this->account = $this->approvedAccountId($this->venue, $this->admin);
         Sanctum::actingAs($this->owner);
     }
 
@@ -113,7 +116,7 @@ class PartnerWalletTest extends TestCase
         $this->receipt($this->booking('2030-01-02', ['booking_type' => 'manual']), 99);
         $this->getJson(self::WALLET)->assertOk()->assertJsonPath('data.available_balance', '0.000')
             ->assertJsonPath('data.pending_balance', '50.005');
-        $this->postJson(self::PAYOUTS, ['amount' => 1, 'idempotency_key' => 'new'])->assertConflict();
+        $this->postJson(self::PAYOUTS, ['amount' => 1, 'idempotency_key' => 'new', 'payout_account_id' => $this->account])->assertConflict();
         $this->travel(30)->minutes();
         $this->getJson(self::WALLET)->assertOk()->assertJsonPath('data.pending_balance', '0.000')
             ->assertJsonPath('data.available_balance', '50.005');
@@ -122,12 +125,12 @@ class PartnerWalletTest extends TestCase
     public function test_payouts_reserve_balance_and_are_idempotent_and_admin_verified(): void
     {
         $this->receipt($this->booking(), 100);
-        $request = ['amount' => '20.005', 'idempotency_key' => 'one'];
+        $request = ['amount' => '20.005', 'idempotency_key' => 'one', 'payout_account_id' => $this->account];
         $this->postJson(self::PAYOUTS, ['amount' => '20.0001'] + $request)->assertUnprocessable();
         $id = $this->postJson(self::PAYOUTS, $request)->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
         $this->postJson(self::PAYOUTS, $request)->assertOk()->assertJsonPath('data.id', $id);
         $this->postJson(self::PAYOUTS, ['amount' => 5] + $request)->assertConflict();
-        $this->postJson(self::PAYOUTS, ['amount' => 30, 'idempotency_key' => 'two'])->assertConflict();
+        $this->postJson(self::PAYOUTS, ['amount' => 30, 'idempotency_key' => 'two', 'payout_account_id' => $this->account])->assertConflict();
         $this->getJson(self::WALLET)->assertJsonPath('data.available_balance', '29.995')
             ->assertJsonPath('data.reserved_for_payouts', '20.005');
         $url = self::ADMIN."/$id/confirm";
@@ -140,7 +143,7 @@ class PartnerWalletTest extends TestCase
         Sanctum::actingAs($this->owner);
         $this->getJson(self::WALLET)->assertJsonPath('data.available_balance', '29.995')
             ->assertJsonPath('data.paid_out', '20.005')->assertJsonPath('data.reserved_for_payouts', '0.000');
-        $next = $this->postJson(self::PAYOUTS, ['amount' => 2, 'idempotency_key' => 'two'])->assertCreated()->json('data.id');
+        $next = $this->postJson(self::PAYOUTS, ['amount' => 2, 'idempotency_key' => 'two', 'payout_account_id' => $this->account])->assertCreated()->json('data.id');
         Sanctum::actingAs($this->admin);
         $this->postJson(self::ADMIN."/$next/confirm", ['transaction_id' => 'bank-123'])->assertConflict();
         $this->postJson(self::ADMIN."/$next/reject", ['rejection_reason' => 'Returned'])->assertOk();
@@ -153,7 +156,7 @@ class PartnerWalletTest extends TestCase
     {
         $booking = $this->booking();
         $this->receipt($booking, 100);
-        $id = $this->postJson(self::PAYOUTS, ['amount' => 40, 'idempotency_key' => 'key'])->assertCreated()->json('data.id');
+        $id = $this->postJson(self::PAYOUTS, ['amount' => 40, 'idempotency_key' => 'key', 'payout_account_id' => $this->account])->assertCreated()->json('data.id');
         $booking->update(['status' => 'cancelled']);
         $refund = $this->receipt($booking, 100, ['payment_type' => 'refund', 'status' => 'pending', 'paid_at' => null]);
         $this->getJson(self::WALLET)->assertJsonPath('data.held_for_refunds', '50.000')->assertJsonPath('data.available_balance', '0.000');
@@ -170,7 +173,7 @@ class PartnerWalletTest extends TestCase
     {
         $booking = $this->booking();
         $this->receipt($booking, 100);
-        $id = $this->postJson(self::PAYOUTS, ['amount' => 40, 'idempotency_key' => 'late-refund'])
+        $id = $this->postJson(self::PAYOUTS, ['amount' => 40, 'idempotency_key' => 'late-refund', 'payout_account_id' => $this->account])
             ->assertCreated()->json('data.id');
         Sanctum::actingAs($this->admin);
         $this->postJson(self::ADMIN."/$id/confirm", ['transaction_id' => 'transfer-1'])->assertOk();
@@ -178,7 +181,7 @@ class PartnerWalletTest extends TestCase
         $this->receipt($booking, 100, ['payment_type' => 'refund']);
         $this->getJson(self::WALLET)->assertJsonPath('data.deficit', '40.000')
             ->assertJsonPath('data.available_balance', '0.000');
-        $this->postJson(self::PAYOUTS, ['amount' => 1, 'idempotency_key' => 'withdraw'])->assertConflict();
+        $this->postJson(self::PAYOUTS, ['amount' => 1, 'idempotency_key' => 'withdraw', 'payout_account_id' => $this->account])->assertConflict();
 
         $this->receipt($this->booking('2030-01-03', ['status' => 'cancelled']), 95);
         $this->getJson(self::WALLET)->assertJsonPath('data.available_balance', '5.000')
@@ -188,7 +191,7 @@ class PartnerWalletTest extends TestCase
     public function test_other_owners_and_staff_cannot_use_the_venues_balance_or_terms(): void
     {
         $this->receipt($this->booking(), 100);
-        $this->postJson(self::PAYOUTS, ['amount' => 20, 'idempotency_key' => 'key'])->assertCreated();
+        $this->postJson(self::PAYOUTS, ['amount' => 20, 'idempotency_key' => 'key', 'payout_account_id' => $this->account])->assertCreated();
         Sanctum::actingAs(User::factory()->for($this->venue)->create()->assignRole('tenant_staff'));
         $this->getJson(self::WALLET)->assertForbidden();
         $this->putJson(self::POLICY, ['mode' => 'full'])->assertForbidden();
@@ -198,7 +201,8 @@ class PartnerWalletTest extends TestCase
         Sanctum::actingAs($owner);
         $this->getJson(self::PAYOUTS)->assertOk()->assertJsonCount(0, 'data');
         $this->getJson(self::WALLET)->assertOk()->assertJsonPath('data.available_balance', '0.00');
-        $this->postJson(self::PAYOUTS, ['amount' => 20, 'idempotency_key' => 'key'])->assertConflict();
+        $this->postJson(self::PAYOUTS, ['amount' => 20, 'idempotency_key' => 'key',
+            'payout_account_id' => $this->approvedAccountId($other, $this->admin)])->assertConflict();
     }
 
     private function booking(string $date = '2030-01-02', array $attrs = []): Booking

@@ -9,6 +9,11 @@ final class PartnerPermissions
     // Only these permissions belong to the partner API. Platform roles and
     // permissions installed by other modules are never staff assignments.
     private const GROUPS = [
+        'بيانات النادي والعملاء' => [
+            'club.view' => 'عرض بيانات النادي',
+            'club.update' => 'تعديل بيانات النادي وصوره ومرافقه',
+            'customers.view' => 'عرض بيانات العملاء وحجوزاتهم ومدفوعاتهم ونسب الغياب',
+        ],
         'الملاعب' => [
             'pitches.view' => 'عرض الملاعب وتفاصيلها',
             'pitches.create' => 'إضافة ملعب',
@@ -26,6 +31,8 @@ final class PartnerPermissions
         'الحجوزات' => [
             'bookings.view' => 'عرض سجل الحجوزات',
             'bookings.manual_create' => 'تسجيل حجز يدوي والمبلغ المستلم عند الحجز',
+            'bookings.link_player' => 'إصدار وإلغاء دعوات ربط الحجوزات اليدوية بحساب اللاعب',
+            'bookings.move' => 'نقل حجز قبل بدايته إلى موعد أو ملعب آخر داخل النادي',
             'bookings.cancel' => 'إلغاء حجز وتسجيل الاسترداد',
             'bookings.collect' => 'تحصيل باقي الحجز ودفعات الحجوزات الثابتة',
         ],
@@ -46,7 +53,7 @@ final class PartnerPermissions
         'الورديات' => [
             'shifts.self' => 'عرض وفتح وإغلاق وردياتي',
             'shifts.view_all' => 'عرض ورديات الفريق',
-            'shifts.manage' => 'فتح وإغلاق ورديات الفريق',
+            'shifts.manage' => 'فتح وإغلاق ورديات الفريق بما فيها الإغلاق الإداري بسبب موثّق',
             'shifts.confirm' => 'تأكيد استلام عهدة موظف آخر',
         ],
         'المصروفات' => [
@@ -58,6 +65,7 @@ final class PartnerPermissions
         'المحفظة' => [
             'wallet.view' => 'عرض رصيد المحفظة وطلبات السحب',
             'wallet.request_payout' => 'تقديم طلب سحب من المحفظة',
+            'wallet.manage_payout_accounts' => 'عرض بيانات حسابات استلام السحب وإضافتها وتعديلها وأرشفتها',
         ],
         'الدفع أونلاين' => [
             'payment_policy.view' => 'عرض سياسة العربون',
@@ -68,6 +76,7 @@ final class PartnerPermissions
             'subscription.pay' => 'عرض الاشتراك وإرسال مرجع السداد',
         ],
         'الموظفون' => [
+            'activity.view' => 'عرض سجل إجراءات المالك والموظفين وورديات التنفيذ',
             'staff.view' => 'عرض حسابات فريق العمل',
             'staff.manage' => 'إدارة الموظفين والتفويض في حدود الصلاحيات الممنوحة',
         ],

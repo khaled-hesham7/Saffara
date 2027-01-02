@@ -32,6 +32,7 @@ final class OccupancyRequest extends FormRequest
             $pitch->withoutTrashed();
         }
         $rules = [
+            'format' => ['sometimes', 'required', 'string', 'in:json,xlsx,pdf'],
             'pitch_id' => ['bail', 'sometimes', 'required', 'integer', 'min:1', $pitch],
             'group_by' => $this->route('metric') === 'trends' ? ['required', 'in:day,month,year'] : ['missing'],
         ];

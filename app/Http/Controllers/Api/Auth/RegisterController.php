@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Resources\Auth\RegisterResource;
 use App\Models\User;
+use App\Services\RegistrationOtpService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
 
@@ -15,30 +17,28 @@ class RegisterController extends Controller
     /**
      * Handle Customer (Player) registration.
      */
-    public function register(RegisterRequest $request): JsonResponse
+    public function register(RegisterRequest $request, RegistrationOtpService $otp): JsonResponse
     {
-        $user = User::create([
-            'name'     => $request->name,
-            'phone'    => $request->phone,
-            'email'    => $request->email,
-            'password' => Hash::make($request->password),
-            'status'   => 'active',
-        ]);
+        $data = $request->validated();
 
-        // Assign 'player' role via Spatie Laravel Permission
-        $playerRole = Role::firstOrCreate(['name' => 'player']);
-        $user->assignRole($playerRole);
+        return DB::transaction(function () use ($data, $otp) {
+            $otp->consume($data['verification_token'], $data['email'], $data['phone'], 'player');
+            $user = User::create([
+                'name'     => $data['name'],
+                'phone'    => $data['phone'],
+                'email'    => $data['email'],
+                'password' => Hash::make($data['password']),
+                'status'   => 'active',
+            ]);
+            $user->markEmailAsVerified();
+            $user->assignRole(Role::findOrCreate('player', 'web'));
+            $token = $user->createToken('web_session_token')->plainTextToken;
 
-        // Generate Sanctum access token
-        $token = $user->createToken('web_session_token')->plainTextToken;
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Player account registered successfully.',
-            'data'    => new RegisterResource([
-                'user'  => $user,
-                'token' => $token,
-            ]),
-        ], 201);
+            return response()->json([
+                'success' => true,
+                'message' => 'Player account registered successfully.',
+                'data'    => new RegisterResource(compact('user', 'token')),
+            ], 201);
+        }, 3);
     }
 }

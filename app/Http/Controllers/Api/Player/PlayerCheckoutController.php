@@ -10,9 +10,11 @@ use App\Models\PitchSlot;
 use App\Services\BookingPaymentService;
 use App\Services\BookingSelection;
 use App\Services\BookingService;
+use App\Services\MockBookingGateway;
 use App\Services\OnlinePaymentPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 final class PlayerCheckoutController extends Controller
 {
@@ -26,6 +28,7 @@ final class PlayerCheckoutController extends Controller
         unset($quote['commission_amount']);
 
         return response()->json(['success' => true, 'data' => $quote + BookingPeriods::summary($selection->items, $tenant->currency) + [
+            'payment_methods' => BookingPaymentService::paymentMethods(),
             'slot_id' => $selection->slots->first()->id, 'cancellation_deadline_hours' => $tenant->cancellation_deadline_hours ?? 6,
         ]]);
     }
@@ -44,19 +47,28 @@ final class PlayerCheckoutController extends Controller
         ]);
         $booking = $bookings->createOnlineBooking($slot, $request->user(), slotIds: $data['slot_ids'] ?? null);
 
-        return response()->json(['success' => true, 'data' => new BookingHistoryResource($booking->load('slot'))], 201);
+        $details = (new BookingHistoryResource($booking->load('slot')))->resolve($request);
+
+        return response()->json(['success' => true, 'data' => $details + [
+            'payment_methods' => BookingPaymentService::paymentMethods(),
+        ]], 201);
     }
 
     public function submit(Request $request, Booking $booking, BookingPaymentService $service): JsonResponse
     {
+        $mock = $request->input('payment_method') === MockBookingGateway::METHOD;
         $data = $request->validate([
-            'payment_method' => ['required', 'in:instapay,bank_transfer,vodafone_cash'],
-            'transaction_id' => ['required', 'string', 'max:100'],
-        ]);
-        $payment = $service->submit($booking, $request->user(), $data['payment_method'], $data['transaction_id']);
+            'payment_method' => ['required', 'string', Rule::in(BookingPaymentService::paymentMethods())],
+            'transaction_id' => $mock ? ['missing'] : ['required', 'string', 'max:100'],
+        ] + ($mock ? [
+            'amount' => ['missing'], 'deposit_amount' => ['missing'], 'commission_amount' => ['missing'],
+            'status' => ['missing'],
+        ] : []));
+        $payment = $service->submit($booking, $request->user(), $data['payment_method'], $data['transaction_id'] ?? null);
 
         return response()->json(['success' => true, 'data' => [
             'payment_code' => $payment->payment_code, 'amount' => $payment->amount, 'currency' => $payment->currency,
+            'payment_method' => $payment->payment_method, 'is_mock' => $payment->payment_method === MockBookingGateway::METHOD,
             'status' => $payment->status, 'booking' => new BookingHistoryResource($booking->refresh()),
         ]], $payment->wasRecentlyCreated ? 201 : 200);
     }

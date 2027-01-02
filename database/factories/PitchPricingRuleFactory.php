@@ -3,23 +3,25 @@
 namespace Database\Factories;
 
 use App\Models\Pitch;
+use App\Models\PitchPricingRule;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
+/** @extends Factory<PitchPricingRule> */
 class PitchPricingRuleFactory extends Factory
 {
     public function definition(): array
     {
         return [
             'pitch_id' => Pitch::factory(),
-            'name' => 'التسعير القياسي',
-            'day_of_week' => null, // شغالة طول الأسبوع
-            'start_time' => '00:00:00',
-            'end_time' => '23:59:59',
-            'manual_price_per_hour' => 250.00,
-            'online_price_per_hour' => 220.00,
+            'name' => 'سعر الفترة المسائية',
+            'day_of_week' => null,
+            'start_time' => '18:00:00',
+            'end_time' => '23:00:00',
+            'manual_price_per_hour' => 300,
+            'online_price_per_hour' => 280,
             'min_deposit_type' => 'percentage',
-            'min_deposit_amount' => 25.00, // 25% عربون
-            'status'       => $this->faker->randomElement(['active', 'inactive']),
+            'min_deposit_amount' => 25,
+            'status' => 'active',
         ];
     }
 }

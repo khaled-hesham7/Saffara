@@ -2,24 +2,34 @@
 
 use App\Http\Controllers\Api\Admin\AdminSubscriptionPaymentController;
 use App\Http\Controllers\Api\Admin\AdminBookingPaymentController;
+use App\Http\Controllers\Api\Admin\AdminPayoutAccountController;
 use App\Http\Controllers\Api\Admin\AdminPayoutController;
 use App\Http\Controllers\Api\Admin\AdminTenantApprovalController;
+use App\Http\Controllers\Api\Auth\EmailOtpController;
 use App\Http\Controllers\Api\Auth\LoginController;
 use App\Http\Controllers\Api\Auth\RegisterController;
 use App\Http\Controllers\Api\Auth\TenantRegisterController;
 use App\Http\Controllers\Api\Player\PlayerBookingController;
 use App\Http\Controllers\Api\Player\PlayerCheckoutController;
+use App\Http\Controllers\Api\ReceiptController;
+use App\Http\Controllers\Api\Tenant\PartnerActivityController;
 use App\Http\Controllers\Api\Tenant\PartnerAnalyticsController;
 use App\Http\Controllers\Api\Tenant\PartnerBookingController;
+use App\Http\Controllers\Api\Tenant\PartnerBookingLinkController;
+use App\Http\Controllers\Api\Tenant\PartnerBookingMoveController;
+use App\Http\Controllers\Api\Tenant\PartnerClubController;
 use App\Http\Controllers\Api\Tenant\PartnerCollectionController;
+use App\Http\Controllers\Api\Tenant\PartnerCustomerController;
 use App\Http\Controllers\Api\Tenant\PartnerExpenseController;
 use App\Http\Controllers\Api\Tenant\PartnerFinanceController;
+use App\Http\Controllers\Api\Tenant\PartnerPayoutAccountController;
 use App\Http\Controllers\Api\Tenant\PartnerShiftController;
 use App\Http\Controllers\Api\Tenant\PartnerStaffController;
 use App\Http\Controllers\Api\Tenant\PartnerWalletController;
 use App\Http\Controllers\Api\Tenant\TenantSubscriptionController;
 use App\Http\Middleware\EnsureActiveAdmin;
 use App\Http\Middleware\EnsureOperationalTenant;
+use App\Http\Middleware\PartnerAction;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 
@@ -39,7 +49,11 @@ Route::prefix('v1')->group(function () {
         Route::post('login', [LoginController::class, 'login'])->middleware('throttle:5,1');
 
         // تسجيل لاعب جديد
-        Route::post('register', [RegisterController::class, 'register']);
+        Route::post('register', [RegisterController::class, 'register'])->middleware('throttle:10,1,signup:');
+        Route::post('registration/send-otp', [EmailOtpController::class, 'sendRegistration'])->middleware('throttle:6,1,registration-send:');
+        Route::post('registration/verify-otp', [EmailOtpController::class, 'verifyRegistration'])->middleware('throttle:10,1,registration-verify:');
+        Route::post('forgot-password', [EmailOtpController::class, 'forgot'])->middleware('throttle:6,1,forgot:');
+        Route::post('reset-password', [EmailOtpController::class, 'reset'])->middleware('throttle:10,1,reset:');
 
         // تقديم طلب تسجيل منشأة جديدة (نادي/ملاعب)
         Route::post('tenant/register', [TenantRegisterController::class, 'register']);
@@ -47,6 +61,10 @@ Route::prefix('v1')->group(function () {
 
         // المسارات المحمية بالتوكن (الملف الشخصي وتسجيل الخروج)
         Route::middleware('auth:sanctum')->group(function () {
+            Route::middleware(CheckAbilities::class.':account')->group(function () {
+                Route::post('email/send-otp', [EmailOtpController::class, 'send'])->middleware('throttle:6,1,email-send:');
+                Route::post('email/verify', [EmailOtpController::class, 'verify'])->middleware('throttle:10,1,email-verify:');
+            });
             Route::get('me', [LoginController::class, 'me'])->middleware(CheckAbilities::class.':account');
             Route::post('logout', [LoginController::class, 'logout']);
         });
@@ -55,7 +73,7 @@ Route::prefix('v1')->group(function () {
     // =====================================
     // 2. Tenant Subscription & Billing Routes
     // =====================================
-    Route::prefix('partner/subscription')->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff'])->group(function () {
+    Route::prefix('partner/subscription')->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff', PartnerAction::class])->group(function () {
         Route::get('/', [TenantSubscriptionController::class, 'show'])
             ->middleware('role_or_permission:tenant_owner|subscription.view|subscription.pay');
         Route::post('pay', [TenantSubscriptionController::class, 'pay'])
@@ -65,7 +83,8 @@ Route::prefix('v1')->group(function () {
     // =====================================
     // 3. Partner Pitch Management Routes (CRUD)
     // =====================================
-    Route::prefix('partner/pitches')->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff', EnsureOperationalTenant::class])->group(function () {
+    $partner = ['auth:sanctum', 'role:tenant_owner|tenant_staff', EnsureOperationalTenant::class, PartnerAction::class];
+    Route::prefix('partner/pitches')->middleware($partner)->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\Tenant\PartnerPitchController::class, 'index'])
             ->middleware('role_or_permission:tenant_owner|pitches.view|pitches.manage');
         Route::post('/', [\App\Http\Controllers\Api\Tenant\PartnerPitchController::class, 'store'])
@@ -89,7 +108,7 @@ Route::prefix('v1')->group(function () {
     // =====================================
     // 4. Partner Slot Actions (Single Slot Block & Manual Booking)
     // =====================================
-    Route::prefix('partner/slots')->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff', EnsureOperationalTenant::class])->group(function () {
+    Route::prefix('partner/slots')->middleware($partner)->group(function () {
         Route::patch('{slot}/toggle-block', [\App\Http\Controllers\Api\Tenant\PartnerSlotController::class, 'toggleBlockSlot'])
             ->middleware('role_or_permission:tenant_owner|slots.toggle_status');
         Route::patch('{slot}/update-price', [\App\Http\Controllers\Api\Tenant\PartnerSlotController::class, 'updatePrice'])
@@ -103,7 +122,32 @@ Route::prefix('v1')->group(function () {
     Route::get('partner/bookings', [PartnerBookingController::class, 'index'])
         ->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff', EnsureOperationalTenant::class, 'role_or_permission:tenant_owner|bookings.view']);
 
-    Route::prefix('partner')->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff', EnsureOperationalTenant::class])->group(function () {
+    Route::prefix('partner')->middleware($partner)->group(function () {
+        Route::get('club', [PartnerClubController::class, 'show'])
+            ->middleware('role_or_permission:tenant_owner|club.view|club.update');
+        Route::match(['post', 'put', 'patch'], 'club', [PartnerClubController::class, 'update'])
+            ->middleware('role_or_permission:tenant_owner|club.update');
+        Route::middleware('role_or_permission:tenant_owner|customers.view')->group(function () {
+            Route::get('customers', [PartnerCustomerController::class, 'index']);
+            Route::get('customers/lookup', [PartnerCustomerController::class, 'lookup'])
+                ->middleware('throttle:90,1,customer-lookup:');
+            Route::get('customers/history', [PartnerCustomerController::class, 'history']);
+        });
+        Route::get('activity', PartnerActivityController::class)
+            ->middleware('role_or_permission:tenant_owner|activity.view');
+        Route::prefix('booking-links')->middleware('role_or_permission:tenant_owner|bookings.link_player')->group(function () {
+            Route::post('/', [PartnerBookingLinkController::class, 'store'])->middleware('throttle:30,1,booking-links:');
+            Route::get('{id}', [PartnerBookingLinkController::class, 'show'])->whereNumber('id');
+
+
+            Route::delete('{id}', [PartnerBookingLinkController::class, 'destroy'])->whereNumber('id');
+        });
+        Route::post('bookings/{booking}/move', PartnerBookingMoveController::class)
+            ->whereNumber('booking')->middleware('role_or_permission:tenant_owner|bookings.move');
+        Route::get('bookings/{booking}/receipt', [ReceiptController::class, 'partnerBooking'])
+            ->whereNumber('booking')->middleware('role_or_permission:tenant_owner|bookings.view');
+        Route::get('payments/{payment}/receipt', [ReceiptController::class, 'partnerPayment'])
+            ->whereNumber('payment')->middleware('role_or_permission:tenant_owner|bookings.view|bookings.collect');
         Route::middleware('role_or_permission:tenant_owner|bookings.collect')->group(function () {
             Route::post('bookings/{booking}/payments', [PartnerCollectionController::class, 'collect']);
             Route::post('recurring-schedules/{recurringSchedule}/payments', [PartnerCollectionController::class, 'recurring']);
@@ -127,6 +171,8 @@ Route::prefix('v1')->group(function () {
         });
         Route::post('shifts/{shift}/confirm', [PartnerShiftController::class, 'confirm'])
             ->middleware('role_or_permission:tenant_owner|shifts.confirm');
+        Route::post('shifts/{shift}/force-close', [PartnerShiftController::class, 'forceClose'])
+            ->middleware('role_or_permission:tenant_owner|shifts.manage');
 
         Route::apiResource('expenses', PartnerExpenseController::class)
             ->middlewareFor(['index', 'show'], 'role_or_permission:tenant_owner|expenses.view')
@@ -140,6 +186,16 @@ Route::prefix('v1')->group(function () {
         });
         Route::post('wallet/payouts', [PartnerWalletController::class, 'store'])
             ->middleware('role_or_permission:tenant_owner|wallet.request_payout');
+        Route::prefix('wallet/payout-accounts')->group(function () {
+            Route::get('/', [PartnerPayoutAccountController::class, 'index'])
+                ->middleware('role_or_permission:tenant_owner|wallet.manage_payout_accounts|wallet.request_payout');
+            Route::middleware('role_or_permission:tenant_owner|wallet.manage_payout_accounts')->group(function () {
+                Route::get('{payoutAccount}', [PartnerPayoutAccountController::class, 'show']);
+                Route::post('/', [PartnerPayoutAccountController::class, 'store']);
+                Route::put('{payoutAccount}', [PartnerPayoutAccountController::class, 'update']);
+                Route::delete('{payoutAccount}', [PartnerPayoutAccountController::class, 'destroy']);
+            });
+        });
         Route::get('payment-policy', [PartnerWalletController::class, 'policy'])
             ->middleware('role_or_permission:tenant_owner|payment_policy.view');
         Route::put('payment-policy', [PartnerWalletController::class, 'updatePolicy'])
@@ -150,7 +206,7 @@ Route::prefix('v1')->group(function () {
     // 5. Partner Recurring Schedules (الحجوزات الأسبوعية الثابتة)
     // =====================================
 
-    Route::prefix('partner/recurring-schedules')->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff', EnsureOperationalTenant::class])->group(function () {
+    Route::prefix('partner/recurring-schedules')->middleware($partner)->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\Tenant\PartnerRecurringScheduleController::class, 'index'])
             ->middleware('role_or_permission:tenant_owner|recurring.view');
         Route::post('/', [\App\Http\Controllers\Api\Tenant\PartnerRecurringScheduleController::class, 'store'])
@@ -170,7 +226,7 @@ Route::prefix('v1')->group(function () {
     // =====================================
     // 6. Partner Staff Management (إدارة موظفي المنشأة)
     // =====================================
-    Route::prefix('partner/staff')->middleware(['auth:sanctum', 'role:tenant_owner|tenant_staff', EnsureOperationalTenant::class])->group(function () {
+    Route::prefix('partner/staff')->middleware($partner)->group(function () {
         Route::middleware('role_or_permission:tenant_owner|staff.manage')->group(function () {
             Route::get('permissions-list', [PartnerStaffController::class, 'permissionsList']);
             Route::post('/', [PartnerStaffController::class, 'store']);
@@ -206,8 +262,13 @@ Route::prefix('v1')->group(function () {
         Route::post('subscription-payments/{payment}/approve', [AdminSubscriptionPaymentController::class, 'approve']);
         Route::post('subscription-payments/{payment}/reject', [AdminSubscriptionPaymentController::class, 'reject']);
         Route::get('payouts', [AdminPayoutController::class, 'index']);
+        Route::get('payouts/{payout}', [AdminPayoutController::class, 'show']);
         Route::post('payouts/{payout}/confirm', [AdminPayoutController::class, 'confirm']);
         Route::post('payouts/{payout}/reject', [AdminPayoutController::class, 'reject']);
+        Route::get('payout-accounts', [AdminPayoutAccountController::class, 'index']);
+        Route::get('payout-accounts/{payoutAccount}', [AdminPayoutAccountController::class, 'show']);
+        Route::post('payout-accounts/{payoutAccount}/approve', [AdminPayoutAccountController::class, 'approve']);
+        Route::post('payout-accounts/{payoutAccount}/reject', [AdminPayoutAccountController::class, 'reject']);
         Route::get('booking-payments', [AdminBookingPaymentController::class, 'index']);
         Route::post('booking-payments/{payment}/confirm', [AdminBookingPaymentController::class, 'confirm']);
         Route::post('booking-payments/{payment}/reject', [AdminBookingPaymentController::class, 'reject']);
@@ -218,16 +279,21 @@ Route::prefix('v1')->group(function () {
     // =====================================
     Route::prefix('player')->group(function () {
         Route::get('explore', [\App\Http\Controllers\Api\Player\PlayerPitchExploreController::class, 'explore']);
+        Route::get('explore/filters', [\App\Http\Controllers\Api\Player\PlayerPitchExploreController::class, 'filters']);
         Route::get('pitches/{pitch}', [\App\Http\Controllers\Api\Player\PlayerPitchExploreController::class, 'show']);
         Route::get('pitches/{pitch}/available-slots', [\App\Http\Controllers\Api\Player\PlayerPitchExploreController::class, 'availableSlots']);
 
         Route::middleware(['auth:sanctum', 'role:player'])->group(function () {
+            Route::post('booking-links/accept', [PlayerBookingController::class, 'acceptLink'])
+                ->middleware('throttle:10,1,accept-booking-link:');
             Route::get('slots/{slot}/quote', [PlayerCheckoutController::class, 'quote']);
             Route::post('slots/{slot}/checkout', [PlayerCheckoutController::class, 'store'])->middleware('throttle:10,1');
             Route::post('bookings/{booking}/payment', [PlayerCheckoutController::class, 'submit'])->middleware('throttle:10,1');
             Route::post('bookings/{booking}/cancel', [PlayerCheckoutController::class, 'cancel']);
             Route::get('bookings', [PlayerBookingController::class, 'index']);
             Route::get('bookings/{booking}', [PlayerBookingController::class, 'show'])->whereNumber('booking');
+            Route::get('bookings/{booking}/receipt', [ReceiptController::class, 'playerBooking'])->whereNumber('booking');
+            Route::get('payments/{payment}/receipt', [ReceiptController::class, 'playerPayment'])->whereNumber('payment');
         });
     });
 });

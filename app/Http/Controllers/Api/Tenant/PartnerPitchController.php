@@ -10,11 +10,11 @@ use App\Http\Requests\Partner\UpdatePitchRequest;
 use App\Http\Resources\PitchResource;
 use App\Models\Pitch;
 use App\Services\PitchSlotService;
+use App\Support\PitchCalendar;
 use App\Support\VenueTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class PartnerPitchController extends Controller
@@ -67,7 +67,7 @@ class PartnerPitchController extends Controller
         }
 
         return DB::transaction(function () use ($request, $tenant) {
-            $validated = $request->validated();
+            $validated = PitchCalendar::normalize($request->validated());
 
             // 1. إنشاء الملعب وربطه بالنادي
             $pitch = $tenant->pitches()->make([
@@ -84,11 +84,13 @@ class PartnerPitchController extends Controller
                 'night_start_at'        => $validated['night_start_at'] ?? '16:00:00',
                 'opening_time'          => $validated['opening_time'] ?? '08:00:00',
                 'closing_time'          => $validated['closing_time'] ?? '02:00:00',
+                'weekly_hours'          => $validated['weekly_hours'] ?? null,
+                'date_exceptions'       => $validated['date_exceptions'] ?? null,
                 'slot_duration_minutes' => $validated['slot_duration_minutes'] ?? 60,
                 'amenities'             => $validated['amenities'] ?? [],
                 'status'                => $validated['status'] ?? 'active',
             ]);
-            $this->validateSchedule($pitch);
+            PitchCalendar::validate($pitch->setRelation('tenant', $tenant));
             $pitch->save();
 
             // 2. رفع الصور المتعددة
@@ -140,18 +142,19 @@ class PartnerPitchController extends Controller
         $this->authorizeTenantPitch($request, $pitch);
 
         return DB::transaction(function () use ($request, $pitch) {
-            $validated = $request->validated();
-
             // استبعاد حقول الميديا من التحديث لأنها ليست أعمدة في قاعدة البيانات
             $pitch = Pitch::whereKey($pitch->id)->lockForUpdate()->firstOrFail();
+            $validated = PitchCalendar::normalize($request->validated(), $pitch);
             $before = clone $pitch;
             $pitch->fill(collect($validated)->except([
                 'images', 'videos', 'replace_images', 'replace_videos', 'delete_media_ids',
             ])->toArray());
-            $gridChanged = $pitch->isDirty(['opening_time', 'closing_time', 'slot_duration_minutes']);
+            $gridChanged = $pitch->isDirty(['opening_time', 'closing_time', 'slot_duration_minutes', 'weekly_hours', 'date_exceptions']);
             if ($gridChanged) {
                 // Validate the merged settings under the row lock, including partial edits.
-                $this->validateSchedule($pitch);
+                PitchCalendar::validate($pitch);
+                // Even if a reopened day has no future slots, later syncs must not backfill its elapsed hours.
+                $pitch->calendar_revised_on = VenueTime::now($pitch->tenant)->toDateString();
             }
             $pricesChanged = $pitch->isDirty([
                 'manual_day_price', 'manual_night_price', 'online_day_price', 'online_night_price', 'night_start_at',
@@ -166,7 +169,7 @@ class PartnerPitchController extends Controller
                 app(PitchSlotService::class)->reconcilePitchUpdate($before, $pitch, $gridChanged);
             }
             if ($pitch->status === 'active' && ($before->status !== 'active' || $gridChanged)) {
-                app(PitchSlotService::class)->syncBookingWindow($pitch);
+                app(PitchSlotService::class)->syncBookingWindow($pitch, upcomingOnly: true);
             }
 
             // 1. التعامل مع الصور: استبدال أو إضافة
@@ -265,16 +268,6 @@ class PartnerPitchController extends Controller
             'message' => "تم تغيير حالة الملعب إلى ({$newStatus}) بنجاح.",
             'data'    => new PitchResource($pitch->fresh(['media'])),
         ]);
-    }
-
-    private function validateSchedule(Pitch $pitch): void
-    {
-        $schedule = $pitch->scheduleSummary();
-        if ($schedule['slots_per_day'] === 0) {
-            throw ValidationException::withMessages([
-                'slot_duration_minutes' => "مدة الحجز أكبر من وقت التشغيل اليومي ({$schedule['operating_minutes']} دقيقة).",
-            ]);
-        }
     }
 
     /**

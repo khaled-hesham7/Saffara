@@ -29,7 +29,7 @@ class PartnerBookingController extends Controller
 
         $query = $request->user()->tenant->bookings()
             ->withHistoryDetails()
-            ->with('user:id,name,phone');
+            ->with(['user:id,name,phone', 'bookingLink:id,tenant_id,expires_at,accepted_at,revoked_at']);
 
         foreach (['pitch_id', 'status', 'booking_type'] as $filter) {
             if (isset($filters[$filter])) {

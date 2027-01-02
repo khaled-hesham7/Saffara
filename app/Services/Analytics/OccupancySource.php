@@ -43,7 +43,7 @@ final class OccupancySource
         $closures = $forecast ? [] : $this->closures($ids, $from, $cutoff);
         $columns = [
             's.id', 's.pitch_id', 's.date', 's.start_time', 's.end_time', 's.status', 's.is_recurring',
-            's.locked_until', 's.deleted_at',
+            's.locked_until', 's.deleted_at', 's.day_opening_time', 's.day_closing_time',
         ];
         $rows = DB::table('pitch_slots as s')
             ->whereIntegerInRaw('s.pitch_id', $ids)->whereBetween('s.date', [$from, $to])
@@ -65,7 +65,6 @@ final class OccupancySource
             ->cursor();
 
         $nextDates = [];
-        $hours = [];
         foreach ($rows as $row) {
             $pitch = $this->pitches[$row->pitch_id];
             $date = $row->date;
@@ -80,10 +79,8 @@ final class OccupancySource
             $start = null;
             $minute = VenueTime::minute($row->start_time);
             if ($forecast || $date >= $nearCutoff || isset($closures[$pitch->id]) || $pitch->trashed()) {
-                [$opens, $closes] = $hours[$pitch->id] ??= [
-                    VenueTime::minute($pitch->opening_time ?? '08:00'),
-                    VenueTime::minute($pitch->closing_time ?? '02:00'),
-                ];
+                $opens = VenueTime::minute($row->day_opening_time ?? $pitch->opening_time ?? '08:00');
+                $closes = VenueTime::minute($row->day_closing_time ?? $pitch->closing_time ?? '02:00');
                 // Elapsed slots can predate a change of hours. Only the overnight tail
                 // actually before closing rolls to tomorrow, not every time before opening.
                 $overnight = $closes <= $opens;

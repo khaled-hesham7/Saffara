@@ -24,12 +24,16 @@ class PartnerShiftController extends Controller
         $filters = $request->validate([
             'status' => ['sometimes', 'in:open,closed,confirmed'],
             'staff_id' => ['sometimes', 'integer', 'min:1'],
+            'open_for_hours' => ['sometimes', 'integer', 'between:1,876000'],
             'date_from' => ['sometimes', 'date_format:Y-m-d'],
             'date_to' => ['sometimes', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],
             'per_page' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
         $query = $this->shifts->visibleTo($user)->with('staff:id,name');
+        if (isset($filters['open_for_hours'])) {
+            $query->where('status', 'open')->where('opened_at', '<=', now()->subHours((int) $filters['open_for_hours']));
+        }
         foreach (['staff_id', 'status'] as $key) {
             if (isset($filters[$key])) {
                 $query->where($key, $filters[$key]);
@@ -49,10 +53,13 @@ class PartnerShiftController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate(['staff_id' => ['sometimes', 'integer', 'min:1']]);
         $user = $request->user();
+        $data = $request->validate([
+            'staff_id' => ['sometimes', 'integer', 'min:1'],
+            'opening_cash' => ['sometimes', 'numeric', 'between:0,99999999999.999', VenueMarkets::amountRule($user->tenant->currency)],
+        ]);
         $staffId = (int) ($data['staff_id'] ?? $user->id);
-        $shift = $this->shifts->open($user, $staffId);
+        $shift = $this->shifts->open($user, $staffId, $data['opening_cash'] ?? 0);
 
         return response()->json(['success' => true, 'data' => new ShiftResource($shift)], 201);
     }
@@ -76,6 +83,19 @@ class PartnerShiftController extends Controller
         $confirmed = $this->shifts->confirm($shift, $request->user(), $this->handoff($request, $shift, 'received_cash'));
 
         return response()->json(['success' => true, 'data' => new ShiftResource($confirmed)]);
+    }
+
+    public function forceClose(Request $request, Shift $shift): JsonResponse
+    {
+        abort_unless((int) $shift->tenant_id === (int) $request->user()->tenant_id, 404);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'declared_cash' => ['missing'],
+            'received_cash' => ['missing'],
+        ]);
+        $closed = $this->shifts->forceClose($shift, $request->user(), $data['reason']);
+
+        return response()->json(['success' => true, 'data' => new ShiftResource($closed)]);
     }
 
     private function handoff(Request $request, Shift $shift, string $amount): array

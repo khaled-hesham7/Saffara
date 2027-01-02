@@ -12,11 +12,12 @@ use App\Services\PitchSlotService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
+use Tests\Support\HasPayoutAccount;
 use Tests\TestCase;
 
 class PlayerCheckoutTest extends TestCase
 {
-    use RefreshDatabase;
+    use HasPayoutAccount, RefreshDatabase;
 
     private User $player;
     private User $admin;
@@ -45,6 +46,122 @@ class PlayerCheckoutTest extends TestCase
         $this->player = User::factory()->create()->assignRole(Role::findOrCreate('player', 'web'));
         $this->admin = User::factory()->create()->assignRole(Role::findOrCreate('super_admin', 'web'));
         Sanctum::actingAs($this->player);
+    }
+
+    public function test_mock_is_opt_in_and_never_accepted_in_production_even_with_the_flag(): void
+    {
+        config(['services.booking_payments.mock_enabled' => false]);
+        $methods = ['instapay', 'bank_transfer', 'vodafone_cash'];
+        $this->getJson($this->url.'/quote')->assertOk()->assertJsonPath('data.payment_methods', $methods);
+        $id = $this->postJson($this->url.'/checkout')->assertCreated()
+            ->assertJsonPath('data.payment_methods', $methods)->json('data.id');
+        $url = "/api/v1/player/bookings/$id/payment";
+        $this->postJson($url, ['payment_method' => 'mock'])->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+
+        $this->app->detectEnvironment(fn () => 'production');
+        config(['services.booking_payments.mock_enabled' => true]);
+        $this->postJson($url, ['payment_method' => 'mock', 'APP_ENV' => 'staging'])
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertSame('pending_payment', Booking::findOrFail($id)->status);
+        $this->assertTrue($this->slot->refresh()->isLocked());
+    }
+
+    public function test_staging_mock_posts_once_without_review_and_only_real_money_is_withdrawable(): void
+    {
+        $this->app->detectEnvironment(fn () => 'staging');
+        config(['services.booking_payments.mock_enabled' => true]);
+        $methods = $this->getJson($this->url.'/quote')->assertOk()->json('data.payment_methods');
+        $this->assertContains('mock', $methods);
+        $id = $this->postJson($this->url.'/checkout')->assertCreated()
+            ->assertJsonPath('data.payment_methods', $methods)->json('data.id');
+        $url = "/api/v1/player/bookings/$id/payment";
+        $request = ['payment_method' => 'mock'];
+        $this->postJson($url, $request + ['amount' => 1, 'transaction_id' => 'fake', 'status' => 'completed'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['amount', 'transaction_id', 'status']);
+        $this->owner->tenant->update(['online_payment_mode' => 'full', 'commission_rate' => 20]);
+        $code = $this->postJson($url, $request)->assertCreated()
+            ->assertJsonPath('data.status', 'completed')->assertJsonPath('data.payment_method', 'mock')
+            ->assertJsonPath('data.is_mock', true)->assertJsonPath('data.booking.status', 'confirmed')
+            ->assertJsonPath('data.booking.paid_amount', 50)->assertJsonPath('data.booking.remaining_amount', 150)
+            ->assertJsonMissingPath('data.booking.commission_amount')->json('data.payment_code');
+        $this->postJson($url, $request)->assertOk()->assertJsonPath('data.payment_code', $code);
+        $this->postJson($url, $this->proof)->assertConflict();
+        $payment = Payment::sole();
+        $this->assertTrue($payment->payload['simulated']);
+        $this->assertSame($this->player->id, $payment->payload['submitted_by']);
+        $this->assertStringStartsWith('MOCK-', $payment->transaction_id);
+        $this->assertDatabaseCount('transfer_references', 0);
+        $this->assertDatabaseHas('bookings', ['id' => $id, 'commission_amount' => 20]);
+        Sanctum::actingAs($this->owner);
+        $this->getJson('/api/v1/partner/wallet')->assertOk()->assertJsonPath('data.pending_balance', '30.00');
+        $this->postJson("/api/v1/partner/bookings/$id/payments", ['amount' => 150, 'idempotency_key' => 'cash-1'])
+            ->assertCreated()->assertJsonPath('data.0.remaining_amount', '0.00');
+        $this->travelTo(now('Africa/Cairo')->setDate(2030, 5, 3)->setTime(16, 1)->utc());
+        $this->getJson('/api/v1/partner/wallet')->assertOk()
+            ->assertJsonPath('data.available_balance', '30.00')->assertJsonPath('data.withdrawable_balance', '0.00');
+        $this->postJson('/api/v1/partner/wallet/payouts', [
+            'payout_account_id' => $this->approvedAccountId($this->owner->tenant, $this->admin),
+            'amount' => 1, 'idempotency_key' => 'cannot-withdraw-mock',
+        ])->assertConflict();
+        $this->assertDatabaseCount('payouts', 0);
+        config(['services.booking_payments.mock_enabled' => false]);
+        $this->getJson('/api/v1/partner/wallet')->assertOk()->assertJsonPath('data.available_balance', '0.00');
+    }
+
+    public function test_mock_requires_the_checkout_owner_and_a_live_hold(): void
+    {
+        config(['services.booking_payments.mock_enabled' => true]);
+        $id = $this->checkout();
+        $url = "/api/v1/player/bookings/$id/payment";
+        Sanctum::actingAs(User::factory()->create()->assignRole('player'));
+        $this->postJson($url, ['payment_method' => 'mock'])->assertNotFound();
+        Sanctum::actingAs($this->player);
+        $this->travel(5)->minutes();
+        $this->postJson($url, ['payment_method' => 'mock'])->assertConflict();
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertNotSame('booked', $this->slot->refresh()->status);
+    }
+
+    public function test_mock_cannot_replace_a_pending_manual_transfer(): void
+    {
+        config(['services.booking_payments.mock_enabled' => true]);
+        $id = $this->checkout();
+        $this->postJson("/api/v1/player/bookings/$id/payment", ['payment_method' => 'instapay'])
+            ->assertUnprocessable()->assertJsonValidationErrors('transaction_id');
+        $this->submit($id);
+        $this->postJson("/api/v1/player/bookings/$id/payment", ['payment_method' => 'mock'])->assertConflict();
+        $this->assertSame('pending', Payment::sole()->status);
+        $this->assertSame('pending_payment', Booking::findOrFail($id)->status);
+    }
+
+    public function test_mock_full_payment_and_price_difference_are_refunded_without_real_transfers(): void
+    {
+        config(['services.booking_payments.mock_enabled' => true]);
+        $this->owner->tenant->update(['online_payment_mode' => 'full']);
+        $id = $this->checkout();
+        $this->postJson("/api/v1/player/bookings/$id/payment", ['payment_method' => 'mock'])
+            ->assertCreated()->assertJsonPath('data.booking.remaining_amount', 0);
+        $this->assertSame('full', Payment::sole()->payment_type);
+        $target = PitchSlot::factory()->for($this->slot->pitch)->create([
+            'date' => '2030-05-03', 'start_time' => '17:00:00', 'end_time' => '18:00:00', 'online_price' => 125,
+        ]);
+        Sanctum::actingAs($this->owner);
+        $this->postJson("/api/v1/partner/bookings/$id/move", ['slot_ids' => [$target->id], 'refund_excess' => 75])
+            ->assertOk()->assertJsonPath('data.refunds.0.status', 'completed')
+            ->assertJsonPath('data.refunds.0.payment_method', 'mock');
+        config(['services.booking_payments.mock_enabled' => false]);
+        Sanctum::actingAs($this->player);
+        $this->postJson("/api/v1/player/bookings/$id/cancel")->assertOk();
+        $this->assertDatabaseHas('payments', [
+            'payment_method' => 'mock', 'payment_type' => 'refund', 'status' => 'completed', 'amount' => 125,
+        ]);
+        $this->assertDatabaseCount('transfer_references', 0);
+        $this->assertDatabaseCount('payments', 3);
+        $this->assertSame(0, Payment::where('status', 'pending')->count());
+        Sanctum::actingAs($this->owner);
+        $this->getJson("/api/v1/partner/bookings/$id/receipt")->assertOk()
+            ->assertJsonPath('data.net_paid_amount', '0.00')->assertJsonPath('data.refunded_amount', '200.00');
     }
 
     public function test_checkout_cannot_recur_or_be_free_or_skip_the_deposit(): void

@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\RecurringSchedule;
+use App\Services\BookingAttendance;
 use App\Services\BookingCollectionService;
+use App\Support\ActionActor;
 use App\Support\VenueMarkets;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,7 +48,7 @@ final class PartnerCollectionController extends Controller
             $data['idempotency_key'], $data['notes'] ?? null
         );
         $payments->load([
-            'booking' => fn ($query) => $query->withTrashed(),
+            'booking' => fn ($query) => $query->withTrashed()->withRefundFlag()->withAttendanceTimes(),
             'booking.slot' => fn ($query) => $query->withTrashed(),
         ]);
 
@@ -55,6 +57,8 @@ final class PartnerCollectionController extends Controller
             'data' => $payments->map(fn (Payment $p) => [
                 'id' => $p->id, 'payment_code' => $p->payment_code, 'booking_id' => $p->booking_id,
                 'shift_id' => $p->shift_id, 'date' => $p->booking->slot?->date?->toDateString(),
+                'recorded_by_actor' => ActionActor::forPartner($p->recorded_by_actor),
+                ...BookingAttendance::forBooking($p->booking, $request->user()->tenant)->fields(),
                 'currency' => $p->currency, 'amount' => VenueMarkets::format($p->amount, $p->currency),
                 'paid_amount' => VenueMarkets::format($p->booking->paid_amount, $p->currency),
                 'remaining_amount' => VenueMarkets::format($p->booking->remaining_amount, $p->currency),

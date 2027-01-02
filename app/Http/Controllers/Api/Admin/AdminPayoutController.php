@@ -27,6 +27,14 @@ class AdminPayoutController extends Controller
         return PayoutResource::collection($payouts)->additional(['success' => true])->response();
     }
 
+    public function show(Payout $payout): JsonResponse
+    {
+        $resource = new PayoutResource($payout->load('tenant:id,name'));
+
+        return response()->json(['success' => true, 'data' => $resource->withDestination()])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
     public function confirm(Request $request, Payout $payout, WalletService $wallet): JsonResponse
     {
         $data = $request->validate(['transaction_id' => ['required', 'string', 'max:100']]);

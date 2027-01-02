@@ -6,6 +6,8 @@ use App\Models\Pitch;
 use App\Models\PitchSlot;
 use App\Models\RecurringSchedule;
 use App\Models\Tenant;
+use App\Models\User;
+use App\Support\ActionActor;
 use App\Support\VenueTime;
 use Carbon\Carbon;
 use Closure;
@@ -24,16 +26,16 @@ class RecurringScheduleService
     /**
      * إنشاء حجز دوري أسبوعي ثابت جديد (مفتوح للأبد أو بمدة محددة)
      */
-    public function createRecurringSchedule(Tenant $tenant, Pitch $pitch, array $data): RecurringSchedule
+    public function createRecurringSchedule(Tenant $tenant, Pitch $pitch, array $data, ?User $actor = null): RecurringSchedule
     {
-        return DB::transaction(function () use ($tenant, $pitch, $data) {
+        return DB::transaction(function () use ($tenant, $pitch, $data, $actor) {
             $pitch = $tenant->pitches()->whereKey($pitch->id)->lockForUpdate()->firstOrFail();
 
             $dayOfWeek = (int) $data['day_of_week'];
             $startTime = Carbon::parse($data['start_time'])->format('H:i:s');
 
             // حساب وقت النهاية تلقائياً إن لم يُمرر بالاعتماد على مدة فترة الملعب
-            $grid = $pitch->nominalSlotGrid();
+            $grid = $pitch->nominalSlotGrid($dayOfWeek);
             $endTime = $grid[$startTime] ?? null;
             $requestedEnd = empty($data['end_time']) ? $endTime : Carbon::parse($data['end_time'])->format('H:i:s');
             if ($endTime === null || $requestedEnd !== $endTime) {
@@ -62,6 +64,8 @@ class RecurringScheduleService
                 'notes'          => $data['notes'] ?? null,
             ]);
 
+            $schedule->created_by_actor = $this->actorSnapshot($actor, $tenant->id);
+            $schedule->starts_next_day = Pitch::startsNextDay($pitch->weekdayHours($dayOfWeek), $startTime);
             $schedule->setRelation('pitch', $pitch);
             $this->assertNoConflict($schedule);
             $schedule->agreed_price = $this->resolveOfficialSlotPrice($schedule);
@@ -151,7 +155,8 @@ class RecurringScheduleService
         $appliedCount = 0;
         for (; $cursor->lte($maxEnd); $cursor->addWeek()) {
             $date = $cursor->toDateString();
-            if ($skippedDates->has($date) || ($pitch->slotGrid($cursor)[$schedule->start_time] ?? null) !== $schedule->end_time) {
+            if ($skippedDates->has($date) || !$pitch->sameWeeklyStart($cursor, $schedule->start_time)
+                || ($pitch->slotGrid($cursor)[$schedule->start_time] ?? null) !== $schedule->end_time) {
                 continue;
             }
 
@@ -168,10 +173,21 @@ class RecurringScheduleService
         return $appliedCount;
     }
 
-    public function cancelRecurringSchedule(RecurringSchedule $schedule): void
+    private function actorSnapshot(?User $actor, int $tenantId): array
     {
-        $this->withLockedSchedule($schedule, function (RecurringSchedule $locked) {
-            $this->updateLockedSchedule($locked, ['status' => 'cancelled']);
+        if (!$actor) {
+            return ActionActor::system();
+        }
+
+        abort_unless((int) $actor->tenant_id === $tenantId, 403);
+
+        return ActionActor::snapshot($actor, ShiftService::openShiftId($actor, $tenantId));
+    }
+
+    public function cancelRecurringSchedule(RecurringSchedule $schedule, ?User $actor = null): void
+    {
+        $this->withLockedSchedule($schedule, function (RecurringSchedule $locked) use ($actor) {
+            $this->updateLockedSchedule($locked, ['status' => 'cancelled'], $actor);
             $locked->delete();
         });
     }
@@ -201,7 +217,8 @@ class RecurringScheduleService
             ->where('start_time', $schedule->start_time)->where('end_time', $schedule->end_time)
             ->bookableManually()->where('is_price_override', false)->get();
         $rates = $slots->filter(fn (PitchSlot $slot) =>
-            ($pitch->slotGrid($slot->date)[$schedule->start_time] ?? null) === $schedule->end_time
+            $pitch->sameWeeklyStart($slot->date, $schedule->start_time)
+            && ($pitch->slotGrid($slot->date)[$schedule->start_time] ?? null) === $schedule->end_time
         )->pluck('manual_price')->uniqueStrict();
         if ($rates->count() === 1) {
             return (float) $rates->first();
@@ -211,18 +228,18 @@ class RecurringScheduleService
         // use the weekday tariff instead of copying an arbitrary week's price.
         $rules = $this->slots->pricingRules($pitch, $schedule->day_of_week);
 
-        return (float) $this->slots->slotPrices($pitch, $rules, $schedule->start_time)['manual_price'];
+        return (float) $this->slots->slotPrices($pitch, $rules, $schedule->start_time, $pitch->weekdayHours($schedule->day_of_week))['manual_price'];
     }
 
     /**
      * تعديل بيانات الحجز الثابت وتحديث الفترات المستقبلية التابعة له
      */
-    public function updateRecurringSchedule(RecurringSchedule $schedule, array $data): RecurringSchedule
+    public function updateRecurringSchedule(RecurringSchedule $schedule, array $data, ?User $actor = null): RecurringSchedule
     {
-        return $this->withLockedSchedule($schedule, fn (RecurringSchedule $locked) => $this->updateLockedSchedule($locked, $data));
+        return $this->withLockedSchedule($schedule, fn (RecurringSchedule $locked) => $this->updateLockedSchedule($locked, $data, $actor));
     }
 
-    private function updateLockedSchedule(RecurringSchedule $schedule, array $data): RecurringSchedule
+    private function updateLockedSchedule(RecurringSchedule $schedule, array $data, ?User $actor = null): RecurringSchedule
     {
         if ($schedule->status === 'cancelled' && ($data['status'] ?? 'cancelled') !== 'cancelled') {
             throw new Exception('لا يمكن إعادة تشغيل حجز ثابت ملغي.');
@@ -235,11 +252,16 @@ class RecurringScheduleService
         }
 
         $statusChanged = $schedule->isDirty('status');
+        if ($statusChanged && $schedule->status === 'cancelled') {
+            $schedule->cancelled_by_actor = $this->actorSnapshot($actor, $schedule->tenant_id);
+        }
         $endDateChanged = $schedule->isDirty('end_date');
         $extending = $endDateChanged && $previousEnd && (!$schedule->end_date || $schedule->end_date->gt($previousEnd));
         if (($statusChanged || $extending) && $schedule->status === 'active') {
-            $grid = $schedule->pitch->nominalSlotGrid();
-            if (($grid[$schedule->start_time] ?? null) !== $schedule->end_time) {
+            $grid = $schedule->pitch->nominalSlotGrid($schedule->day_of_week);
+            $hours = $schedule->pitch->weekdayHours($schedule->day_of_week);
+            if (($grid[$schedule->start_time] ?? null) !== $schedule->end_time
+                || Pitch::startsNextDay($hours, $schedule->start_time) !== $schedule->starts_next_day) {
                 throw new Exception('موعد الحجز لا يطابق جدول التشغيل الحالي للملعب.');
             }
 
@@ -256,7 +278,12 @@ class RecurringScheduleService
                 $this->releaseSlots($afterEnd->where('date', '>', $schedule->end_date->toDateString())->getQuery());
             }
 
-            $futureSlots->update(['recurring_customer_name' => $schedule->customer_name]);
+            // A contact change affects future unpaid occurrences only, never a receipt or a past visit.
+            $futureSlots->whereDoesntHave('booking')->update([
+                'recurring_customer_name' => $schedule->customer_name,
+                'recurring_customer_phone' => $schedule->customer_phone,
+                'recurring_phone_key' => $schedule->customer_phone_key,
+            ]);
             if ($statusChanged || $endDateChanged) {
                 $this->applyLockedSchedule($schedule, requireOccurrence: $statusChanged || $extending);
             }
@@ -275,10 +302,6 @@ class RecurringScheduleService
             if ($date->gt(VenueTime::lastBookableDate($locked->pitch->tenant))) {
                 throw new Exception('التاريخ خارج نطاق الستين يومًا المتاحة.');
             }
-            if ($locked->pitch->slotStartsAt($date, $locked->start_time)->lte(now())) {
-                throw new Exception('لا يمكن فك أو تعديل فترة بدأت بالفعل.');
-            }
-
             if ($locked->status === 'cancelled' || $date->dayOfWeek !== $locked->day_of_week
                 || $dateString < $locked->start_date->toDateString()
                 || ($locked->end_date && $dateString > $locked->end_date->toDateString())) {
@@ -290,6 +313,9 @@ class RecurringScheduleService
                 ->lockForUpdate()->first();
             if (!$slot) {
                 throw new Exception('لا توجد فترة مجدولة لهذا التاريخ.');
+            }
+            if ($slot->startsAt($locked->pitch)->lte(now())) {
+                throw new Exception('لا يمكن فك أو تعديل فترة بدأت بالفعل.');
             }
 
             $this->releaseSlots(PitchSlot::whereKey($slot->id)->where('recurring_schedule_id', $locked->id));

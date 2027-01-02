@@ -3,27 +3,41 @@
 namespace Database\Factories;
 
 use App\Models\Booking;
-use App\Models\Tenant;
-use App\Models\User;
+use App\Models\Payment;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Str;
 
+/** @extends Factory<Payment> */
 class PaymentFactory extends Factory
 {
     public function definition(): array
     {
         return [
-            'tenant_id' => Tenant::factory(),
-            'booking_id' => Booking::factory(),
-            'created_by_user_id' => User::factory(),
-            'payment_code' => 'PAY-' . fake()->unique()->numberBetween(100000, 999999),
-            'amount' => 250.00,
-            'currency' => 'EGP',
-            'payment_method' => fake()->randomElement(['cash', 'vodafone_cash', 'instapay', 'online_gateway']),
-            'payment_type' => 'full',
+            'payment_code' => 'PAY-'.Str::ulid(),
             'status' => 'completed',
-            'transaction_id' => 'TXN-' . fake()->numberBetween(10000, 99999),
-            'notes' => 'Test payment transaction',
-            'paid_at' => now(),
+        ];
+    }
+
+    protected function expandAttributes(array $definition): array
+    {
+        $data = parent::expandAttributes($definition);
+        $booking = isset($data['booking_id'])
+            ? Booking::findOrFail($data['booking_id'])
+            : Booking::factory()->create(array_intersect_key($data, ['tenant_id' => true]));
+        $method = $data['payment_method'] ?? ($booking->booking_type === 'manual' ? 'cash' : 'instapay');
+        $amount = $data['amount'] ?? ((float) $booking->paid_amount > 0 ? $booking->paid_amount : $booking->total_price);
+        $paid = $data['status'] === 'completed';
+
+        return $data + [
+            'tenant_id' => $booking->tenant_id,
+            'booking_id' => $booking->id,
+            'created_by_user_id' => $method === 'cash' ? $booking->tenant->owner_id : null,
+            'amount' => $amount,
+            'currency' => $booking->currency ?? $booking->tenant->currency,
+            'payment_method' => $method,
+            'payment_type' => $amount >= $booking->total_price ? 'full' : 'deposit',
+            'transaction_id' => $paid && $method !== 'cash' ? 'TXN-'.Str::ulid() : null,
+            'paid_at' => $paid ? now() : null,
         ];
     }
 }

@@ -10,7 +10,7 @@ class Expense extends Model
     public const METHODS = ['cash', 'card', 'bank_transfer', 'instapay', 'vodafone_cash'];
 
     protected $fillable = [
-        'tenant_id', 'pitch_id', 'created_by_user_id', 'category', 'amount', 'currency',
+        'tenant_id', 'pitch_id', 'shift_id', 'created_by_user_id', 'category', 'amount', 'currency',
         'payment_method', 'spent_at', 'notes', 'status', 'voided_at', 'voided_by_user_id', 'void_reason',
     ];
 

@@ -18,6 +18,7 @@ class UserProfileResource extends JsonResource
             'name'        => $this->name,
             'phone'       => $this->phone,
             'email'       => $this->email,
+            'email_verified' => $this->email_verified_at !== null,
             'status'      => $this->status,
             'roles'       => $this->getRoleNames(),
             'permissions' => $this->getAllPermissions()->pluck('name'),

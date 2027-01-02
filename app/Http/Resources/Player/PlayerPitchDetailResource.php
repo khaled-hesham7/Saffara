@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Player;
 
+use App\Http\Resources\ClubResource;
 use App\Support\VenueTime;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -47,22 +48,13 @@ class PlayerPitchDetailResource extends JsonResource
             'night_start_at'        => substr($this->night_start_at ?? '17:00:00', 0, 5),
             'opening_time'          => substr($this->opening_time ?? '08:00:00', 0, 5),
             'closing_time'          => substr($this->closing_time ?? '02:00:00', 0, 5),
+            ...$this->resource->calendarSettings(),
             'slot_duration_minutes' => (int) ($this->slot_duration_minutes ?? 60),
             'amenities'             => $this->amenities ?? [],
             'images'                => $images,
             'videos'                => $videos,
             'distance_km'           => $distance,
-            'venue'                 => [
-                'id'          => $this->tenant?->id,
-                'name'        => $this->tenant?->name,
-                'city'        => $this->tenant?->city,
-                'address'     => $this->tenant?->address,
-                'phone'       => $this->tenant?->phone,
-                'description' => $this->tenant?->description,
-                'logo_url'    => $this->tenant?->getFirstMediaUrl('logo') ?: null,
-                'latitude'    => $this->tenant?->latitude ? (float) $this->tenant->latitude : null,
-                'longitude'   => $this->tenant?->longitude ? (float) $this->tenant->longitude : null,
-            ],
+            'venue'                 => new ClubResource($this->tenant),
         ];
     }
 }

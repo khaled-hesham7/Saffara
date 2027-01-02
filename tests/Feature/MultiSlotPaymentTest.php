@@ -50,6 +50,38 @@ class MultiSlotPaymentTest extends TestCase
         Sanctum::actingAs($this->player);
     }
 
+    public function test_mock_payment_confirms_every_period_and_applies_the_same_cancellation_deadline(): void
+    {
+        config(['services.booking_payments.mock_enabled' => true]);
+        $id = $this->checkout();
+        $url = "/api/v1/player/bookings/$id";
+        $this->postJson("$url/payment", ['payment_method' => 'mock'])->assertCreated()
+            ->assertJsonPath('data.booking.status', 'confirmed')->assertJsonPath('data.booking.paid_amount', 75)
+            ->assertJsonPath('data.booking.remaining_amount', 225);
+        foreach ([$this->first, $this->second] as $slot) {
+            $this->assertSame('booked', $slot->refresh()->status);
+            $this->assertNull($slot->locked_until);
+            $this->assertNull($slot->locked_by_user_id);
+        }
+        $this->travelTo(now('Africa/Cairo')->setDate(2030, 1, 6)->setTime(9, 1)->utc());
+        $this->postJson("$url/cancel")->assertOk()->assertJsonPath('data.status', 'cancelled');
+        $this->postJson("$url/payment", ['payment_method' => 'mock'])->assertConflict();
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertSame('available', $this->first->refresh()->status);
+        $this->assertSame('blocked_manual', $this->second->refresh()->status);
+    }
+
+    public function test_mock_does_not_book_any_period_if_one_lock_was_lost(): void
+    {
+        config(['services.booking_payments.mock_enabled' => true]);
+        $id = $this->checkout();
+        $this->second->update(['locked_until' => now()]);
+        $this->postJson("/api/v1/player/bookings/$id/payment", ['payment_method' => 'mock'])->assertConflict();
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertSame('available', $this->first->refresh()->status);
+        $this->assertSame('blocked_manual', $this->second->refresh()->status);
+    }
+
     public function test_one_proof_confirms_all_periods_and_one_cancellation_restores_each_channel(): void
     {
         $id = $this->checkout();

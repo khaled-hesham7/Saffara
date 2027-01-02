@@ -5,14 +5,21 @@ namespace App\Http\Controllers\Api\Tenant;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Partner\OccupancyRequest;
 use App\Services\Analytics\OccupancyReport;
-use Illuminate\Http\JsonResponse;
+use App\Services\Documents\OccupancyTables;
+use App\Services\Documents\ReportDownload;
+use Symfony\Component\HttpFoundation\Response;
 
 final class PartnerAnalyticsController extends Controller
 {
-    public function __invoke(OccupancyRequest $request, string $metric): JsonResponse
+    public function __invoke(OccupancyRequest $request, string $metric, ReportDownload $export, OccupancyTables $tables): Response
     {
-        $report = new OccupancyReport($request->user()->tenant, $request->validated());
+        $tenant = $request->user()->tenant;
+        $filters = $request->validated();
+        $data = (new OccupancyReport($tenant, $filters))->run($metric);
+        if (($filters['format'] ?? 'json') !== 'json') {
+            return $export->download('analytics-'.$metric, $tenant, $filters, $data, $tables->sections($metric, $data));
+        }
 
-        return response()->json(['success' => true, 'data' => $report->run($metric)]);
+        return response()->json(['success' => true, 'data' => $data]);
     }
 }

@@ -91,7 +91,7 @@ class PartnerRecurringScheduleController extends Controller
         }
 
         try {
-            $schedule = $this->scheduleService->createRecurringSchedule($tenant, $pitch, $request->validated());
+            $schedule = $this->scheduleService->createRecurringSchedule($tenant, $pitch, $request->validated(), $request->user());
 
             return response()->json([
                 'success' => true,
@@ -122,7 +122,8 @@ class PartnerRecurringScheduleController extends Controller
             $q->upcoming($tenant)->where('date', '<=', VenueTime::lastBookableDate($tenant)->toDateString())
                 ->with(['booking' => fn ($bookings) => $bookings
                     ->where('bookings.tenant_id', $recurringSchedule->tenant_id)
-                    ->where('bookings.recurring_schedule_id', $recurringSchedule->id)])
+                    ->where('bookings.recurring_schedule_id', $recurringSchedule->id)
+                    ->withAttendanceTimes()])
                 ->orderBy('date')->limit(12);
         }]);
 
@@ -152,7 +153,7 @@ class PartnerRecurringScheduleController extends Controller
         }
 
         try {
-            $updated = $this->scheduleService->updateRecurringSchedule($recurringSchedule, $changes);
+            $updated = $this->scheduleService->updateRecurringSchedule($recurringSchedule, $changes, $request->user());
 
             return response()->json([
                 'success' => true,
@@ -200,7 +201,7 @@ class PartnerRecurringScheduleController extends Controller
     {
         $this->authorizeTenantSchedule($request, $recurringSchedule);
 
-        $this->scheduleService->cancelRecurringSchedule($recurringSchedule);
+        $this->scheduleService->cancelRecurringSchedule($recurringSchedule, $request->user());
 
         return response()->json([
             'success' => true,

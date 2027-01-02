@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\Pitch;
 use App\Models\RecurringSchedule;
 use App\Models\User;
+use App\Services\Documents\Receipt;
 use App\Support\VenueMarkets;
 use App\Support\VenueTime;
 use Brick\Math\BigDecimal;
@@ -80,7 +81,7 @@ final class BookingCollectionService
                     'payment_type' => $first ? ($balance->isZero() ? 'full' : 'deposit') : 'remaining',
                     'amount' => (string) $amount, 'currency' => $currency, 'payment_method' => 'cash',
                     'status' => 'completed', 'paid_at' => now(), 'notes' => $notes,
-                    'payload' => $i === 0 ? ['collection' => $request] : null,
+                    'payload' => ['receipt_balance' => Receipt::postedBalance($booking)] + ($i === 0 ? ['collection' => $request] : []),
                 ]));
             }
 
@@ -89,12 +90,14 @@ final class BookingCollectionService
     }
 
     /** The booking is locked. Older imports may have a paid balance but no (or only partial) receipts. */
-    private function restoreMissingReceipt(Booking $booking, string $currency): void
+    public function restoreMissingReceipt(Booking $booking, string $currency): void
     {
         $recorded = $booking->payments()->where('tenant_id', $booking->tenant_id)->where('currency', $currency)
-            ->where('status', 'completed')->where('payment_type', '!=', 'refund')
-            ->lockForUpdate()->get(['amount'])
-            ->reduce(fn (BigDecimal $sum, Payment $payment) => $sum->plus($payment->amount), BigDecimal::zero());
+            ->where('status', 'completed')
+            ->where(fn ($q) => $q->where('payment_type', '!=', 'refund')->orWhereNotNull('booking_move_id'))
+            ->lockForUpdate()->get(['amount', 'payment_type'])
+            ->reduce(fn (BigDecimal $sum, Payment $payment) => $payment->payment_type === 'refund'
+                ? $sum->minus($payment->amount) : $sum->plus($payment->amount), BigDecimal::zero());
         $missing = BigDecimal::of($booking->paid_amount)->minus($recorded);
         if (!$missing->isPositive()) {
             return;
@@ -130,12 +133,18 @@ final class BookingCollectionService
             return $booking;
         }
 
+        $customer = $slot->recurring_customer_name ?? $schedule->customer_name;
+
         return Booking::create([
+            // The first collector materializes the booking, but did not necessarily reserve it.
+            'created_by_actor' => $schedule->created_by_actor,
+            'settles_at' => $slot->endsAt($pitch)->utc(),
+            'receipt_details' => Receipt::snapshot($pitch, $slot, $customer),
             'pitch_slot_id' => $slot->id,
             'tenant_id' => $pitch->tenant_id, 'pitch_id' => $pitch->id, 'recurring_schedule_id' => $schedule->id,
             'booking_code' => 'WEEK-'.Str::random(14), 'booking_type' => 'manual', 'status' => 'confirmed',
-            'user_id' => $schedule->user_id, 'customer_name' => $schedule->customer_name,
-            'customer_phone' => $schedule->customer_phone, 'currency' => $currency,
+            'user_id' => $schedule->user_id, 'customer_name' => $customer,
+            'customer_phone' => $slot->recurring_customer_phone ?? $schedule->customer_phone, 'currency' => $currency,
             'unit_price' => $slot->manual_price, 'total_price' => $slot->manual_price,
             'paid_amount' => 0, 'remaining_amount' => $slot->manual_price, 'commission_amount' => 0,
         ]);

@@ -66,12 +66,12 @@ final class BookingSelection
         $items = [];
         $previousEnd = null;
         foreach ($slots as $position => $slot) {
-            $start = $pitch->slotStartsAt($date, $slot->start_time);
+            $start = $slot->startsAt($pitch);
             if (($grid[$slot->start_time] ?? null) !== $slot->end_time || !$start->isFuture()
                 || ($previousEnd && !$start->equalTo($previousEnd))) {
                 throw ValidationException::withMessages([$key => 'اختار فترات متتالية لم تبدأ بعد، بدون فواصل.']);
             }
-            $previousEnd = $pitch->slotEndsAt($date, $slot->start_time, $slot->end_time);
+            $previousEnd = $slot->endsAt($pitch);
             $items[] = [
                 'pitch_slot_id' => $slot->id, 'position' => $position, 'slot_date' => $date->toDateString(),
                 'slot_start' => $slot->start_time, 'slot_end' => $slot->end_time,
@@ -112,20 +112,31 @@ final class BookingSelection
         ];
     }
 
-    public function createBooking(array $attributes): Booking
+    public function bookingAttributes(): array
     {
-        $booking = Booking::create([
+        return [
             'pitch_slot_id' => $this->slots->first()->id,
             'period_count' => $this->slots->count(),
+            'settles_at' => $this->slots->last()->endsAt($this->pitch)->utc(),
             'unit_price' => $this->items[0]['price'],
             'pitch_id' => $this->pitch->id,
             'tenant_id' => $this->pitch->tenant_id,
             'currency' => $this->pitch->tenant->currency,
-        ] + $attributes);
+        ];
+    }
+
+    public function attachPeriods(Booking $booking): void
+    {
+        foreach (array_chunk($this->items, 100) as $chunk) {
+            $booking->periods()->attach(array_column($chunk, null, 'pitch_slot_id'));
+        }
+    }
+
+    public function createBooking(array $attributes): Booking
+    {
+        $booking = Booking::create($this->bookingAttributes() + $attributes);
         if ($booking->period_count > 1) {
-            foreach (array_chunk($this->items, 100) as $chunk) {
-                $booking->periods()->attach(array_column($chunk, null, 'pitch_slot_id'));
-            }
+            $this->attachPeriods($booking);
         }
 
         return $booking;

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\CustomerPhone;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -39,8 +40,18 @@ class RecurringSchedule extends Model
         'notes',
     ];
 
+    protected $hidden = ['created_by_actor', 'cancelled_by_actor', 'customer_phone_key'];
+
+    protected static function booted(): void
+    {
+        static::saving(CustomerPhone::capture(...));
+    }
+
     protected $casts = [
+        'created_by_actor' => 'array',
+        'cancelled_by_actor' => 'array',
         'day_of_week'  => 'integer',
+        'starts_next_day' => 'boolean',
         'agreed_price' => 'decimal:3',
         'start_date'   => 'date',
         'end_date'     => 'date',

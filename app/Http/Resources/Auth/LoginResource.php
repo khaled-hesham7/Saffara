@@ -25,6 +25,7 @@ class LoginResource extends JsonResource
         };
 
         return [
+            'email_verified' => $user->email_verified_at !== null,
             'user'         => new UserResource($user->load('roles')),
             'roles'        => $user->getRoleNames(),
             'permissions'  => $user->getAllPermissions()->pluck('name'),

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Partner\PaySubscriptionRequest;
 use App\Http\Resources\SubscriptionPaymentResource;
 use App\Http\Resources\TenantResource;
+use App\Models\Shift;
 use App\Services\SubscriptionPaymentService;
 use App\Support\VenueMarkets;
 use App\Support\VenueTime;
@@ -19,7 +20,7 @@ class TenantSubscriptionController extends Controller
      */
     public function show(Request $request): JsonResponse
     {
-        $tenant = $request->user()->tenant;
+        $tenant = $request->user()->tenant()->first();
 
         if (!$tenant) {
             return response()->json([
@@ -30,11 +31,25 @@ class TenantSubscriptionController extends Controller
 
         abort_unless(SubscriptionPaymentService::canAccess($request->user(), $tenant), 403);
         $latestPayment = $tenant->subscriptionPayments()->latest('id')->first();
+        $period = SubscriptionPaymentService::nextPeriod($tenant);
+        $canPay = SubscriptionPaymentService::canAccess($request->user(), $tenant, pay: true);
+        $eligible = $canPay && $period !== null && $latestPayment?->status !== 'pending';
+        $needsShift = $eligible && !$request->user()->hasRole('tenant_owner')
+            && !Shift::where('tenant_id', $tenant->id)->where('staff_id', $request->user()->id)->where('status', 'open')->exists();
+        $canSubmit = $eligible && !$needsShift;
+        $early = ($period['kind'] ?? null) === 'early_renewal';
 
         return response()->json([
             'success' => true,
             'data'    => [
-                'can_pay'                 => SubscriptionPaymentService::canAccess($request->user(), $tenant, pay: true),
+                'can_pay'                 => $canPay,
+                'payment_due'             => $period !== null && !$early,
+                'shift_required'          => $needsShift,
+                'can_submit_payment'      => $canSubmit,
+                'can_renew_early'         => $canSubmit && $early,
+                'payment_kind'            => $period['kind'] ?? null,
+                'next_period_start_local' => $period ? $period['start']->toIso8601String() : null,
+                'next_period_end_local'   => $period ? $period['end']->toIso8601String() : null,
                 'latest_payment'          => $latestPayment ? new SubscriptionPaymentResource($latestPayment) : null,
                 'tenant'                  => new TenantResource($tenant),
                 'subscription_price'      => VenueMarkets::format($tenant->subscription_price, $tenant->currency),
@@ -60,7 +75,8 @@ class TenantSubscriptionController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Payment reference submitted for manual verification. Subscription not yet activated.',
+            'replayed' => !$payment->wasRecentlyCreated,
+            'message' => 'Payment reference submitted for manual verification. The current subscription has not changed.',
             'data' => ['payment' => new SubscriptionPaymentResource($payment)],
         ], 202);
     }

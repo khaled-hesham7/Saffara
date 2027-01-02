@@ -16,6 +16,7 @@ class StaffResource extends JsonResource
             'id'          => $this->id,
             'name'        => $this->name,
             'email'       => $this->email,
+            'email_verified' => $this->email_verified_at !== null,
             'phone'       => $this->phone,
             'status'      => $this->status, // active, inactive, banned
             'avatar_url'  => $this->getFirstMediaUrl('avatar') ?: null,

@@ -129,7 +129,8 @@ class MultiSlotBookingTest extends TestCase
         $url = "/api/v1/partner/slots/{$this->first->id}/manual-book";
         $data = self::CUSTOMER + ['slot_ids' => $this->ids];
         $this->postJson($url, $data)->assertForbidden();
-        $staff->givePermissionTo('bookings.manual_create');
+        $staff->givePermissionTo(['bookings.manual_create', 'shifts.self']);
+        $this->postJson('/api/v1/partner/shifts')->assertCreated();
         $this->postJson($url, $data)->assertCreated();
         $this->getJson("/api/v1/partner/pitches/{$this->pitch->id}/slots?date=".self::DATE)->assertOk()
             ->assertJsonMissingPath('data.slots.0.booking')->assertJsonMissingPath('data.slots.1.booking')

@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Models\BookingLink;
+use App\Services\BookingAttendance;
 use App\Support\VenueTime;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -20,7 +22,13 @@ class BookingHistoryResource extends JsonResource
             'id' => $this->id,
             'booking_code' => $this->booking_code,
             'booking_type' => $this->booking_type,
+            'player_link' => $this->when(
+                $this->booking_type === 'manual' && $this->resource->relationLoaded('bookingLink')
+                && ($request->user()->hasRole('tenant_owner') || $request->user()->can(BookingLink::PERMISSION)),
+                fn () => $this->bookingLink?->tenant_id === $this->tenant_id ? $this->bookingLink->summary() : null
+            ),
             'status' => $this->status,
+            ...BookingAttendance::forBooking($this->resource, $tenant)->fields(),
             'venue' => ['id' => $this->tenant_id, 'name' => $tenant?->name, 'city' => $tenant?->city],
             'pitch' => ['id' => $this->pitch_id, 'name' => $pitch?->name],
             'slot' => [
@@ -39,6 +47,8 @@ class BookingHistoryResource extends JsonResource
             'locked_until' => $this->when($this->status === 'pending_payment',
                 fn () => $slot?->locked_until?->toIso8601String()),
             'payments' => $this->whenLoaded('payments', fn () => $this->payments->map(fn ($payment) => [
+                'id' => $payment->id,
+                'booking_move_id' => $payment->booking_move_id, 'refund_kind' => $payment->refundKind(),
                 'payment_code' => $payment->payment_code, 'payment_type' => $payment->payment_type,
                 'payment_method' => $payment->payment_method, 'amount' => $payment->amount,
                 'currency' => $payment->currency, 'status' => $payment->status,

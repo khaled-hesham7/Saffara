@@ -2,12 +2,16 @@
 
 namespace App\Http\Requests\Staff;
 
+use App\Http\Requests\Concerns\ValidatesAccountContact;
+use App\Support\AccountContact;
 use App\Support\PartnerPermissions;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreStaffRequest extends FormRequest
 {
+    use ValidatesAccountContact;
+
     public function authorize(): bool
     {
         return true;
@@ -17,8 +21,7 @@ class StoreStaffRequest extends FormRequest
     {
         return [
             'name'          => ['required', 'string', 'max:100'],
-            'phone'         => ['required', 'string', 'max:20', 'unique:users,phone'],
-            'email'         => ['required', 'email', 'max:255', 'unique:users,email'],
+            ...$this->contactRules(),
             'password'      => ['required', 'string', 'min:6'],
             'permissions'   => ['nullable', 'array', 'list'],
             'permissions.*' => ['string', Rule::in(PartnerPermissions::grantable($this->user())), Rule::exists('permissions', 'name')->where('guard_name', 'web')],
@@ -29,9 +32,9 @@ class StoreStaffRequest extends FormRequest
     public function messages(): array
     {
         return [
+            ...AccountContact::messages(),
             'name.required'          => 'اسم الموظف مطلوب.',
             'phone.required'         => 'رقم هاتف الموظف مطلوب.',
-            'phone.unique'           => 'رقم الهاتف مستخدم بالفعل بحساب آخر.',
             'email.required'         => 'البريد الإلكتروني مطلوب.',
             'email.email'            => 'صيغة البريد الإلكتروني غير صحيحة.',
             'email.unique'           => 'البريد الإلكتروني مستخدم بالفعل.',

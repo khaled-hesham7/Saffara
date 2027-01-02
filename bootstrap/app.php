@@ -20,6 +20,16 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // ضمان إرجاع الاستجابات بصيغة JSON لجميع مسارات الـ API تلقائياً
         $middleware->statefulApi();
+
+        // Check the endpoint's delegated permission before disclosing shift state.
+        $middleware->appendToPriorityList(
+            \Illuminate\Auth\Middleware\Authorize::class,
+            \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class
+        );
+        $middleware->appendToPriorityList(
+            \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
+            \App\Http\Middleware\PartnerAction::class
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(function (\Illuminate\Http\Request $request, \Throwable $e) {

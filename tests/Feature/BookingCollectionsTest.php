@@ -50,7 +50,8 @@ class BookingCollectionsTest extends TestCase
         $staff = User::factory()->for($this->venue)->create()->assignRole('tenant_staff');
         Sanctum::actingAs($staff);
         $this->postJson($url, $data)->assertForbidden();
-        $staff->givePermissionTo('recurring.create');
+        $staff->givePermissionTo(['recurring.create', 'shifts.self']);
+        $this->postJson('/api/v1/partner/shifts')->assertCreated();
         $this->postJson($url, $data + ['booking_type' => 'online'])->assertUnprocessable();
         $id = $this->postJson($url, $data)->assertCreated()->assertJsonPath('data.booking_type', 'manual')->json('data.id');
         $this->assertDatabaseCount('payments', 0);

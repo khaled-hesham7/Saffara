@@ -37,6 +37,18 @@ return [
 
     'mailers' => [
 
+        // OTPs never use the application's log/failover transport.
+        'gmail' => [
+            'transport' => 'smtp',
+            'scheme' => 'smtps',
+            'host' => 'smtp.gmail.com',
+            'port' => 465,
+            'username' => env('GMAIL_USERNAME'),
+            'password' => str_replace(' ', '', (string) env('GMAIL_APP_PASSWORD', '')),
+            'timeout' => 10,
+            'from' => ['address' => env('GMAIL_USERNAME'), 'name' => env('GMAIL_FROM_NAME', 'Saffara')],
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),

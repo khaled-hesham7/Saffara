@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Player;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Player\ExplorePitchesRequest;
+use App\Http\Resources\Player\ExploreFilterOptions;
 use App\Http\Resources\Player\ExploreVenueResource;
 use App\Http\Resources\Player\PlayerPitchDetailResource;
 use App\Models\Pitch;
@@ -31,11 +32,8 @@ use Spatie\QueryBuilder\QueryBuilder;
 
 class PlayerPitchExploreController extends Controller
 {
-    /**
-     * استكشاف وتصفح النوادي والملاعب باستخدام Spatie QueryBuilder
-     * GET /api/v1/player/explore
-     */
-    public function explore(ExplorePitchesRequest $request): JsonResponse
+    /** The cards and the filter menus must use the same venue and pitch constraints. */
+    private function searchQuery(ExplorePitchesRequest $request, bool $forOptions = false): array
     {
         $searchTime = $request->input('time');
         $timeFrom = $request->input('time_from');
@@ -73,7 +71,15 @@ class PlayerPitchExploreController extends Controller
             }
         };
 
-        $baseQuery = Tenant::operational()->whereHas('pitches', $matchingPitches);
+        $baseQuery = Tenant::operational()->select('tenants.*');
+        if ($forOptions) {
+            // Keep a row per matching pitch so a sibling cannot supply unrelated filter values.
+            $pitches = Pitch::query()->select(['tenant_id', 'name', 'sport_type', 'court_size', 'surface_type', 'is_indoor']);
+            $matchingPitches($pitches);
+            $baseQuery->joinSub($pitches, 'pitches', 'pitches.tenant_id', '=', 'tenants.id');
+        } else {
+            $baseQuery->whereHas('pitches', $matchingPitches);
+        }
         if ($country !== null) {
             $baseQuery->where(function (Builder $query) use ($country) {
                 $query->where('tenants.country_code', $country);
@@ -91,18 +97,9 @@ class PlayerPitchExploreController extends Controller
         $lng = $request->input('longitude', $request->input('filter.longitude'));
         $hasCoords = !blank($lat) && !blank($lng);
 
+        $distance = new VenueMaxDistanceFilter();
         if ($hasCoords) {
-            $latFloat = (float) $lat;
-            $lngFloat = (float) $lng;
-
-            $haversine = "(6371 * acos(least(1.0, greatest(-1.0, cos(radians(?)) * cos(radians(tenants.latitude)) * cos(radians(tenants.longitude) - radians(?)) + sin(radians(?)) * sin(radians(tenants.latitude))))))";
-
-            $baseQuery->select('tenants.*')
-                ->selectRaw("{$haversine} AS distance", [$latFloat, $lngFloat, $latFloat])
-                ->whereNotNull('tenants.latitude')
-                ->whereNotNull('tenants.longitude');
-        } else {
-            $baseQuery->select('tenants.*');
+            $distance->selectDistance($baseQuery, (float) $lat, (float) $lng);
         }
 
         // 3. بناء الفلاتر والترتيب عبر Spatie QueryBuilder
@@ -110,7 +107,7 @@ class PlayerPitchExploreController extends Controller
         $queryBuilder = QueryBuilder::for($baseQuery, $request)
             ->allowedFilters(
                 AllowedFilter::partial('city'),
-                AllowedFilter::custom('search', new VenueSearchFilter($matchingPitches)),
+                AllowedFilter::custom('search', new VenueSearchFilter($matchingPitches, joinedPitches: $forOptions)),
                 AllowedFilter::callback('sport_type', fn() => null),
                 AllowedFilter::callback('court_size', fn() => null),
                 AllowedFilter::callback('surface_type', fn() => null),
@@ -124,7 +121,7 @@ class PlayerPitchExploreController extends Controller
                 AllowedFilter::callback('time_to', fn() => null),
                 AllowedFilter::callback('latitude', fn() => null),
                 AllowedFilter::callback('longitude', fn() => null),
-                AllowedFilter::custom('max_distance', new VenueMaxDistanceFilter()),
+                AllowedFilter::custom('max_distance', $distance),
             )
             ->allowedSorts(
                 AllowedSort::custom('distance', new VenueDistanceSort()),
@@ -142,6 +139,39 @@ class PlayerPitchExploreController extends Controller
             }
         }
 
+        return [$queryBuilder->getEloquentBuilder(), $matchingPitches, [
+            'has_coordinates' => $hasCoords,
+            'latitude'        => $lat,
+            'longitude'       => $lng,
+            'sport_type'      => $sportType,
+            'city'            => $request->input('city', $request->input('filter.city')),
+            'date'            => $searchDate,
+            'date_mode'       => $filterAvailability && $searchDate === null ? 'venue_today' : null,
+            'country_code'    => $country,
+            'currency'        => $currency,
+            'time'            => $searchTime,
+            'time_from'       => $timeFrom,
+            'time_to'         => $timeTo,
+            'sort'            => $request->input('sort', $hasCoords ? 'distance' : '-created_at'),
+        ]];
+    }
+
+    /** GET /api/v1/player/explore/filters */
+    public function filters(ExplorePitchesRequest $request): JsonResponse
+    {
+        [$venues] = $this->searchQuery($request, forOptions: true);
+        $rows = $venues->reorder()->select([
+            'tenants.city', 'tenants.country_code', 'tenants.currency', 'pitches.sport_type',
+            'pitches.court_size', 'pitches.surface_type', 'pitches.is_indoor',
+        ])->distinct()->toBase()->cursor();
+
+        return response()->json(['success' => true, 'data' => ExploreFilterOptions::fromRows($rows)]);
+    }
+
+    /** GET /api/v1/player/explore */
+    public function explore(ExplorePitchesRequest $request): JsonResponse
+    {
+        [$queryBuilder, $matchingPitches, $appliedFilters] = $this->searchQuery($request);
         $queryBuilder->with([
             'media',
             'pitches' => function ($pitches) use ($matchingPitches) {
@@ -157,21 +187,7 @@ class PlayerPitchExploreController extends Controller
             'success' => true,
             'message' => 'تم جلب النوادي والملاعب المتاحة بنجاح.',
             'meta'    => [
-                'applied_filters' => [
-                    'has_coordinates' => $hasCoords,
-                    'latitude'        => $lat,
-                    'longitude'       => $lng,
-                    'sport_type'      => $sportType,
-                    'city'            => $request->input('city', $request->input('filter.city')),
-                    'date'            => $searchDate,
-                    'date_mode'       => $filterAvailability && $searchDate === null ? 'venue_today' : null,
-                    'country_code'    => $country,
-                    'currency'        => $currency,
-                    'time'            => $searchTime,
-                    'time_from'       => $timeFrom,
-                    'time_to'         => $timeTo,
-                    'sort'            => $request->input('sort', $hasCoords ? 'distance' : '-created_at'),
-                ],
+                'applied_filters' => $appliedFilters,
                 'pagination' => [
                     'current_page' => $venues->currentPage(),
                     'per_page'     => $venues->perPage(),
@@ -198,10 +214,10 @@ class PlayerPitchExploreController extends Controller
             ], 404);
         }
 
-        if ($request->filled(['latitude', 'longitude']) && $tenant->latitude && $tenant->longitude) {
+        if ($request->filled(['latitude', 'longitude']) && $tenant->latitude !== null && $tenant->longitude !== null) {
             $lat = (float) $request->latitude;
             $lng = (float) $request->longitude;
-            $pitch->distance = $this->calculateDistance($lat, $lng, (float) $tenant->latitude, (float) $tenant->longitude);
+            $pitch->distance = VenueMaxDistanceFilter::kilometres($lat, $lng, (float) $tenant->latitude, (float) $tenant->longitude);
         }
 
         $pitch->load(['tenant.media', 'media']);
@@ -277,6 +293,7 @@ class PlayerPitchExploreController extends Controller
                     'slot_duration_minutes' => $pitch->slot_duration_minutes ?? 60,
                 ],
                 'date'            => $dateString,
+                'operating_hours' => $pitch->hoursForDate($carbonDate),
                 'timezone'        => VenueTime::timezone($tenant),
                 'currency'        => $tenant->currency,
                 'country_code'    => $tenant->countryCode(),
@@ -284,17 +301,5 @@ class PlayerPitchExploreController extends Controller
                 'slots'           => $availableSlots,
             ],
         ]);
-    }
-
-    /**
-     * دالة مساعدة لحساب المسافة بين نقطتين بالكيلومتر
-     */
-    protected function calculateDistance(float $lat1, float $lon1, float $lat2, float $lon2): float
-    {
-        $theta = $lon1 - $lon2;
-        $dist = sin(deg2rad($lat1)) * sin(deg2rad($lat2)) + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * cos(deg2rad($theta));
-        $dist = acos(min(max($dist, -1.0), 1.0));
-        $dist = rad2deg($dist);
-        return $dist * 60 * 1.1515 * 1.609344;
     }
 }

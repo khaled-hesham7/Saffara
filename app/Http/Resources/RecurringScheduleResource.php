@@ -3,6 +3,8 @@
 namespace App\Http\Resources;
 
 use App\Models\PitchSlot;
+use App\Services\BookingAttendance;
+use App\Support\ActionActor;
 use App\Support\VenueMarkets;
 use App\Support\VenueTime;
 use Illuminate\Http\Request;
@@ -43,6 +45,8 @@ class RecurringScheduleResource extends JsonResource
         return [
             'id'             => $this->id,
             'tenant_id'      => $this->tenant_id,
+            'created_by_actor' => ActionActor::forPartner($this->created_by_actor),
+            'cancelled_by_actor' => ActionActor::forPartner($this->cancelled_by_actor),
             'pitch_id'       => $this->pitch_id,
             'pitch'          => $this->when($this->relationLoaded('pitch'), function () {
                 return [
@@ -83,6 +87,8 @@ class RecurringScheduleResource extends JsonResource
                     'date' => $slot->date->toDateString(),
                     'booking_id' => $booking?->id,
                     'booking_status' => $booking?->status,
+                    ...($booking ? BookingAttendance::forBooking($booking, $tenant)
+                        : BookingAttendance::forWeekly($slot, $this->pitch))->fields(),
                     'payment_status' => $remaining == 0 ? 'paid' : ($paid > 0 ? 'partial' : 'unpaid'),
                     'currency' => $currency,
                     'total_price' => VenueMarkets::format($total, $currency),

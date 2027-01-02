@@ -15,6 +15,8 @@ class ExpenseResource extends JsonResource
         return [
             'id' => $this->id,
             'pitch_id' => $this->pitch_id,
+            'paid_from_drawer' => $this->shift_id !== null,
+            'shift_id' => $this->shift_id,
             'created_by_user_id' => $this->created_by_user_id,
             'category' => $this->category,
             'amount' => (float) $this->amount,

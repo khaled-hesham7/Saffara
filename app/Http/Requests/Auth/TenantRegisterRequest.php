@@ -2,14 +2,20 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Http\Requests\Concerns\ValidatesAccountContact;
+use App\Support\AccountContact;
 use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class TenantRegisterRequest extends FormRequest
 {
+    use ValidatesAccountContact;
+
     protected function prepareForValidation(): void
     {
+        $this->normalizeContact('owner_');
+        $this->merge(['phone' => AccountContact::phone($this->input('phone'))]);
         if (is_string($this->input('country_code'))) {
             $this->merge(['country_code' => strtoupper($this->input('country_code'))]);
         }
@@ -29,8 +35,7 @@ class TenantRegisterRequest extends FormRequest
         return [
             // Owner Details
             'owner_name'     => ['required', 'string', 'max:255'],
-            'owner_phone'    => ['required', 'string', 'max:20', 'unique:users,phone'],
-            'owner_email'    => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            ...$this->contactRules(prefix: 'owner_'),
             'owner_password' => ['required', 'string', 'min:8'],
 
             // Venue Details
@@ -38,7 +43,7 @@ class TenantRegisterRequest extends FormRequest
             'company_name'   => ['nullable', 'string', 'max:255'],
             'city'           => ['required', 'string', 'max:100'],
             'address'        => ['required', 'string'],
-            'phone'          => ['required', 'string', 'max:20'],
+            'phone'          => AccountContact::phoneRules(),
             'description'    => ['nullable', 'string'],
             'latitude'       => ['nullable', 'numeric', 'between:-90,90'],
             'longitude'      => ['nullable', 'numeric', 'between:-180,180'],
@@ -58,7 +63,7 @@ class TenantRegisterRequest extends FormRequest
         return [
             'owner_name.required'     => 'The owner name is required.',
             'owner_phone.required'    => 'The owner phone number is required.',
-            'owner_phone.unique'      => 'The owner phone number has already been taken.',
+            ...AccountContact::messages('owner_'),
             'owner_email.required'    => 'The owner email address is required.',
             'owner_email.unique'      => 'The owner email address has already been taken.',
             'owner_password.required' => 'The owner password is required.',

@@ -2,12 +2,21 @@
 
 namespace App\Http\Requests\Staff;
 
+use App\Http\Requests\Concerns\ValidatesAccountContact;
+use App\Support\AccountContact;
 use App\Support\PartnerPermissions;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdateStaffRequest extends FormRequest
 {
+    use ValidatesAccountContact;
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeContact(current: $this->route('staff'));
+    }
+
     public function authorize(): bool
     {
         return true;
@@ -15,13 +24,9 @@ class UpdateStaffRequest extends FormRequest
 
     public function rules(): array
     {
-        $staffUser = $this->route('staff') ?? $this->route('user');
-        $staffId = $staffUser instanceof \App\Models\User ? $staffUser->id : $staffUser;
-
         return [
             'name'          => ['sometimes', 'required', 'string', 'max:100'],
-            'phone'         => ['sometimes', 'required', 'string', 'max:20', Rule::unique('users', 'phone')->ignore($staffId)],
-            'email'         => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($staffId)],
+            ...$this->contactRules($this->route('staff')),
             'password'      => ['nullable', 'string', 'min:6'],
             'status'        => ['sometimes', 'required', 'in:active,inactive'],
             'permissions'   => ['nullable', 'array', 'list'],
@@ -35,7 +40,7 @@ class UpdateStaffRequest extends FormRequest
         return [
             'name.required'          => 'اسم الموظف مطلوب.',
             'phone.required'         => 'رقم هاتف الموظف مطلوب.',
-            'phone.unique'           => 'رقم الهاتف مستخدم بالفعل بحساب آخر.',
+            ...AccountContact::messages(),
             'email.required'         => 'البريد الإلكتروني مطلوب.',
             'email.email'            => 'صيغة البريد الإلكتروني غير صحيحة.',
             'email.unique'           => 'البريد الإلكتروني مستخدم بالفعل.',

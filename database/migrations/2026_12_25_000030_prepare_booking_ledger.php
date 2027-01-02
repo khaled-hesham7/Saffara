@@ -14,7 +14,13 @@ return new class extends Migration
         Schema::table('bookings', function (Blueprint $table) {
             $table->dateTime('settles_at')->nullable();
         });
-        $online = Booking::withTrashed()->where('booking_type', 'online')->withHistoryDetails();
+        // At this point neither booking_slots nor the later payment adjustment
+        // columns exist. The backfill only needs the original single period.
+        $online = Booking::withTrashed()->where('booking_type', 'online')->with([
+            'tenant' => fn ($query) => $query->withTrashed(),
+            'pitch' => fn ($query) => $query->withTrashed(),
+            'slot' => fn ($query) => $query->withTrashed(),
+        ]);
         foreach ($online->lazyById(200) as $booking) {
             if ($booking->tenant && $end = $booking->settlementTime($booking->tenant)) {
                 DB::table('bookings')->where('id', $booking->id)->update(['settles_at' => $end]);

@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\Booking;
+use App\Models\BookingMove;
 use App\Models\Payment;
 use App\Models\Pitch;
 use App\Models\PitchSlot;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Documents\Receipt;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -20,17 +22,33 @@ final class BookingPaymentService
     {
     }
 
-    /** A submitted reference is an unverified claim, not a posted receipt. */
-    public function submit(Booking $booking, User $player, string $method, string $reference): Payment
+    public static function paymentMethods(): array
     {
-        return DB::transaction(function () use ($booking, $player, $method, $reference) {
+        $methods = ['instapay', 'bank_transfer', 'vodafone_cash'];
+        if (MockBookingGateway::enabled()) {
+            $methods[] = MockBookingGateway::METHOD;
+        }
+
+        return $methods;
+    }
+
+    /** Real transfers remain unverified claims. Only the test gateway posts synchronously. */
+    public function submit(Booking $booking, User $player, string $method, ?string $reference = null): Payment
+    {
+        $mock = $method === MockBookingGateway::METHOD;
+        abort_unless(in_array($method, self::paymentMethods(), true), 422, 'Unsupported payment method.');
+        abort_unless($mock ? $reference === null : filled($reference), 422, 'Invalid payment reference.');
+
+        return DB::transaction(function () use ($booking, $player, $method, $reference, $mock) {
             [$tenant, $pitch, $slots, $booking] = $this->lockBooking($booking);
             $this->authorizePlayer($booking, $player);
             $existing = $booking->payments()->where('payment_type', '!=', 'refund')
                 ->where('payment_method', '!=', 'cash')->lockForUpdate()->first();
             if ($existing) {
-                abort_unless($existing->payment_method === $method
-                    && ($existing->payload['submitted_reference'] ?? null) === $reference, 409, 'Payment already submitted.');
+                $sameRequest = $mock
+                    ? $existing->status === 'completed' && $booking->status === 'confirmed'
+                    : ($existing->payload['submitted_reference'] ?? null) === $reference;
+                abort_unless($existing->payment_method === $method && $sameRequest, 409, 'Payment already submitted.');
 
                 return $existing;
             }
@@ -38,17 +56,27 @@ final class BookingPaymentService
             abort_unless($this->canConfirm($tenant, $pitch, $slots, $booking), 409, 'Checkout expired or unavailable.');
             $amount = BigDecimal::of($booking->deposit_amount);
             abort_unless($amount->isPositive() && $amount->isLessThanOrEqualTo($booking->total_price), 409);
+            $attributes = [
+                'tenant_id' => $tenant->id, 'payment_code' => ($mock ? 'MOCK-' : 'WEB-').Str::ulid(),
+                'amount' => (string) $amount, 'currency' => $booking->currency,
+                'payment_type' => $amount->isEqualTo($booking->total_price) ? 'full' : 'deposit',
+                'payment_method' => $method,
+            ];
+            if ($mock) {
+                abort_unless($booking->currency === $tenant->currency && BigDecimal::of($booking->paid_amount)->isZero()
+                    && $amount->isGreaterThanOrEqualTo($booking->commission_amount), 409, 'Invalid checkout balance.');
+                $this->confirmBooking($booking, $slots, $amount);
+
+                return $booking->payments()->create($attributes + MockBookingGateway::settlement(Receipt::balance($booking), $player->id));
+            }
 
             // Allow time for one manual review. Retrying the request never renews the hold.
             $first = $slots->get($booking->pitch_slot_id);
-            $start = $pitch->slotStartsAt($first->date, $first->start_time);
+            $start = $first->startsAt($pitch);
             PitchSlot::whereKey($slots->modelKeys())->update(['locked_until' => now()->addMinutes(30)->min($start->utc())]);
 
-            return $booking->payments()->create([
-                'tenant_id' => $tenant->id, 'payment_code' => 'WEB-'.Str::ulid(),
-                'amount' => (string) $amount, 'currency' => $booking->currency,
-                'payment_type' => $amount->isEqualTo($booking->total_price) ? 'full' : 'deposit',
-                'payment_method' => $method, 'status' => 'pending',
+            return $booking->payments()->create($attributes + [
+                'status' => 'pending',
                 'payload' => ['submitted_reference' => $reference, 'submitted_by' => $player->id],
             ]);
         }, 3);
@@ -61,12 +89,12 @@ final class BookingPaymentService
             $this->authorizePlayer($booking, $player);
             $first = $slots->get($booking->pitch_slot_id);
             abort_unless($first && in_array($booking->status, ['pending_payment', 'confirmed'], true)
-                && $pitch->slotStartsAt($first->date, $first->start_time)->isFuture(), 409, 'Booking cannot be cancelled.');
-            abort_if($booking->payments()->where('payment_method', 'cash')->where('status', 'completed')->exists(),
+                && $first->startsAt($pitch)->isFuture(), 409, 'Booking cannot be cancelled.');
+            abort_if((float) $booking->cashBalance() > 0,
                 409, 'Contact the venue to return cash.');
 
             if ($booking->status === 'pending_payment') {
-                $this->inventory->releaseCheckout($booking, $slots, $reason);
+                $this->inventory->releaseCheckout($booking, $slots, $reason, $player);
             } else {
                 // Never accept a player-supplied override of the venue's cancellation deadline.
                 $this->bookings->cancelBooking($booking, $reason, $player);
@@ -93,15 +121,22 @@ final class BookingPaymentService
                 $audit = ['reviewed_by' => $admin->id, 'reviewed_at' => now()->toIso8601String()];
 
                 if ($refund) {
-                    abort_unless($reference !== null && $booking->status === 'cancelled', 409, 'Refund must be settled.');
+                    $adjustment = $payment->booking_move_id !== null && BookingMove::whereKey($payment->booking_move_id)
+                        ->where('booking_id', $booking->id)->exists();
+                    abort_unless($reference !== null && ($booking->status === 'cancelled' || $adjustment),
+                        409, 'Refund must be settled.');
                     $this->assertRefundCovered($booking, $payment);
+                    $audit['receipt_balance'] = Receipt::postedBalance($booking, $payment);
+                    if ($adjustment) {
+                        $audit['receipt_booking'] = Receipt::bookingSnapshot($booking, $pitch, $slots->get($booking->pitch_slot_id));
+                    }
                 } else {
                     abort_unless(in_array($booking->status, ['pending_payment', 'cancelled'], true)
                         && BigDecimal::of($booking->paid_amount)->isZero() && $amount->isEqualTo($booking->deposit_amount)
                         && $amount->isLessThanOrEqualTo($booking->total_price), 409);
                     if ($reference === null) {
                         $payment->update(['status' => 'failed', 'payload' => ($payment->payload ?? []) + $audit + ['rejection_reason' => $reason]]);
-                        $this->inventory->releaseCheckout($booking, $slots, 'رفض إثبات الدفع.');
+                        $this->inventory->releaseCheckout($booking, $slots, 'رفض إثبات الدفع.', $admin);
 
                         return $payment;
                     }
@@ -109,13 +144,7 @@ final class BookingPaymentService
                         422, 'Reference does not match the submitted transfer.');
 
                     if ($this->canConfirm($tenant, $pitch, $slots, $booking)) {
-                        $booking->update([
-                            'status' => 'confirmed', 'paid_amount' => $payment->amount,
-                            'remaining_amount' => (string) BigDecimal::of($booking->total_price)->minus($amount),
-                        ]);
-                        foreach ($slots as $slot) {
-                            $slot->markBooked();
-                        }
+                        $this->confirmBooking($booking, $slots, $amount);
                     } else {
                         $this->inventory->releaseCheckout($booking, $slots, 'انتهت مهلة التأكيد قبل مراجعة التحويل.');
                         $booking->update(['paid_amount' => $payment->amount]);
@@ -126,6 +155,9 @@ final class BookingPaymentService
                             'status' => 'pending', 'notes' => 'تحويل تم تأكيده بعد إلغاء الحجز أو انتهاء المهلة.',
                         ]);
                     }
+                    // A late transfer and a normal confirmation followed by a cancellation
+                    // can have exactly the same timestamp, but very different balances.
+                    $audit['receipt_balance'] = Receipt::balance($booking);
                 }
 
                 TransferReference::record($reference, $refund ? 'outgoing' : 'incoming');
@@ -138,6 +170,17 @@ final class BookingPaymentService
             }, 3);
         } catch (UniqueConstraintViolationException) {
             abort(409, 'This transaction has already been posted.');
+        }
+    }
+
+    private function confirmBooking(Booking $booking, Collection $slots, BigDecimal $amount): void
+    {
+        $booking->update([
+            'status' => 'confirmed', 'paid_amount' => (string) $amount,
+            'remaining_amount' => (string) BigDecimal::of($booking->total_price)->minus($amount),
+        ]);
+        foreach ($slots as $slot) {
+            $slot->markBooked();
         }
     }
 
@@ -194,6 +237,6 @@ final class BookingPaymentService
             && $slot->date->toDateString() === $slot->pivot->slot_date
             && $slot->start_time === $slot->pivot->slot_start && $slot->end_time === $slot->pivot->slot_end
             && ($grid[$slot->start_time] ?? null) === $slot->end_time
-            && $pitch->slotStartsAt($slot->date, $slot->start_time)->isFuture());
+            && $slot->startsAt($pitch)->isFuture());
     }
 }

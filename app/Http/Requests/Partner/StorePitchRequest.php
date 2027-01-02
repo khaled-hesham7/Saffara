@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Partner;
 
+use App\Support\PitchCalendar;
 use App\Support\VenueMarkets;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -17,6 +18,7 @@ class StorePitchRequest extends FormRequest
         $amount = VenueMarkets::amountRule($this->user()?->tenant?->currency ?? 'EGP');
 
         return [
+            ...PitchCalendar::rules($this->user()?->tenant),
             'name'                 => ['required', 'string', 'max:255'],
             'description'          => ['nullable', 'string'],
             'sport_type'           => ['required', 'string', 'max:50'],

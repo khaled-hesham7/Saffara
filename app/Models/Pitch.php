@@ -34,6 +34,8 @@ class Pitch extends Model implements HasMedia
         'night_start_at',
         'opening_time',
         'closing_time',
+        'weekly_hours',
+        'date_exceptions',
         'slot_duration_minutes',
         'amenities',
         'status',
@@ -47,6 +49,8 @@ class Pitch extends Model implements HasMedia
         'online_day_price'      => 'decimal:3',
         'online_night_price'    => 'decimal:3',
         'amenities'             => 'array',
+        'weekly_hours'          => 'array',
+        'date_exceptions'       => 'array',
     ];
 
     protected static function booted(): void
@@ -126,19 +130,53 @@ class Pitch extends Model implements HasMedia
         $this->addMediaCollection('videos');
     }
 
-    public function slotStartsAt(CarbonInterface $date, string $time): Carbon
+    public function weekdayHours(?int $weekday = null): array
     {
-        $opening = VenueTime::minute($this->opening_time ?? '08:00');
-        $closing = VenueTime::minute($this->closing_time ?? '02:00');
-        $day = $closing <= $opening && VenueTime::minute($time) < $closing
-            ? $date->copy()->addDay() : $date;
+        return $this->weekly_hours[$weekday] ?? [
+            'closed' => false,
+            'opening_time' => substr($this->opening_time ?? '08:00', 0, 5),
+            'closing_time' => substr($this->closing_time ?? '02:00', 0, 5),
+        ];
+    }
+
+    public function hoursForDate(CarbonInterface $date): array
+    {
+        return $this->date_exceptions[$date->toDateString()] ?? $this->weekdayHours($date->dayOfWeek);
+    }
+
+    public function calendarSettings(): array
+    {
+        $today = VenueTime::now($this->tenant)->toDateString();
+
+        return [
+            'weekly_hours' => array_values($this->weekly_hours ?? []),
+            'date_exceptions' => array_values(array_filter($this->date_exceptions ?? [], fn ($rule) => $rule['date'] >= $today)),
+        ];
+    }
+
+    public static function startsNextDay(array $hours, string $time): bool
+    {
+        return !$hours['closed'] && $hours['closing_time'] <= $hours['opening_time']
+            && VenueTime::minute($time) < VenueTime::minute($hours['closing_time']);
+    }
+
+    /** A one-off shift must never move a weekly 01:00 hold to the wrong calendar day. */
+    public function sameWeeklyStart(CarbonInterface $date, string $time): bool
+    {
+        return self::startsNextDay($this->hoursForDate($date), $time)
+            === self::startsNextDay($this->weekdayHours($date->dayOfWeek), $time);
+    }
+
+    public function slotStartsAt(CarbonInterface $date, string $time, ?array $hours = null): Carbon
+    {
+        $day = self::startsNextDay($hours ?? $this->hoursForDate($date), $time) ? $date->copy()->addDay() : $date;
 
         return Carbon::parse($day->toDateString().' '.$time, VenueTime::timezone($this->tenant));
     }
 
-    public function slotEndsAt(CarbonInterface $date, string $startTime, string $endTime): Carbon
+    public function slotEndsAt(CarbonInterface $date, string $startTime, string $endTime, ?array $hours = null): Carbon
     {
-        $start = $this->slotStartsAt($date, $startTime);
+        $start = $this->slotStartsAt($date, $startTime, $hours);
         $endDate = $start->copy();
         if (VenueTime::minute($endTime) <= VenueTime::minute($startTime)) {
             $endDate->addDay();
@@ -161,18 +199,25 @@ class Pitch extends Model implements HasMedia
     }
 
     /** Theoretical daily capacity, independent of existing reservations and blocks. */
-    public function scheduleSummary(): array
+    public function scheduleSummary(?CarbonInterface $date = null): array
     {
-        $minutes = VenueTime::minutesBetween($this->opening_time ?? '08:00', $this->closing_time ?? '02:00');
+        $hours = $date ? $this->hoursForDate($date) : $this->weekdayHours();
+        $minutes = $hours['closed'] ? 0 : VenueTime::minutesBetween($hours['opening_time'], $hours['closing_time']);
         $duration = max(1, $this->slot_duration_minutes ?? 60);
         $count = intdiv($minutes, $duration);
         $unused = $minutes % $duration;
+        $capacity = 0;
+        $day = VenueTime::now($this->tenant)->startOfDay();
+        for ($i = 0; $i < VenueTime::BOOKABLE_DAYS; $i++, $day->addDay()->startOfDay()) {
+            $capacity += count($this->slotGrid($day));
+        }
 
         return [
             'operating_minutes' => $minutes,
+            'is_24_hours' => $minutes === 1440,
             'slots_per_day' => $count,
             'window_days' => VenueTime::BOOKABLE_DAYS,
-            'slots_per_window' => $count * VenueTime::BOOKABLE_DAYS,
+            'slots_per_window' => $capacity,
             'unused_minutes' => $unused,
             'warning' => $unused ? "يتبقى {$unused} دقيقة قبل الإغلاق لا تكفي لفترة حجز كاملة." : null,
         ];
@@ -181,17 +226,23 @@ class Pitch extends Model implements HasMedia
     /** @return array<string, string> Operating-day start and end times for complete slots. */
     public function slotGrid(CarbonInterface $date, ?string $openingTime = null, ?string $closingTime = null): array
     {
+        $hours = $this->hoursForDate($date);
+        if ($hours['closed']) {
+            return [];
+        }
         // Calendar arithmetic must not skip local midnight or repeat a time label.
         $midnight = $date->copy()->shiftTimezone('UTC')->startOfDay()->getTimestamp();
         $gaps = VenueTime::clockGaps(VenueTime::timezone($this->tenant), $midnight - 86400, $midnight + 3 * 86400);
 
-        return $this->buildSlotGrid($openingTime, $closingTime, $midnight, $gaps);
+        return $this->buildSlotGrid($openingTime ?? $hours['opening_time'], $closingTime ?? $hours['closing_time'], $midnight, $gaps);
     }
 
     /** Weekly templates are independent of a one-off clock change on today's date. */
-    public function nominalSlotGrid(): array
+    public function nominalSlotGrid(?int $weekday = null): array
     {
-        return $this->buildSlotGrid(null, null, 0, []);
+        $hours = $this->weekdayHours($weekday);
+
+        return $hours['closed'] ? [] : $this->buildSlotGrid($hours['opening_time'], $hours['closing_time'], 0, []);
     }
 
     private function buildSlotGrid(?string $openingTime, ?string $closingTime, int $midnight, array $gaps): array

@@ -70,6 +70,8 @@ class ExploreVenueResource extends JsonResource
             'address'          => $this->address,
             'phone'            => $this->phone,
             'logo_url'         => $this->getFirstMediaUrl('logo') ?: null,
+            'cover_url'        => $this->getFirstMediaUrl('images') ?: null,
+            'amenities'        => $this->amenities ?? [],
             'distance_km'      => $distance,
             'sports_available' => $sportsAvailable,
             'starting_price'   => $startingPrice,

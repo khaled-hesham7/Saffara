@@ -16,6 +16,7 @@ class RegisterResource extends JsonResource
         $user = $this->resource['user'];
 
         return [
+            'email_verified' => $user->email_verified_at !== null,
             'user'         => new UserResource($user->load('roles')),
             'roles'        => $user->getRoleNames(),
             'token'        => $this->resource['token'],

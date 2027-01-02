@@ -122,8 +122,9 @@ class PartnerAccessTest extends TestCase
         $schedule = RecurringSchedule::factory()->for($this->tenant)->for($pitch)->create();
         $url = "/api/v1/partner/pitches/{$pitch->id}";
         $scheduleUrl = "/api/v1/partner/recurring-schedules/{$schedule->id}";
-        $this->staff->givePermissionTo(['pitches.update', 'recurring.update']);
+        $this->staff->givePermissionTo(['pitches.update', 'recurring.update', 'shifts.self']);
         Sanctum::actingAs($this->staff);
+        $this->postJson('/api/v1/partner/shifts')->assertCreated();
         $this->postJson($url, ['name' => 'Updated'])->assertOk();
         $this->postJson($url, ['status' => 'inactive'])->assertForbidden();
         $this->postJson($url, ['manual_day_price' => 999])->assertForbidden();

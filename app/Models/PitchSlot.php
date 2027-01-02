@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\VenueTime;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,6 +15,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class PitchSlot extends Model
 {
     use HasFactory, SoftDeletes;
+
+    protected $hidden = ['recurring_phone_key', 'recurring_customer_phone'];
 
     // Keep DATE columns date-only even on SQLite, which does not truncate timestamps.
     public function setDateAttribute($value): void
@@ -46,6 +49,26 @@ class PitchSlot extends Model
         'locked_until' => 'datetime',
     ];
 
+    /** Resolve published slots against their own operating day, not a later calendar edit. */
+    public function operatingHours(Pitch $pitch): array
+    {
+        if ($this->day_opening_time === null || $this->day_closing_time === null) {
+            return $pitch->hoursForDate($this->date);
+        }
+
+        return ['closed' => false, 'opening_time' => $this->day_opening_time, 'closing_time' => $this->day_closing_time];
+    }
+
+    public function startsAt(Pitch $pitch): Carbon
+    {
+        return $pitch->slotStartsAt($this->date, $this->start_time, $this->operatingHours($pitch));
+    }
+
+    public function endsAt(Pitch $pitch, ?string $sessionEnd = null): Carbon
+    {
+        return $pitch->slotEndsAt($this->date, $this->start_time, $sessionEnd ?? $this->end_time, $this->operatingHours($pitch));
+    }
+
     /** Only called after the booking service has locked and checked this period. */
     public function markBooked(?RecurringSchedule $schedule = null): void
     {
@@ -55,6 +78,8 @@ class PitchSlot extends Model
             $this->manual_price = $schedule->agreed_price;
             $this->is_recurring = true;
             $this->recurring_customer_name = $schedule->customer_name;
+            $this->recurring_customer_phone = $schedule->customer_phone;
+            $this->recurring_phone_key = $schedule->customer_phone_key;
             $this->recurring_schedule_id = $schedule->id;
         }
         $this->status = 'booked';
@@ -134,7 +159,7 @@ class PitchSlot extends Model
 
     public function scopeInOperatingOrder(Builder $query, Pitch $pitch): Builder
     {
-        return $query->orderByRaw('CASE WHEN pitch_slots.start_time < ? THEN 1 ELSE 0 END', [$pitch->opening_time ?? '08:00:00'])
+        return $query->orderByRaw('CASE WHEN pitch_slots.start_time < COALESCE(pitch_slots.day_opening_time, ?) THEN 1 ELSE 0 END', [$pitch->opening_time ?? '08:00:00'])
             ->orderBy('pitch_slots.start_time');
     }
 
@@ -143,14 +168,14 @@ class PitchSlot extends Model
         $sqlite = $this->getConnection()->getDriverName() === 'sqlite';
         $start = $this->slotTimestamp('pitch_slots', 'start_time', $sqlite);
         $end = $this->slotTimestamp('pitch_slots', 'end_time', $sqlite);
-        $opening = "COALESCE(slot_pitch.opening_time, '08:00:00')";
+        $opening = "COALESCE(pitch_slots.day_opening_time, slot_pitch.opening_time, '08:00:00')";
         $openAt = $sqlite
             ? "datetime(date(pitch_slots.date) || ' ' || $opening)"
             : "TIMESTAMP(DATE(pitch_slots.date), $opening)";
         $fromOpen = $this->elapsedSeconds($openAt, $start, $sqlite);
         $length = $this->elapsedSeconds($start, $end, $sqlite);
         $duration = '(60 * COALESCE(slot_pitch.slot_duration_minutes, 60))';
-        $closing = "COALESCE(slot_pitch.closing_time, '02:00:00')";
+        $closing = "COALESCE(pitch_slots.day_closing_time, slot_pitch.closing_time, '02:00:00')";
         $window = $sqlite ? $this->elapsedSeconds($opening, $closing, true) : "(TIME_TO_SEC($closing) - TIME_TO_SEC($opening))";
 
         return $this->afterVenueTime($query->availableOnline(), 'start_time', $tenant, $todayOnly, true)
@@ -259,8 +284,8 @@ class PitchSlot extends Model
 
     private function slotTimestamp(string $slot, string $column, bool $sqlite): string
     {
-        $opening = "COALESCE(slot_pitch.opening_time, '08:00:00')";
-        $closing = "COALESCE(slot_pitch.closing_time, '02:00:00')";
+        $opening = "COALESCE($slot.day_opening_time, slot_pitch.opening_time, '08:00:00')";
+        $closing = "COALESCE($slot.day_closing_time, slot_pitch.closing_time, '02:00:00')";
         $offset = "(CASE WHEN $closing <= $opening AND $slot.start_time < $closing THEN 1 ELSE 0 END)";
         if ($column === 'end_time') {
             $offset .= " + (CASE WHEN $slot.end_time <= $slot.start_time THEN 1 ELSE 0 END)";

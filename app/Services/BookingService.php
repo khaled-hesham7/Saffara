@@ -7,6 +7,8 @@ use App\Models\Payment;
 use App\Models\Pitch;
 use App\Models\PitchSlot;
 use App\Models\User;
+use App\Services\Documents\Receipt;
+use App\Support\ActionActor;
 use App\Support\VenueMarkets;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -31,9 +33,8 @@ class BookingService
             $selection = BookingSelection::select($slot, $slotIds, online: true, lock: true);
             $pitch = $selection->pitch;
             $first = $selection->slots->first();
-            $last = $selection->slots->last();
             $quote = $selection->quote(app(OnlinePaymentPolicy::class));
-            $start = $pitch->slotStartsAt($first->date, $first->start_time);
+            $start = $first->startsAt($pitch);
             $pitch->slots()->whereKey($selection->slots->modelKeys())->update([
                 'locked_by_user_id' => $customer->id,
                 'locked_until' => now()->addMinutes(5)->min($start->utc()),
@@ -41,14 +42,17 @@ class BookingService
 
             return $selection->createBooking([
                 'booking_code'      => 'MLB-' . strtoupper(Str::random(8)),
+                'created_by_actor'  => ActionActor::snapshot($customer, null),
+                'receipt_details'   => Receipt::snapshot($pitch, $first, $customer->name),
                 'user_id'           => $customer->id,
+                'customer_name'     => $customer->name,
+                'customer_phone'    => $customer->phone,
                 'booking_type'      => 'online',
                 'total_price'       => $quote['total_price'],
                 'deposit_amount'    => $quote['deposit_amount'],
                 'paid_amount'       => 0.00,
                 'remaining_amount'  => $quote['total_price'],
                 'commission_amount' => $quote['commission_amount'],
-                'settles_at'        => $pitch->slotEndsAt($last->date, $last->start_time, $last->end_time)->utc(),
                 'status'            => 'pending_payment',
             ]);
         }, 3);
@@ -65,16 +69,14 @@ class BookingService
         $bookings = $pitch->bookings()
             ->where('tenant_id', $pitch->tenant_id)
             ->whereHas('slot', fn ($query) => $query->withTrashed()->where('date', $date))
+            ->withRefundFlag()->withAttendanceTimes()
             ->withSum(['payments as receipts' => fn ($query) => $query
                 ->where('status', 'completed')->where('payment_type', '!=', 'refund')], 'amount')
             ->withSum(['payments as refunds' => fn ($query) => $query
                 ->where('status', 'completed')->where('payment_type', 'refund')], 'amount')
             ->get();
 
-        // An unbilled weekly hold is entirely outstanding, not a cash receipt.
-        $value = $slots->where('status', 'booked')->where('is_recurring', true)
-            ->whereNull('booking')->sum('manual_price');
-        $outstanding = $value;
+        $holds = $slots->where('status', 'booked')->where('is_recurring', true)->whereNull('booking');
         $collected = $refunded = 0;
         foreach ($bookings as $booking) {
             // The manual snapshot already includes any later receipts; never add them twice.
@@ -82,20 +84,13 @@ class BookingService
                 ? max((float) $booking->receipts, (float) $booking->paid_amount)
                 : ($booking->receipts ?? $booking->paid_amount);
             $refunded += $booking->refunds ?? 0;
-
-            if (!in_array($booking->status, ['cancelled', 'pending_payment'], true)) {
-                $value += $booking->total_price;
-                $outstanding += $booking->remaining_amount;
-            }
         }
 
         $precision = VenueMarkets::precision($pitch->tenant->currency);
 
-        return [
-            'booked_value' => round($value, $precision),
+        return BookingTotals::summarize($pitch->tenant, $bookings, $holds) + [
             'collected_amount' => round($collected, $precision),
             'refunded_amount' => round($refunded, $precision),
-            'outstanding_amount' => round($outstanding, $precision),
             'day_revenue' => round($collected - $refunded, $precision),
         ];
     }
@@ -125,10 +120,14 @@ class BookingService
             }
 
             $remainingAmount = round($totalPrice - $paidAmount, VenueMarkets::precision($tenant->currency));
+            abort_unless($staffUser && (int) $staffUser->tenant_id === (int) $tenant->id, 403);
+            $shiftId = ShiftService::openShiftId($staffUser, $tenant->id);
 
             // 1. إنشاء الحجز اليدوي (بدون عمولة منصة على المانويل)
             $booking = $selection->createBooking([
                 'booking_code'      => 'MNL-' . strtoupper(Str::random(8)),
+                'created_by_actor'  => ActionActor::snapshot($staffUser, $shiftId),
+                'receipt_details'   => Receipt::snapshot($selection->pitch, $selection->slots->first(), $customerName),
                 'user_id'           => null,
                 'customer_name'     => $customerName,
                 'customer_phone'    => $customerPhone,
@@ -148,7 +147,7 @@ class BookingService
                     'tenant_id'          => $tenant->id,
                     'booking_id'         => $booking->id,
                     'created_by_user_id' => $staffUser?->id,
-                    'shift_id'           => ShiftService::openShiftId($staffUser, $tenant->id),
+                    'shift_id'           => $shiftId,
                     'payment_code'       => 'PAY-' . strtoupper(Str::random(6)),
                     'amount'             => $paidAmount,
                     'currency'           => $booking->currency,
@@ -156,6 +155,7 @@ class BookingService
                     'payment_type'       => ($paidAmount >= $totalPrice) ? 'full' : 'deposit',
                     'status'             => 'completed',
                     'notes'              => 'دفعة كاش مباشرة بالملعب',
+                    'payload'            => ['receipt_balance' => Receipt::balance($booking)],
                     'paid_at'            => now(),
                 ]);
             }
@@ -184,14 +184,19 @@ class BookingService
             }
             $slot = $periods->find($booking->pitch_slot_id);
             abort_unless($slot && $periods->count() === $booking->period_count, 409, 'Incomplete booking.');
-            if ($booking->period_count > 1 && !$pitch->slotStartsAt($slot->date, $slot->start_time)->isFuture()) {
+            if (!$slot->startsAt($pitch)->isFuture()) {
                 throw ValidationException::withMessages(['slot' => 'لا يمكن إلغاء حجز بدأت أول فترة منه.']);
             }
 
             $tenant = $booking->tenant;
+            $shiftId = null;
+            if ($cancelledByUser?->hasRole(['tenant_owner', 'tenant_staff'])) {
+                abort_unless((int) $cancelledByUser->tenant_id === (int) $tenant->id, 403);
+                $shiftId = ShiftService::openShiftId($cancelledByUser, $tenant->id);
+            }
             $paidAmount = (float) $booking->paid_amount;
-            $cashAmount = $booking->booking_type === 'manual' ? $paidAmount : min($paidAmount, (float) $booking->payments()
-                ->where('status', 'completed')->where('payment_method', 'cash')->where('payment_type', '!=', 'refund')->sum('amount'));
+            $cashAmount = $booking->booking_type === 'manual' ? $paidAmount
+                : min($paidAmount, max(0, (float) $booking->cashBalance()));
             if ($booking->booking_type === 'online' && $cashAmount > 0 && $refundDeposit === null) {
                 throw ValidationException::withMessages(['refund_deposit' => 'أكد رد المبلغ النقدي للعميل أو الاحتفاظ به.']);
             }
@@ -205,7 +210,7 @@ class BookingService
                 if ($refundDeposit !== null) {
                     $shouldRefund = $refundDeposit;
                 } else {
-                    $bookingTime = $pitch->slotStartsAt($slot->date, $slot->start_time);
+                    $bookingTime = $slot->startsAt($pitch);
                     $shouldRefund = now()->diffInHours($bookingTime, false) >= ($tenant->cancellation_deadline_hours ?? 6);
                 }
             }
@@ -217,17 +222,21 @@ class BookingService
                 $onlineMethod = $booking->payments()->where('status', 'completed')
                     ->where('payment_method', '!=', 'cash')->where('payment_type', '!=', 'refund')
                     ->value('payment_method') ?? 'online_gateway';
-                $refundNote = $onlineAmount > 0 ? ' (الاسترداد الإلكتروني قيد الانتظار)' : ' (تم رد المبلغ للعميل)';
+                $refundNote = match (true) {
+                    $onlineAmount <= 0 => ' (تم رد المبلغ للعميل)',
+                    $onlineMethod === MockBookingGateway::METHOD => ' (تم الاسترداد الإلكتروني التجريبي)',
+                    default => ' (الاسترداد الإلكتروني قيد الانتظار)',
+                };
                 foreach (['cash' => $cashAmount, $onlineMethod => $onlineAmount] as $method => $amount) {
                     if ($amount <= 0) {
                         continue;
                     }
                     $cash = $method === 'cash';
-                    Payment::create([
+                    $refund = Payment::create([
                         'tenant_id'          => $tenant->id,
                         'booking_id'         => $booking->id,
                         'created_by_user_id' => $cancelledByUser?->id,
-                        'shift_id'           => $cash ? ShiftService::openShiftId($cancelledByUser, $tenant->id) : null,
+                        'shift_id'           => $cash ? $shiftId : null,
                         'payment_code'       => 'REF-' . Str::ulid(),
                         'amount'             => $amount,
                         'currency'           => $booking->currency ?? $tenant->currency ?? 'EGP',
@@ -236,7 +245,9 @@ class BookingService
                         'status'             => $cash ? 'completed' : 'pending',
                         'notes'              => 'استرداد مالي لإلغاء الحجز: ' . $reason,
                         'paid_at'            => $cash ? now() : null,
+                        'payload'            => $cash ? ['receipt_balance' => Receipt::cashRefundBalance($booking, (string) $amount)] : null,
                     ]);
+                    MockBookingGateway::settleRefundIfMock($booking, $refund);
                 }
             }
 
@@ -245,6 +256,7 @@ class BookingService
                 'status'              => 'cancelled',
                 'remaining_amount'    => 0,
                 'cancellation_reason' => $reason . $refundNote,
+                'cancelled_by_actor'  => $cancelledByUser ? ActionActor::snapshot($cancelledByUser, $shiftId) : ActionActor::system(),
                 'cancelled_at'        => now(),
             ]);
 

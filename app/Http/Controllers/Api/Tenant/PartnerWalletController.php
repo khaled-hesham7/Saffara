@@ -46,12 +46,16 @@ class PartnerWalletController extends Controller
     {
         $venue = $this->venue($request, 'wallet.request_payout');
         $data = $request->validate([
+            'payout_account_id' => ['required', 'integer', 'min:1'],
+            'payout_account_snapshot' => ['missing'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:99999999999.999', VenueMarkets::amountRule($venue->currency ?? 'EGP')],
             'idempotency_key' => ['required', 'string', 'max:100'],
         ]);
-        $payout = $wallet->requestPayout($request->user(), $data['amount'], $data['idempotency_key']);
+        $payout = $wallet->requestPayout($request->user(), $data['amount'], $data['idempotency_key'], $data['payout_account_id']);
 
-        return response()->json(['success' => true, 'data' => new PayoutResource($payout)], $payout->wasRecentlyCreated ? 201 : 200);
+        return response()->json([
+            'success' => true, 'replayed' => !$payout->wasRecentlyCreated, 'data' => new PayoutResource($payout),
+        ], $payout->wasRecentlyCreated ? 201 : 200);
     }
 
     public function policy(Request $request, OnlinePaymentPolicy $policy): JsonResponse

@@ -16,6 +16,7 @@ class FinanceReportRequest extends FormRequest
         $date = ['required_if:period,custom', 'prohibited_unless:period,custom', 'date_format:Y-m-d'];
 
         return [
+            'format' => ['sometimes', 'required', 'string', 'in:json,xlsx,pdf'],
             'period' => ['required', 'in:today,yesterday,week,month,custom'],
             'date_from' => $date,
             'date_to' => [...$date, 'after_or_equal:date_from'],

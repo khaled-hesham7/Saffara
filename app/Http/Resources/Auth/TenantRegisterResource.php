@@ -14,6 +14,7 @@ class TenantRegisterResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
+            'owner_email_verified' => $this->owner?->email_verified_at !== null,
             'tenant' => new TenantResource($this->resource),
         ];
     }

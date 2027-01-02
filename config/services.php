@@ -14,6 +14,10 @@ return [
     |
     */
 
+    'booking_payments' => [
+        'mock_enabled' => env('BOOKING_MOCK_PAYMENTS', false),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

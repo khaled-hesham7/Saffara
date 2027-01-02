@@ -8,7 +8,7 @@ use Spatie\QueryBuilder\Filters\Filter;
 
 class VenueSearchFilter implements Filter
 {
-    public function __construct(private Closure $matchingPitches)
+    public function __construct(private Closure $matchingPitches, private bool $joinedPitches = false)
     {
     }
 
@@ -22,11 +22,15 @@ class VenueSearchFilter implements Filter
         $query->where(function (Builder $q) use ($value) {
             $q->where('tenants.name', 'like', "%{$value}%")
               ->orWhere('tenants.address', 'like', "%{$value}%")
-              ->orWhere('tenants.city', 'like', "%{$value}%")
-              ->orWhereHas('pitches', function (Builder $pitchQ) use ($value) {
-                  ($this->matchingPitches)($pitchQ);
-                  $pitchQ->where('name', 'like', "%{$value}%");
-              });
+              ->orWhere('tenants.city', 'like', "%{$value}%");
+            if ($this->joinedPitches) {
+                $q->orWhere('pitches.name', 'like', "%{$value}%");
+            } else {
+                $q->orWhereHas('pitches', function (Builder $pitchQ) use ($value) {
+                    ($this->matchingPitches)($pitchQ);
+                    $pitchQ->where('name', 'like', "%{$value}%");
+                });
+            }
         });
     }
 }

@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\Booking;
 use App\Models\Expense;
+use App\Models\Payment;
 use App\Models\PitchSlot;
 use App\Models\Tenant;
+use App\Support\ActionActor;
 use App\Support\VenueMarkets;
 use App\Support\VenueTime;
 use Brick\Math\BigDecimal;
@@ -62,7 +64,7 @@ final class FinanceReport
         $refunded = $cash['cash_refunded'] + $cash['online_refunded'];
         $net = $collected - $refunded;
         $afterCommission = $commission === null ? null : $net - $commission;
-        $cost = $expenses === null ? null : array_sum($expenses);
+        $cost = $expenses === null ? null : array_sum($expenses['categories']);
 
         return $this->period() + [
             'bookings' => $bookings,
@@ -73,31 +75,53 @@ final class FinanceReport
                 'commission_amount' => $commission,
                 'net_after_commission' => $afterCommission,
                 'expenses' => $cost,
+                // A subset of expenses, not another deduction (and a float isn't revenue).
+                'drawer_expenses' => $expenses['drawer'] ?? null,
                 'operating_profit' => $afterCommission === null || $cost === null ? null : $afterCommission - $cost,
             ]),
             'staff' => $staff,
-            'expenses_by_category' => $expenses === null ? null : (object) $this->amounts($expenses),
+            'expenses_by_category' => $expenses === null ? null : (object) $this->amounts($expenses['categories']),
         ];
     }
 
     public function transactions(): LengthAwarePaginator
     {
+        return $this->transactionRows()->paginate($this->filters['per_page'] ?? 15)
+            ->withQueryString()->through($this->localTransaction(...));
+    }
+
+    /** Export every matching entry in the same stable order, without applying UI pagination. */
+    public function allTransactions(): iterable
+    {
+        return $this->transactionRows()->cursor()->map($this->localTransaction(...));
+    }
+
+    private function transactionRows(): Builder
+    {
         return $this->transactionsInPeriod()
             ->select([
-                'pay.id', 'pay.payment_code', 'pay.payment_type', 'pay.payment_method', 'pay.amount',
+                'pay.id', 'pay.payment_code', 'pay.payment_type', 'pay.payment_method', 'pay.amount', 'pay.booking_move_id',
                 'pay.paid_at', 'pay.booking_id', 'pay.shift_id', 'b.booking_code', 'b.booking_type', 'b.recurring_schedule_id',
                 'b.pitch_id', 'p.name as pitch_name', 's.date as operating_date',
-                'staff.id as staff_id', 'staff.name as staff_name',
+                'staff.id as staff_id', 'staff.name as staff_name', 'pay.recorded_by_actor',
             ])
-            ->orderByDesc('pay.paid_at')->orderByDesc('pay.id')
-            ->paginate($this->filters['per_page'] ?? 15)->withQueryString()
-            ->through(function ($row) {
-                $row->paid_at = Carbon::parse($row->paid_at, 'UTC')
-                    ->setTimezone(VenueTime::timezone($this->tenant))->toIso8601String();
-                $row->amount = $this->minor($row->amount) / $this->scale;
+            ->orderByDesc('pay.paid_at')->orderByDesc('pay.id');
+    }
 
-                return $row;
-            });
+    private function localTransaction(object $row): object
+    {
+        $row->paid_at = Carbon::parse($row->paid_at, 'UTC')
+            ->setTimezone(VenueTime::timezone($this->tenant))->toIso8601String();
+        $row->amount = $this->minor($row->amount) / $this->scale;
+        $row->refund_kind = Payment::refundKindFor($row->payment_type, $row->booking_move_id);
+        $row->recorded_by_actor = ActionActor::forPartner(
+            $row->recorded_by_actor === null ? null : json_decode($row->recorded_by_actor, true, flags: JSON_THROW_ON_ERROR)
+        );
+        if ($row->payment_method === 'cash' && $row->recorded_by_actor !== null) {
+            $row->staff_name = $row->recorded_by_actor['name'];
+        }
+
+        return $row;
     }
 
     /** Operating dates use local calendar days, including games after midnight. */
@@ -121,30 +145,24 @@ final class FinanceReport
     private function bookingTotals(): array
     {
         $dates = [$this->from->toDateString(), $this->until->copy()->subDay()->toDateString()];
-        $totals = $this->bookings()->whereBetween('s.date', $dates)
-            ->whereNull('b.deleted_at')->whereNotIn('b.status', ['pending_payment', 'cancelled'])
-            ->selectRaw('COUNT(*) as matches, SUM(b.total_price) as value_total, SUM(b.remaining_amount) as outstanding')->first();
+        $matches = $this->bookings()->whereBetween('s.date', $dates)
+            ->where('b.status', '!=', 'pending_payment')->select('b.id');
+        $bookings = Booking::whereIn('id', $matches)->select([
+            'id', 'pitch_id', 'pitch_slot_id', 'period_count', 'status',
+            'total_price', 'paid_amount', 'remaining_amount', 'settles_at',
+        ])->withRefundFlag()->withAttendanceTimes()->lazyById(500);
 
         // A weekly hold becomes a normal booking when its first payment is posted.
-        $holds = null;
+        $holds = [];
         if (!isset($this->filters['booking_type']) || $this->filters['booking_type'] === 'recurring') {
             $holds = PitchSlot::whereBetween('date', $dates)->where('is_recurring', true)->where('status', 'booked')
                 ->whereHas('pitch', fn ($q) => $q->withTrashed()->where('tenant_id', $this->tenant->id))
                 ->when($this->filters['pitch_id'] ?? null, fn ($q, $id) => $q->where('pitch_id', $id))
                 ->whereDoesntHave('bookings', fn ($q) => $q->where('status', '!=', 'cancelled'))
-                ->selectRaw('COUNT(*) as matches, SUM(manual_price) as value_total')->first();
+                ->with(['pitch' => fn ($q) => $q->withTrashed()])->lazyById(500);
         }
 
-        $unbilled = $this->minor($holds?->value_total ?? 0);
-
-        return [
-            'booking_count' => $totals->matches + ($holds?->matches ?? 0),
-            'unbilled_recurring_count' => (int) ($holds?->matches ?? 0),
-        ] + $this->amounts([
-            'booked_value' => $this->minor($totals->value_total) + $unbilled,
-            'outstanding_amount' => $this->minor($totals->outstanding) + $unbilled,
-            'unbilled_recurring_value' => $unbilled,
-        ]);
+        return BookingTotals::summarize($this->tenant, $bookings, $holds);
     }
 
     private function postedPayments(): Builder
@@ -157,7 +175,9 @@ final class FinanceReport
     private function transactionsInPeriod(): Builder
     {
         return $this->postedPayments()
-            ->leftJoin('users as staff', fn (JoinClause $join) => $join->on('staff.id', '=', 'pay.created_by_user_id')
+            // On online refunds created_by_user_id can be the requester, not the person returning funds.
+            ->leftJoin('users as staff', fn (JoinClause $join) => $join->where('pay.payment_method', 'cash')
+                ->on('staff.id', '=', 'pay.created_by_user_id')
                 ->on('staff.tenant_id', '=', 'pay.tenant_id'))
             ->where('pay.paid_at', '>=', $this->from->copy()->utc())
             ->where('pay.paid_at', '<', $this->until->copy()->utc())
@@ -228,17 +248,28 @@ final class FinanceReport
         return $commission;
     }
 
+    /** @return array{categories: array<string, int>, drawer: int} Amounts in minor units. */
     private function expenses(): array
     {
-        return Expense::where('tenant_id', $this->tenant->id)->where('currency', $this->tenant->currency)
+        $rows = Expense::where('tenant_id', $this->tenant->id)->where('currency', $this->tenant->currency)
             ->where('status', 'recorded')->whereNull('voided_at')->where('spent_at', '<=', now())
             ->where('spent_at', '>=', $this->from->copy()->utc())
             ->where('spent_at', '<', $this->until->copy()->utc())
             ->when($this->filters['pitch_id'] ?? null, fn ($q, $id) => $q->where('pitch_id', $id))
             ->when($this->filters['staff_id'] ?? null, fn ($q, $id) => $q->where('created_by_user_id', $id))
             ->when($this->filters['payment_method'] ?? null, fn ($q, $method) => $q->where('payment_method', $method))
-            ->groupBy('category')->selectRaw('category, SUM(amount) as total')->toBase()->pluck('total', 'category')
-            ->map(fn ($amount) => $this->minor($amount))->all();
+            ->groupBy('category')->selectRaw('category, SUM(amount) as total')
+            ->selectRaw('SUM(CASE WHEN shift_id IS NOT NULL THEN amount ELSE 0 END) as drawer')
+            ->toBase()->get();
+
+        $categories = [];
+        $drawer = 0;
+        foreach ($rows as $row) {
+            $categories[$row->category] = $this->minor($row->total);
+            $drawer += $this->minor($row->drawer);
+        }
+
+        return compact('categories', 'drawer');
     }
 
     private function minor(mixed $amount): int

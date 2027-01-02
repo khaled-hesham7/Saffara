@@ -34,7 +34,7 @@ class SubscriptionDelegationTest extends TestCase
         $this->owner = User::factory()->for($this->tenant)->create()->assignRole('tenant_owner');
         $this->tenant->update(['owner_id' => $this->owner->id]);
         $this->payer = User::factory()->for($this->tenant)->create()->assignRole('tenant_staff')
-            ->givePermissionTo('subscription.pay');
+            ->givePermissionTo(['subscription.pay', 'shifts.self']);
         $this->admin = User::factory()->create()->assignRole(Role::findOrCreate('super_admin', 'web'));
     }
 
@@ -65,14 +65,30 @@ class SubscriptionDelegationTest extends TestCase
             $user->createToken('subscription_checkout', ['subscription:checkout']);
         }
         $colleague->createToken('web_session_token');
+        // A restricted renewal token must not grant normal team management, even to a manager.
+        $this->payer->givePermissionTo(['shifts.manage', 'bookings.view']);
         $token = $this->postJson(self::LOGIN, ['login' => $this->payer->email, 'password' => 'password'])
             ->assertOk()->assertJsonPath('data.subscription.can_pay', true)->json('data.token');
         $this->withToken($token);
         $this->getJson(self::BILLING)->assertOk()->assertJsonPath('data.can_pay', true);
+        $this->postJson(self::PAY, self::CLAIM)->assertConflict()->assertJsonPath('code', 'shift_required');
+        $this->assertDatabaseCount('subscription_payments', 0);
+        $this->postJson('/api/v1/partner/shifts', ['staff_id' => $colleague->id])->assertForbidden();
+        $this->assertDatabaseCount('shifts', 0);
+        $shift = $this->postJson('/api/v1/partner/shifts')->assertCreated()
+            ->assertJsonPath('data.staff_id', $this->payer->id)->json('data.id');
+        $this->getJson('/api/v1/partner/shifts')->assertForbidden();
+        $this->getJson('/api/v1/partner/bookings')->assertForbidden();
         $id = $this->postJson(self::PAY, self::CLAIM + [
             'tenant_id' => $other->id, 'owner_id' => $outsider->id, 'submitted_by' => $this->owner->id,
         ])->assertAccepted()->json('data.payment.id');
-        $this->postJson(self::PAY, self::CLAIM)->assertAccepted()->assertJsonPath('data.payment.id', $id);
+        $this->postJson(self::PAY, self::CLAIM)->assertAccepted()->assertJsonPath('data.payment.id', $id)
+            ->assertJsonPath('replayed', true);
+        $event = \App\Models\PartnerActivity::where('action', 'subscription.pay')->sole();
+        $this->assertSame($shift, $event->shift_id);
+        $this->assertSame($id, $event->targets['subscription_payment_id']);
+        $this->postJson("/api/v1/partner/shifts/$shift/close", ['declared_cash' => 0])->assertOk();
+        $this->postJson(self::PAY, self::CLAIM)->assertConflict()->assertJsonPath('code', 'shift_required');
         Sanctum::actingAs($this->owner);
         $this->postJson(self::PAY, self::CLAIM)->assertConflict();
         $claim = SubscriptionPayment::sole();
@@ -111,6 +127,7 @@ class SubscriptionDelegationTest extends TestCase
     public function test_review_blocks_self_approval_and_rechecks_delegation_and_original_ownership(): void
     {
         Sanctum::actingAs($this->payer);
+        $this->postJson('/api/v1/partner/shifts')->assertCreated();
         $id = $this->postJson(self::PAY, self::CLAIM)->assertAccepted()->json('data.payment.id');
         $url = self::REVIEW."/$id";
         Sanctum::actingAs($this->payer->assignRole('super_admin'));

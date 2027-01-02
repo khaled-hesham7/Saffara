@@ -10,6 +10,7 @@ use App\Http\Resources\TenantResource;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\SubscriptionPaymentService;
+use App\Support\AccountContact;
 use App\Support\VenueMarkets;
 use App\Support\VenueTime;
 use Illuminate\Http\JsonResponse;
@@ -33,6 +34,16 @@ class LoginController extends Controller
             ->orWhere('email', $loginInput)
             ->with(['tenant', 'roles', 'permissions'])
             ->first();
+
+        // Preserve exact matches for legacy accounts before trying the registration format.
+        if (!$user) {
+            $email = str_contains($loginInput, '@');
+            $normalized = $email ? AccountContact::email($loginInput) : AccountContact::phone($loginInput);
+            if ($normalized !== $loginInput) {
+                $user = User::where($email ? 'email' : 'phone', $normalized)
+                    ->with(['tenant', 'roles', 'permissions'])->first();
+            }
+        }
 
         if (! $user || ! Hash::check($request->password, $user->password)) {
             return response()->json([
@@ -154,8 +165,14 @@ class LoginController extends Controller
         }
 
         // مسح التوكنز القديمة وتوليد توكن جلسة جديدة
-        $user->tokens()->delete();
-        $token = $user->createToken('web_session_token')->plainTextToken;
+        $token = DB::transaction(function () use ($user) {
+            // A concurrent password reset may have revoked all sessions after Hash::check.
+            $current = User::lockForUpdate()->find($user->id);
+            abort_unless($current && $current->status === 'active' && hash_equals($user->password, $current->password), 401);
+            $current->tokens()->delete();
+
+            return $current->createToken('web_session_token')->plainTextToken;
+        }, 3);
 
         return response()->json([
             'success' => true,
@@ -178,7 +195,7 @@ class LoginController extends Controller
                 return null;
             }
             $actor = $tenant->users()->lockForUpdate()->find($user->id);
-            if (!$actor || !SubscriptionPaymentService::canAccess($actor, $tenant)) {
+            if (!$actor || !hash_equals($user->password, $actor->password) || !SubscriptionPaymentService::canAccess($actor, $tenant)) {
                 return null;
             }
 

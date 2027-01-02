@@ -30,6 +30,7 @@ class Tenant extends Model implements HasMedia
         'slug',
         'company_name',
         'description',
+        'amenities',
         'city',
         'phone',
         'address',
@@ -62,6 +63,7 @@ class Tenant extends Model implements HasMedia
         'subscription_expires_at'     => 'datetime',
         'latitude'                    => 'float',
         'longitude'                   => 'float',
+        'amenities'                   => 'array',
         'cancellation_deadline_hours' => 'integer',
     ];
 
@@ -149,5 +151,6 @@ class Tenant extends Model implements HasMedia
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection('logo')->singleFile();
+        $this->addMediaCollection('images');
     }
 }
