@@ -33,6 +33,7 @@ export interface CheckoutCopy {
     upstream_error: string;
   }>;
   readonly statusPageEyebrow: string;
+  readonly statusPageNeutralEyebrow: string;
   readonly statusPageTitle: string;
   readonly statusLabels: Readonly<Record<PlayerBookingStatus, string>>;
   readonly referenceLabel: string;
@@ -126,6 +127,7 @@ const AR: CheckoutCopy = {
     upstream_error: "حدث خطأ مؤقت من الخادم. يمكنك تحديث المواعيد أو الاتصال بالملعب.",
   },
   statusPageEyebrow: "حالة الحجز المؤقت",
+  statusPageNeutralEyebrow: "حالة الحجز",
   statusPageTitle: "تفاصيل الحجز",
   statusLabels: {
     pending_payment: "في انتظار الدفع",
@@ -238,6 +240,7 @@ const EN: CheckoutCopy = {
     upstream_error: "A temporary server error occurred. Refresh availability or call the venue.",
   },
   statusPageEyebrow: "Temporary booking status",
+  statusPageNeutralEyebrow: "Booking status",
   statusPageTitle: "Booking details",
   statusLabels: {
     pending_payment: "Pending payment",

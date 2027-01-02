@@ -334,3 +334,186 @@ describe("Player 4b — BookingCancelSection & BookingStatusClient UI", () => {
     });
   });
 });
+
+describe("P4b independent review", () => {
+  const confirmed: PlayerBooking = {
+    ...FUTURE_OVERNIGHT_BOOKING,
+    status: "confirmed",
+    lockedUntil: null,
+    paidAmount: "100.00",
+    paidMinorUnits: 10000,
+    remainingAmount: "420.00",
+    remainingMinorUnits: 42000,
+    payments: CANCELLED_WITH_REFUND.payments!.slice(0, 1),
+  };
+
+  it("P4b-B cannot confirm after the first period starts in an open tab or at the exact starting instant", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.parse("2027-01-03T21:00:00Z");
+      const cancel = vi.fn().mockResolvedValue({ status: "not_eligible", booking: confirmed });
+      vi.setSystemTime(start - 2000);
+      const { unmount } = render(
+        <BookingStatusClient
+          locale="en"
+          initialBooking={confirmed}
+          pitchSchedule={PITCH_HOURS}
+          initialNowMs={start - 2000}
+          nowMs={() => Date.now()}
+          cancelBookingOverride={cancel}
+        />
+      );
+      await act(async () => {
+        screen.getByRole("button", { name: "Cancel booking" }).click();
+      });
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      // Advance to the exact starting instant (2000ms) -> dialog must retire immediately
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      // Advance another 2000ms and dispatch visibilitychange -> still 0 writes
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await act(async () => {
+        screen.queryByRole("button", { name: "Confirm cancellation" })?.click();
+      });
+      expect(cancel).toHaveBeenCalledTimes(0);
+      expect(screen.getByText(/This booking has already started/i)).toBeInTheDocument();
+      unmount();
+
+      // Exact start instant on initial render must hide Cancel button
+      vi.setSystemTime(start);
+      render(
+        <BookingStatusClient
+          locale="en"
+          initialBooking={confirmed}
+          pitchSchedule={PITCH_HOURS}
+          initialNowMs={start}
+          nowMs={() => Date.now()}
+          cancelBookingOverride={cancel}
+        />
+      );
+      expect(screen.queryByRole("button", { name: "Cancel booking" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("P4b-C retires the original confirmation if A48 changes the paid amount while open, and keeps dialog open on unchanged refresh", async () => {
+    let finishChanged!: (v: unknown) => void;
+    fetchBookingMock.mockReturnValueOnce(new Promise((resolve) => { finishChanged = resolve; }));
+    const user = userEvent.setup();
+    const cancel = vi.fn().mockResolvedValue({ status: "cancelled", booking: CANCELLED_WITH_REFUND });
+    const first = render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={FUTURE_OVERNIGHT_BOOKING}
+        pitchSchedule={PITCH_HOURS}
+        initialNowMs={NOW_BEFORE_MS}
+        nowMs={() => NOW_BEFORE_MS}
+        cancelBookingOverride={cancel}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Refresh booking status" }));
+    const open = screen.queryByRole("button", { name: "Cancel booking" });
+    if (!open || open.matches(":disabled,[aria-disabled=true]")) {
+      await act(async () => { finishChanged({ ok: true, data: confirmed }); });
+      expect(cancel).not.toHaveBeenCalled();
+      return;
+    }
+    await user.click(open);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => { finishChanged({ ok: true, data: confirmed }); });
+    const oldConfirm = screen.queryByRole("button", { name: "Confirm cancellation" });
+    if (oldConfirm) await user.click(oldConfirm);
+    expect(cancel.mock.calls.map(([input]) => input.reviewedSnapshot.paidMinorUnits)).toEqual([]);
+    await waitFor(() => {
+      expect(screen.getByText(/Booking status or details changed/i)).toBeInTheDocument();
+    });
+    first.unmount();
+
+    // Unchanged A48 refresh keeps dialog open cleanly
+    let finishSame!: (v: unknown) => void;
+    fetchBookingMock.mockReturnValueOnce(new Promise((resolve) => { finishSame = resolve; }));
+    render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={FUTURE_OVERNIGHT_BOOKING}
+        pitchSchedule={PITCH_HOURS}
+        initialNowMs={NOW_BEFORE_MS}
+        nowMs={() => NOW_BEFORE_MS}
+        cancelBookingOverride={cancel}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Refresh booking status" }));
+    await user.click(screen.getByRole("button", { name: "Cancel booking" }));
+    await act(async () => { finishSame({ ok: true, data: { ...FUTURE_OVERNIGHT_BOOKING } }); });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("P4b-D uses a fresh same-ID server cancellation on router refresh and renders neutral non-pending header and direction-free cancel copy", async () => {
+    const props = {
+      locale: "en" as const,
+      pitchSchedule: PITCH_HOURS,
+      initialNowMs: NOW_BEFORE_MS,
+      nowMs: () => NOW_BEFORE_MS,
+    };
+    const view = render(<BookingStatusClient {...props} initialBooking={confirmed} />);
+    expect(screen.getByText("Booking status")).toBeInTheDocument();
+    expect(screen.queryByText("Temporary booking status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel booking" })).toBeInTheDocument();
+
+    view.rerender(<BookingStatusClient {...props} initialBooking={CANCELLED_WITH_REFUND} />);
+    expect({
+      canCancel: !!screen.queryByRole("button", { name: "Cancel booking" }),
+      showsRefund: view.container.textContent?.includes("REF-P4B"),
+    }).toEqual({ canCancel: false, showsRefund: true });
+    expect(screen.getByText("Booking status")).toBeInTheDocument();
+    view.unmount();
+
+    // Pending booking keeps temporary eyebrow in Arabic and success copy avoids "أدناه"/"below"
+    const arPending = render(
+      <BookingStatusClient
+        locale="ar"
+        initialBooking={FUTURE_OVERNIGHT_BOOKING}
+        pitchSchedule={PITCH_HOURS}
+        initialNowMs={NOW_BEFORE_MS}
+        nowMs={() => NOW_BEFORE_MS}
+        cancelBookingOverride={vi.fn().mockResolvedValue({
+          status: "cancelled",
+          booking: { ...CANCELLED_WITH_REFUND, payments: [] },
+        })}
+      />
+    );
+    expect(screen.getByText("حالة الحجز المؤقت")).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "إلغاء الحجز" }));
+    await user.click(screen.getByRole("button", { name: "أكّد إلغاء الحجز" }));
+    const successBody = await screen.findByText(/تم تسجيل الإلغاء من الخادم/);
+    expect(successBody.textContent).not.toContain("أدناه");
+    expect(screen.getByText("حالة الحجز")).toBeInTheDocument();
+    arPending.unmount();
+
+    const enCopyTest = render(
+      <BookingStatusClient
+        locale="en"
+        initialBooking={FUTURE_OVERNIGHT_BOOKING}
+        pitchSchedule={PITCH_HOURS}
+        initialNowMs={NOW_BEFORE_MS}
+        nowMs={() => NOW_BEFORE_MS}
+        cancelBookingOverride={vi.fn().mockResolvedValue({
+          status: "cancelled",
+          booking: { ...CANCELLED_WITH_REFUND, payments: [] },
+        })}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel booking" }));
+    await user.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+    const enSuccess = await screen.findByText(/The server recorded the cancellation/i);
+    expect(enSuccess.textContent?.toLowerCase()).not.toContain("below");
+    enCopyTest.unmount();
+  });
+});

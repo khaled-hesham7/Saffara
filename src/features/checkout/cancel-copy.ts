@@ -34,6 +34,8 @@ export interface CancelCopy {
   readonly ambiguousTitle: string;
   readonly ambiguousBody: string;
   readonly checkStatusCta: string;
+  readonly startedNoticeTitle: string;
+  readonly startedNoticeBody: string;
   readonly errorTitle: string;
   readonly errorMessages: Readonly<{
     forbidden_origin: string;
@@ -84,7 +86,7 @@ const AR: CancelCopy = {
     "لم تتوفّر بيانات كاملة للتوقيت الفعلي لأول فترة. حدّث حالة الحجز للتحقّق قبل الإلغاء.",
   cancelledSuccessTitle: "تم إلغاء الحجز",
   cancelledSuccessBody:
-    "تم تسجيل الإلغاء من الخادم. راجع المبلغ المدفوع السابق وأي حالة استرداد منفصلة أدناه — وجود رصيد متبقٍ صفر لا يعني اكتمال الاسترداد.",
+    "تم تسجيل الإلغاء من الخادم. راجع المبلغ المدفوع السابق وأي حالة استرداد منفصلة في قسم حالة المدفوعات — وجود رصيد متبقٍ صفر لا يعني اكتمال الاسترداد.",
   alreadyCancelledNotice: "تم إلغاء هذا الحجز بالفعل من الخادم.",
   reviewChangedTitle: "تغيّرت حالة أو تفاصيل الحجز",
   reviewChangedBody:
@@ -93,6 +95,9 @@ const AR: CancelCopy = {
   ambiguousBody:
     "انقطع الاتصال أو تأخّر رد الخادم ولم نتمكّن من تأكيد ما إذا كان الحجز قد أُلغي. لا تُعِد الإرسال تلقائياً — اضغط «تحقّق من حالة الحجز» أولاً.",
   checkStatusCta: "تحقّق من حالة الحجز",
+  startedNoticeTitle: "بدأ موعد هذا الحجز بالفعل",
+  startedNoticeBody:
+    "بدأت أول فترة في الحجز، لذلك لم يعد الإلغاء أونلاين متاحاً. تواصل مباشرةً مع الملعب لأي استفسار.",
   errorTitle: "تعذّر إلغاء الحجز",
   errorMessages: {
     forbidden_origin: "تعذّر التحقق من مصدر الطلب. أعد تحميل الصفحة وحاول مجدداً.",
@@ -149,7 +154,7 @@ const EN: CancelCopy = {
     "Reliable timing data for the first period is unavailable. Refresh status before cancelling.",
   cancelledSuccessTitle: "Booking cancelled",
   cancelledSuccessBody:
-    "The server recorded the cancellation. Review prior paid amounts and any separate refund status below — a zero remaining balance does not mean a refund has completed.",
+    "The server recorded the cancellation. Review prior paid amounts and any separate refund status in the payments section — a zero remaining balance does not mean a refund has completed.",
   alreadyCancelledNotice: "This booking is already cancelled on the server.",
   reviewChangedTitle: "Booking status or details changed",
   reviewChangedBody:
@@ -158,6 +163,9 @@ const EN: CancelCopy = {
   ambiguousBody:
     "The response timed out or dropped before confirmation. Do not resubmit automatically — check the booking status first.",
   checkStatusCta: "Check booking status",
+  startedNoticeTitle: "This booking has already started",
+  startedNoticeBody:
+    "The first period has started, so online cancellation is no longer available. Contact the venue directly if you need help.",
   errorTitle: "Could not cancel booking",
   errorMessages: {
     forbidden_origin: "Request origin could not be verified. Reload and try again.",

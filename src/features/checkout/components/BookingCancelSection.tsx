@@ -17,9 +17,11 @@ import {
 import { getCancelCopy } from "../cancel-copy";
 import {
   buildCancelBookingSnapshot,
+  doesCancelSnapshotMatchBooking,
   hasCompletedCashPayment,
   MAX_CANCEL_REASON_LENGTH,
   normalizeCancelReason,
+  type CancelBookingSnapshot,
 } from "../cancel-types";
 import type {
   CancelBookingActionResult,
@@ -31,25 +33,41 @@ export interface BookingCancelSectionProps {
   booking: PlayerBooking;
   pitchSchedule: BookingPitchSchedule | null;
   referenceNowMs: number | null;
+  /** Live server-anchored clock getter invoked synchronously on open/confirm. */
+  getNowMs?: () => number | null;
   isRefreshingStatus: boolean;
   onRefreshStatus: () => void | Promise<void>;
   onBookingUpdated: (booking: PlayerBooking) => void;
   onSessionChanged: () => void;
+  /** Notify parent clock when an open/confirm check detects boundary rollover. */
+  onClockSync?: () => void;
   /** Optional injection strictly for automated component tests. */
   cancelActionOverride?: (
     input: CancelBookingInput
   ) => Promise<CancelBookingActionResult>;
 }
 
+type CancelNotice =
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "already_cancelled" }
+  | { readonly kind: "cash_restricted" }
+  | { readonly kind: "review_changed" }
+  | { readonly kind: "started" }
+  | { readonly kind: "ambiguous" }
+  | { readonly kind: "error"; readonly message: string }
+  | null;
+
 export function BookingCancelSection({
   locale,
   booking,
   pitchSchedule,
   referenceNowMs,
+  getNowMs,
   isRefreshingStatus,
   onRefreshStatus,
   onBookingUpdated,
   onSessionChanged,
+  onClockSync,
   cancelActionOverride,
 }: BookingCancelSectionProps) {
   const copy = getCancelCopy(locale);
@@ -58,24 +76,19 @@ export function BookingCancelSection({
   const reasonErrorId = useId();
 
   const [isOpen, setIsOpen] = useState(false);
+  // P4b-C: Bind every open confirmation dialog strictly to the terms shown when opened.
+  const [reviewedSnapshot, setReviewedSnapshot] = useState<CancelBookingSnapshot | null>(null);
   // Strictly in-memory only — never in URL, localStorage, sessionStorage, or telemetry.
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
-  const [notice, setNotice] = useState<
-    | { readonly kind: "cancelled" }
-    | { readonly kind: "already_cancelled" }
-    | { readonly kind: "cash_restricted" }
-    | { readonly kind: "review_changed" }
-    | { readonly kind: "ambiguous" }
-    | { readonly kind: "error"; readonly message: string }
-    | null
-  >(null);
+  const [notice, setNotice] = useState<CancelNotice>(null);
 
   const inFlightRef = useRef(false);
   const attemptRef = useRef(0);
   const mountedRef = useRef(true);
   const reasonRef = useRef<HTMLTextAreaElement | null>(null);
+  const reviewedSnapshotRef = useRef<CancelBookingSnapshot | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -95,6 +108,8 @@ export function BookingCancelSection({
       if (evt?.data?.type === "signed_out" || evt?.data?.type === "signed_in") {
         attemptRef.current += 1;
         inFlightRef.current = false;
+        reviewedSnapshotRef.current = null;
+        setReviewedSnapshot(null);
         setIsOpen(false);
         setReason("");
         setReasonError(null);
@@ -130,6 +145,58 @@ export function BookingCancelSection({
     !cashRestricted &&
     timing.status === "upcoming" &&
     !showAmbiguous;
+
+  // P4b-B / P4b-C / P4b-D: Derive dialog validity synchronously on render so stale terms,
+  // started bookings, cash restrictions, or cancellations retire immediately on the same frame.
+  const dialogSnapshotMatches =
+    reviewedSnapshot !== null && doesCancelSnapshotMatchBooking(reviewedSnapshot, booking);
+  const dialogStaleDueToChange =
+    isOpen && !isCancelling && reviewedSnapshot !== null && !dialogSnapshotMatches;
+  const dialogStaleDueToStart =
+    isOpen && !isCancelling && isStatusEligible && !cashRestricted && timing.status === "started";
+  const dialogInvalidated =
+    isOpen && !isCancelling && (!dialogSnapshotMatches || !canOpenCancel);
+  const effectiveIsOpen = isOpen && (isCancelling || (canOpenCancel && dialogSnapshotMatches));
+
+  // Clear stored reason/snapshot and persist the retirement explanation once an open dialog invalidates.
+  useEffect(() => {
+    if (!dialogInvalidated) {
+      return;
+    }
+    const retiredNotice: CancelNotice =
+      booking.status === "cancelled"
+        ? null
+        : cashRestricted
+        ? { kind: "cash_restricted" }
+        : timing.status === "started" && isStatusEligible
+        ? { kind: "started" }
+        : dialogStaleDueToChange
+        ? { kind: "review_changed" }
+        : null;
+    const timer = window.setTimeout(() => {
+      if (!mountedRef.current) return;
+      reviewedSnapshotRef.current = null;
+      setReviewedSnapshot(null);
+      setIsOpen(false);
+      setReason("");
+      setReasonError(null);
+      if (retiredNotice !== null) {
+        setNotice(retiredNotice);
+      } else if (booking.status === "cancelled") {
+        setNotice((prev) =>
+          prev?.kind === "cancelled" || prev?.kind === "already_cancelled" ? prev : null
+        );
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    booking.status,
+    cashRestricted,
+    dialogInvalidated,
+    dialogStaleDueToChange,
+    isStatusEligible,
+    timing.status,
+  ]);
 
   const dates = resolveBookingPeriodDates(booking, pitchSchedule);
   const pitchDisplay =
@@ -167,15 +234,63 @@ export function BookingCancelSection({
         )} · ${booking.durationMinutes} ${copy.minutesUnit}`
       : `${booking.durationMinutes} ${copy.minutesUnit}`;
 
+  const retireOpenDialog = (nextNotice: CancelNotice) => {
+    reviewedSnapshotRef.current = null;
+    setReviewedSnapshot(null);
+    setIsOpen(false);
+    setReason("");
+    setReasonError(null);
+    if (nextNotice !== null) {
+      setNotice(nextNotice);
+    }
+  };
+
   const handleClose = () => {
     if (inFlightRef.current) return;
+    reviewedSnapshotRef.current = null;
+    setReviewedSnapshot(null);
     setIsOpen(false);
     setReason("");
     setReasonError(null);
   };
 
+  const handleOpen = () => {
+    const liveNow = getNowMs ? getNowMs() : referenceNowMs;
+    const liveTiming = getBookingFirstStartTiming(booking, pitchSchedule, liveNow);
+    if (liveTiming.status !== "upcoming") {
+      onClockSync?.();
+      if (liveTiming.status === "started") {
+        setNotice({ kind: "started" });
+      }
+      return;
+    }
+    const snapshot = buildCancelBookingSnapshot(booking);
+    reviewedSnapshotRef.current = snapshot;
+    setReviewedSnapshot(snapshot);
+    setReasonError(null);
+    setNotice(null);
+    setIsOpen(true);
+  };
+
   const handleConfirm = async () => {
     if (inFlightRef.current || !canOpenCancel) return;
+
+    // P4b-C: Confirm strictly against the snapshot captured when the dialog opened.
+    const openedSnapshot = reviewedSnapshotRef.current;
+    if (!openedSnapshot || !doesCancelSnapshotMatchBooking(openedSnapshot, booking)) {
+      retireOpenDialog({ kind: "review_changed" });
+      return;
+    }
+
+    // P4b-B: Re-check live server-anchored start instant immediately before confirming.
+    const liveNow = getNowMs ? getNowMs() : referenceNowMs;
+    const liveTiming = getBookingFirstStartTiming(booking, pitchSchedule, liveNow);
+    if (liveTiming.status !== "upcoming") {
+      onClockSync?.();
+      retireOpenDialog(liveTiming.status === "started" ? { kind: "started" } : null);
+      return;
+    }
+
     setReasonError(null);
 
     const check = normalizeCancelReason(reason);
@@ -201,7 +316,7 @@ export function BookingCancelSection({
         bookingId: booking.id,
         reason: check.value,
         confirmed: true,
-        reviewedSnapshot: buildCancelBookingSnapshot(booking),
+        reviewedSnapshot: openedSnapshot,
       });
 
       if (!mountedRef.current || attemptRef.current !== attemptId) {
@@ -209,54 +324,45 @@ export function BookingCancelSection({
       }
 
       if (res.status === "cancelled" || res.status === "already_cancelled") {
-        setIsOpen(false);
-        setReason("");
+        retireOpenDialog({ kind: res.status });
         onBookingUpdated(res.booking);
-        setNotice({ kind: res.status });
         return;
       }
 
       if (res.status === "cash_restricted") {
-        setIsOpen(false);
-        setReason("");
+        retireOpenDialog({ kind: "cash_restricted" });
         onBookingUpdated(res.booking);
-        setNotice({ kind: "cash_restricted" });
         return;
       }
 
       if (res.status === "review_changed") {
-        setIsOpen(false);
-        setReason("");
+        retireOpenDialog({ kind: "review_changed" });
         onBookingUpdated(res.booking);
-        setNotice({ kind: "review_changed" });
         return;
       }
 
       if (res.status === "not_eligible") {
-        setIsOpen(false);
-        setReason("");
+        retireOpenDialog({ kind: "error", message: copy.errorMessages.conflict });
         onBookingUpdated(res.booking);
-        setNotice({ kind: "error", message: copy.errorMessages.conflict });
         return;
       }
 
       if (res.status === "ambiguous") {
-        setIsOpen(false);
-        setReason("");
+        retireOpenDialog({ kind: "ambiguous" });
         if (res.booking) {
           onBookingUpdated(res.booking);
         }
-        setNotice({ kind: "ambiguous" });
         return;
       }
 
       if (res.status === "error") {
         if (res.code === "unauthorized" || res.code === "forbidden") {
-          setIsOpen(false);
-          setReason("");
+          retireOpenDialog(null);
           onSessionChanged();
           return;
         }
+        reviewedSnapshotRef.current = null;
+        setReviewedSnapshot(null);
         setIsOpen(false);
         setNotice({ kind: "error", message: copy.errorMessages[res.code] });
       }
@@ -264,9 +370,7 @@ export function BookingCancelSection({
       if (!mountedRef.current || attemptRef.current !== attemptId) {
         return;
       }
-      setIsOpen(false);
-      setReason("");
-      setNotice({ kind: "ambiguous" });
+      retireOpenDialog({ kind: "ambiguous" });
     } finally {
       if (attemptRef.current === attemptId) {
         inFlightRef.current = false;
@@ -275,13 +379,21 @@ export function BookingCancelSection({
     }
   };
 
+  const showStartedNotice =
+    booking.status !== "cancelled" &&
+    (notice?.kind === "started" || dialogStaleDueToStart);
+  const showReviewChangedNotice =
+    booking.status !== "cancelled" &&
+    (notice?.kind === "review_changed" || dialogStaleDueToChange);
+
   if (
     !showCancelledNotice &&
     !showAmbiguous &&
     !cashRestricted &&
     !canOpenCancel &&
+    !showStartedNotice &&
+    !showReviewChangedNotice &&
     !(isStatusEligible && timing.status === "unknown") &&
-    notice?.kind !== "review_changed" &&
     notice?.kind !== "error"
   ) {
     return null;
@@ -303,11 +415,19 @@ export function BookingCancelSection({
         />
       ) : null}
 
-      {notice?.kind === "review_changed" ? (
+      {showReviewChangedNotice ? (
         <InlineAlert
           tone="warning"
           title={copy.reviewChangedTitle}
           description={copy.reviewChangedBody}
+        />
+      ) : null}
+
+      {showStartedNotice ? (
+        <InlineAlert
+          tone="warning"
+          title={copy.startedNoticeTitle}
+          description={copy.startedNoticeBody}
         />
       ) : null}
 
@@ -356,10 +476,7 @@ export function BookingCancelSection({
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              setReasonError(null);
-              setIsOpen(true);
-            }}
+            onClick={handleOpen}
             className="border-[var(--sf-danger)]/45 text-[var(--sf-danger)] hover:bg-[var(--sf-danger)]/10"
           >
             {copy.openCancelCta}
@@ -368,7 +485,7 @@ export function BookingCancelSection({
       ) : null}
 
       <ConfirmDialog
-        isOpen={isOpen}
+        isOpen={effectiveIsOpen}
         onCancel={handleClose}
         onConfirm={() => void handleConfirm()}
         title={copy.dialogTitle}

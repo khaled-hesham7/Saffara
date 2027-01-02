@@ -10,6 +10,7 @@ import {
 } from "@/features/checkout/adapters/cancel-adapter";
 import {
   buildCancelBookingSnapshot,
+  doesCancelSnapshotMatchBooking,
   normalizeCancelReason,
 } from "@/features/checkout/cancel-types";
 import {
@@ -280,5 +281,82 @@ describe("Player 4b — runCancelBooking server guardrails", () => {
         )
       ).status
     ).toBe("cash_restricted");
+  });
+
+  it("P4b-A asks for a new decision when a transfer appeared after review, distinguishes null vs empty payments, and accepts unchanged reviewed transfer", async () => {
+    const before = makeBooking({ payments: [] });
+    const withClaim = makeBooking({
+      payments: [
+        {
+          paymentCode: "WEB-NEW",
+          paymentType: "deposit",
+          paymentMethod: "instapay",
+          amount: "100.00",
+          amountMinorUnits: 10000,
+          currency: "EGP",
+          precision: 2,
+          status: "pending",
+          paidAt: null,
+        },
+      ],
+    });
+
+    // 1. New pending transfer with unchanged totals -> review_changed, 0 writes
+    const claimDeps = makeDeps({ getBooking: vi.fn().mockResolvedValue(ok(withClaim)) });
+    const claimResult = await runCancelBooking(
+      {
+        locale: "en",
+        bookingId: before.id,
+        confirmed: true,
+        reviewedSnapshot: buildCancelBookingSnapshot(before),
+      },
+      claimDeps
+    );
+    expect({ result: claimResult.status, writes: vi.mocked(claimDeps.cancelBooking).mock.calls.length }).toEqual({
+      result: "review_changed",
+      writes: 0,
+    });
+
+    // 2. Unloaded payments (null) vs empty array ([]) -> review_changed, 0 writes
+    const unloaded = makeBooking({ payments: null });
+    const unloadedDeps = makeDeps({ getBooking: vi.fn().mockResolvedValue(ok(before)) });
+    const nullVsEmpty = await runCancelBooking(
+      {
+        locale: "en",
+        bookingId: unloaded.id,
+        confirmed: true,
+        reviewedSnapshot: buildCancelBookingSnapshot(unloaded),
+      },
+      unloadedDeps
+    );
+    expect({ result: nullVsEmpty.status, writes: vi.mocked(unloadedDeps.cancelBooking).mock.calls.length }).toEqual({
+      result: "review_changed",
+      writes: 0,
+    });
+
+    // 3. Already-reviewed unchanged pending transfer succeeds cleanly
+    const sameClaimDeps = makeDeps({
+      getBooking: vi.fn().mockResolvedValue(ok(withClaim)),
+      cancelBooking: vi.fn().mockResolvedValue(ok(makeCancelled({ payments: withClaim.payments }))),
+    });
+    const sameRes = await runCancelBooking(
+      {
+        locale: "en",
+        bookingId: withClaim.id,
+        confirmed: true,
+        reviewedSnapshot: buildCancelBookingSnapshot(withClaim),
+      },
+      sameClaimDeps
+    );
+    expect({ result: sameRes.status, writes: vi.mocked(sameClaimDeps.cancelBooking).mock.calls.length }).toEqual({
+      result: "cancelled",
+      writes: 1,
+    });
+
+    // 4. Snapshot without payment state fields is rejected
+    const legacySnapshot = { ...buildCancelBookingSnapshot(before) } as Record<string, unknown>;
+    delete legacySnapshot.paymentsLoaded;
+    delete legacySnapshot.payments;
+    expect(doesCancelSnapshotMatchBooking(legacySnapshot, before)).toBe(false);
   });
 });

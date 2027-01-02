@@ -38,6 +38,16 @@ export function normalizeCancelReason(raw: unknown): CancelReasonValidation {
   return { ok: true, value: trimmed };
 }
 
+export interface CancelBookingPaymentSnapshot {
+  readonly paymentType: string;
+  readonly paymentMethod: string;
+  readonly status: string;
+  readonly amountMinorUnits: number;
+  readonly currency: string;
+  readonly precision: number;
+  readonly isPaid: boolean;
+}
+
 export interface CancelBookingPeriodSnapshot {
   readonly id: number;
   readonly operatingDate: string;
@@ -58,9 +68,65 @@ export interface CancelBookingSnapshot {
   readonly remainingMinorUnits: number;
   readonly slotIds: readonly number[];
   readonly periods: readonly CancelBookingPeriodSnapshot[];
+  /** Distinguishes unloaded payments (`false`, `payments: null`) from empty (`true`, `payments: []`). */
+  readonly paymentsLoaded: boolean;
+  /** Normalized non-sensitive payment state controlling warnings (e.g. pending transfer / cash). */
+  readonly payments: readonly CancelBookingPaymentSnapshot[] | null;
+}
+
+function normalizePaymentSnapshotEntry(p: {
+  readonly paymentType: string;
+  readonly paymentMethod: string;
+  readonly status: string;
+  readonly amountMinorUnits: number;
+  readonly currency: string;
+  readonly precision: number;
+  readonly isPaid: boolean;
+}): CancelBookingPaymentSnapshot {
+  return {
+    paymentType: p.paymentType.trim().toLowerCase(),
+    paymentMethod: p.paymentMethod.trim().toLowerCase(),
+    status: p.status.trim().toLowerCase(),
+    amountMinorUnits: p.amountMinorUnits,
+    currency: p.currency.trim().toUpperCase(),
+    precision: p.precision,
+    isPaid: p.isPaid,
+  };
+}
+
+function sortPaymentSnapshots(
+  entries: readonly CancelBookingPaymentSnapshot[]
+): CancelBookingPaymentSnapshot[] {
+  return [...entries].sort((a, b) => {
+    const ka = `${a.paymentType}|${a.paymentMethod}|${a.status}|${a.currency}|${a.precision}|${a.amountMinorUnits}|${a.isPaid ? 1 : 0}`;
+    const kb = `${b.paymentType}|${b.paymentMethod}|${b.status}|${b.currency}|${b.precision}|${b.amountMinorUnits}|${b.isPaid ? 1 : 0}`;
+    return ka.localeCompare(kb);
+  });
+}
+
+function normalizeBookingPaymentsForSnapshot(
+  payments: PlayerBooking["payments"]
+): readonly CancelBookingPaymentSnapshot[] | null {
+  if (!payments) {
+    return null;
+  }
+  return sortPaymentSnapshots(
+    payments.map((p) =>
+      normalizePaymentSnapshotEntry({
+        paymentType: p.paymentType,
+        paymentMethod: p.paymentMethod,
+        status: p.status,
+        amountMinorUnits: p.amountMinorUnits,
+        currency: p.currency,
+        precision: p.precision,
+        isPaid: p.paidAt !== null,
+      })
+    )
+  );
 }
 
 export function buildCancelBookingSnapshot(booking: PlayerBooking): CancelBookingSnapshot {
+  const normalizedPayments = normalizeBookingPaymentsForSnapshot(booking.payments);
   return {
     bookingId: booking.id,
     pitchId: booking.pitch.id,
@@ -79,6 +145,8 @@ export function buildCancelBookingSnapshot(booking: PlayerBooking): CancelBookin
       durationMinutes: s.durationMinutes,
       priceMinorUnits: s.priceMinorUnits,
     })),
+    paymentsLoaded: normalizedPayments !== null,
+    payments: normalizedPayments,
   };
 }
 
@@ -135,6 +203,71 @@ export function doesCancelSnapshotMatchBooking(
       p.priceMinorUnits !== exp.priceMinorUnits
     ) {
       return false;
+    }
+  }
+  // P4b-A: Strictly require normalized payment state (distinguishing unloaded null from empty []).
+  if (typeof s.paymentsLoaded !== "boolean") {
+    return false;
+  }
+  const expectedPayments = normalizeBookingPaymentsForSnapshot(booking.payments);
+  if (expectedPayments === null) {
+    if (s.paymentsLoaded !== false || s.payments !== null) {
+      return false;
+    }
+  } else {
+    if (
+      s.paymentsLoaded !== true ||
+      !Array.isArray(s.payments) ||
+      s.payments.length !== expectedPayments.length
+    ) {
+      return false;
+    }
+    const parsedIncoming: CancelBookingPaymentSnapshot[] = [];
+    for (const raw of s.payments) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return false;
+      }
+      const p = raw as Record<string, unknown>;
+      if (
+        typeof p.paymentType !== "string" ||
+        typeof p.paymentMethod !== "string" ||
+        typeof p.status !== "string" ||
+        typeof p.amountMinorUnits !== "number" ||
+        !Number.isSafeInteger(p.amountMinorUnits) ||
+        typeof p.currency !== "string" ||
+        typeof p.precision !== "number" ||
+        !Number.isInteger(p.precision) ||
+        typeof p.isPaid !== "boolean"
+      ) {
+        return false;
+      }
+      parsedIncoming.push(
+        normalizePaymentSnapshotEntry({
+          paymentType: p.paymentType,
+          paymentMethod: p.paymentMethod,
+          status: p.status,
+          amountMinorUnits: p.amountMinorUnits,
+          currency: p.currency,
+          precision: p.precision,
+          isPaid: p.isPaid,
+        })
+      );
+    }
+    const sortedIncoming = sortPaymentSnapshots(parsedIncoming);
+    for (let i = 0; i < expectedPayments.length; i++) {
+      const a = sortedIncoming[i];
+      const b = expectedPayments[i];
+      if (
+        a.paymentType !== b.paymentType ||
+        a.paymentMethod !== b.paymentMethod ||
+        a.status !== b.status ||
+        a.amountMinorUnits !== b.amountMinorUnits ||
+        a.currency !== b.currency ||
+        a.precision !== b.precision ||
+        a.isPaid !== b.isPaid
+      ) {
+        return false;
+      }
     }
   }
   return true;

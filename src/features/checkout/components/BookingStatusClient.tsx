@@ -17,6 +17,7 @@ import type { PlayerBooking } from "../adapters/booking-adapter";
 import { formatFixedMinorUnits } from "../adapters/quote-adapter";
 import {
   buildBookingsListHref,
+  getBookingFirstStartTiming,
   resolveBookingPeriodDates,
   type BookingPitchSchedule,
 } from "../booking-dates";
@@ -65,6 +66,8 @@ const subscribeNoop = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 function formatCountdownMmSs(remainingMs: number): string {
   const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
   const mins = Math.floor(totalSeconds / 60);
@@ -90,12 +93,56 @@ export function BookingStatusClient({
   const resolvedBackToListHref = backToListHref ?? buildBookingsListHref(locale, 1);
   const isClient = useSyncExternalStore(subscribeNoop, getClientSnapshot, getServerSnapshot);
 
-  const [booking, setBooking] = useState<PlayerBooking | null>(initialBooking);
-  const [refreshState, setRefreshState] = useState<"idle" | "pending" | "failed" | "complete">("idle");
-  const [sessionChanged, setSessionChanged] = useState(false);
+  // P4b-D: Snapshot-keyed derived state so fresh same-ID server renders (router.refresh /
+  // rerender) immediately adopt updated booking details without resurrecting cancelled state.
+  const [overrideState, setOverrideState] = useState<{
+    forInitial: PlayerBooking;
+    booking: PlayerBooking;
+  } | null>(null);
+  const [cancelledGuard, setCancelledGuard] = useState<{
+    bookingId: number;
+    booking: PlayerBooking;
+  } | null>(null);
+  const [clearedForInitial, setClearedForInitial] = useState<PlayerBooking | null>(null);
+  const [refreshMeta, setRefreshMeta] = useState<{
+    forInitial: PlayerBooking;
+    state: "idle" | "pending" | "failed" | "complete";
+  }>({ forInitial: initialBooking, state: "idle" });
+
+  // P4b-B: Deterministic SSR/hydration server-anchored clock that advances on start boundaries
+  // and visibility changes even for confirmed bookings with no hold timer.
+  const [clockState, setClockState] = useState<{
+    forInitialNow: number | undefined;
+    value: number | null;
+  }>({ forInitialNow: initialNowMs, value: initialNowMs ?? null });
+  const clockAnchorRef = useRef<{
+    forInitialNow: number | undefined;
+    serverNowMs: number | null;
+    clientStartMs: number;
+  } | null>(null);
+
+  const sessionChanged = clearedForInitial === initialBooking;
+  const booking: PlayerBooking | null = sessionChanged
+    ? null
+    : overrideState && overrideState.forInitial === initialBooking
+    ? overrideState.booking
+    : cancelledGuard &&
+      cancelledGuard.bookingId === initialBooking.id &&
+      initialBooking.status !== "cancelled"
+    ? cancelledGuard.booking
+    : initialBooking;
+  const refreshState =
+    refreshMeta.forInitial === initialBooking ? refreshMeta.state : "idle";
+  const effectiveReferenceNowMs =
+    clockState.forInitialNow === initialNowMs
+      ? clockState.value
+      : initialNowMs ?? null;
 
   // P2-D: Deterministic SSR/hydration initial countdown value (zero mismatch without suppressing warnings)
-  const [remainingMs, setRemainingMs] = useState<number | null>(() => {
+  const [remainingState, setRemainingState] = useState<{
+    forKey: string;
+    ms: number;
+  } | null>(() => {
     if (
       initialNowMs === undefined ||
       initialBooking.status !== "pending_payment" ||
@@ -105,7 +152,10 @@ export function BookingStatusClient({
     }
     const deadline = Date.parse(initialBooking.lockedUntil);
     if (!Number.isFinite(deadline)) return null;
-    return Math.max(0, deadline - initialNowMs);
+    return {
+      forKey: `${initialBooking.id}:${initialBooking.lockedUntil}`,
+      ms: Math.max(0, deadline - initialNowMs),
+    };
   });
 
   const expiryReconciledRef = useRef<string | null>(null);
@@ -121,6 +171,30 @@ export function BookingStatusClient({
     statusAbortRef.current = null;
   }, []);
 
+  const getAnchoredNowMs = useCallback((): number => {
+    const currentClient = nowMs();
+    if (
+      !clockAnchorRef.current ||
+      clockAnchorRef.current.forInitialNow !== initialNowMs
+    ) {
+      clockAnchorRef.current = {
+        forInitialNow: initialNowMs,
+        serverNowMs: initialNowMs ?? null,
+        clientStartMs: currentClient,
+      };
+    }
+    const anchor = clockAnchorRef.current;
+    return anchor.serverNowMs !== null
+      ? anchor.serverNowMs + (currentClient - anchor.clientStartMs)
+      : currentClient;
+  }, [initialNowMs, nowMs]);
+
+  const syncClockNow = useCallback(() => {
+    const nextNow = getAnchoredNowMs();
+    setClockState({ forInitialNow: initialNowMs, value: nextNow });
+    return nextNow;
+  }, [getAnchoredNowMs, initialNowMs]);
+
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -131,48 +205,132 @@ export function BookingStatusClient({
     };
   }, []);
 
-  // Invalidate any in-flight read when switching booking ID
+  // Invalidate any in-flight read when switching booking ID or receiving fresh server props
   useEffect(() => {
     invalidatePendingStatusReads();
-  }, [initialBooking.id, invalidatePendingStatusReads]);
+  }, [initialBooking, invalidatePendingStatusReads]);
+
+  // Capture mount anchor and sync live clock immediately after hydration when no server timestamp was supplied
+  useEffect(() => {
+    const initTimer = window.setTimeout(() => {
+      if (!isMountedRef.current) return;
+      const synced = getAnchoredNowMs();
+      setClockState((prev) =>
+        prev.forInitialNow === initialNowMs && prev.value === synced
+          ? prev
+          : { forInitialNow: initialNowMs, value: synced }
+      );
+    }, 0);
+    return () => window.clearTimeout(initTimer);
+  }, [getAnchoredNowMs, initialNowMs]);
 
   const isPending = booking?.status === "pending_payment";
   const deadlineMs =
     isPending && booking?.lockedUntil ? Date.parse(booking.lockedUntil) : NaN;
   const hasValidDeadline = isPending && Number.isFinite(deadlineMs);
+  const remainingKey = booking ? `${booking.id}:${booking.lockedUntil ?? ""}` : "";
+  const remainingMs =
+    hasValidDeadline && remainingState?.forKey === remainingKey
+      ? remainingState.ms
+      : hasValidDeadline && effectiveReferenceNowMs !== null
+      ? Math.max(0, deadlineMs - effectiveReferenceNowMs)
+      : null;
   const isHoldExpired = isPending && hasValidDeadline && remainingMs !== null && remainingMs <= 0;
   const isDeadlineMissing = isPending && !hasValidDeadline;
+
+  const isEligibleForStartTimer =
+    booking?.status === "pending_payment" || booking?.status === "confirmed";
+  const firstStartTiming =
+    booking && isEligibleForStartTimer
+      ? getBookingFirstStartTiming(booking, pitchSchedule, effectiveReferenceNowMs)
+      : { status: "unknown" as const };
+  const firstStartMs =
+    firstStartTiming.status === "upcoming" ? firstStartTiming.startMs : null;
+
+  // P4b-B: Schedule exact eligibility cutoff timer at the first period's start instant
+  // (chunking safely past MAX_TIMEOUT_MS) and recheck on visibilitychange even for confirmed bookings.
+  useEffect(() => {
+    if (!isEligibleForStartTimer || firstStartMs === null) {
+      return;
+    }
+    let timeoutId: number | null = null;
+    const arm = () => {
+      if (!isMountedRef.current) return;
+      const current = getAnchoredNowMs();
+      const delay = firstStartMs - current;
+      if (delay <= 0) {
+        setClockState({ forInitialNow: initialNowMs, value: current });
+        return;
+      }
+      timeoutId = window.setTimeout(arm, Math.min(delay, MAX_TIMEOUT_MS));
+    };
+    const current = getAnchoredNowMs();
+    const initialDelay = firstStartMs - current;
+    timeoutId = window.setTimeout(
+      arm,
+      initialDelay <= 0 ? 0 : Math.min(initialDelay, MAX_TIMEOUT_MS)
+    );
+    const onVisibility = () => {
+      const synced = syncClockNow();
+      if (synced < firstStartMs && timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = window.setTimeout(arm, Math.min(firstStartMs - synced, MAX_TIMEOUT_MS));
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [firstStartMs, getAnchoredNowMs, initialNowMs, isEligibleForStartTimer, syncClockNow]);
 
   const applyAuthoritativeBooking = useCallback(
     (nextBooking: PlayerBooking) => {
       // P3-D / P4b: Supersede any older in-flight A48 read and never let a stale
       // active snapshot overwrite an already-cancelled booking within this session.
       invalidatePendingStatusReads();
-      setBooking((prev) =>
-        prev && prev.status === "cancelled" && nextBooking.status !== "cancelled"
-          ? prev
-          : nextBooking
-      );
-      setRefreshState("idle");
-      if (nextBooking.status === "pending_payment" && nextBooking.lockedUntil) {
-        const nextDeadline = Date.parse(nextBooking.lockedUntil);
-        setRemainingMs(
-          Number.isFinite(nextDeadline) ? Math.max(0, nextDeadline - nowMs()) : null
-        );
+      setClearedForInitial(null);
+      const currentDisplayed =
+        overrideState && overrideState.forInitial === initialBooking
+          ? overrideState.booking
+          : cancelledGuard &&
+            cancelledGuard.bookingId === initialBooking.id &&
+            initialBooking.status !== "cancelled"
+          ? cancelledGuard.booking
+          : initialBooking;
+      const resolved =
+        currentDisplayed.status === "cancelled" && nextBooking.status !== "cancelled"
+          ? currentDisplayed
+          : nextBooking;
+      setOverrideState({ forInitial: initialBooking, booking: resolved });
+      if (resolved.status === "cancelled") {
+        setCancelledGuard({ bookingId: resolved.id, booking: resolved });
+      }
+      setRefreshMeta({ forInitial: initialBooking, state: "idle" });
+      if (resolved.status === "pending_payment" && resolved.lockedUntil) {
+        const nextDeadline = Date.parse(resolved.lockedUntil);
+        if (Number.isFinite(nextDeadline)) {
+          setRemainingState({
+            forKey: `${resolved.id}:${resolved.lockedUntil}`,
+            ms: Math.max(0, nextDeadline - getAnchoredNowMs()),
+          });
+        } else {
+          setRemainingState(null);
+        }
       } else {
-        setRemainingMs(null);
+        setRemainingState(null);
       }
     },
-    [invalidatePendingStatusReads, nowMs]
+    [cancelledGuard, getAnchoredNowMs, initialBooking, invalidatePendingStatusReads, overrideState]
   );
 
   const handleSessionChanged = useCallback(() => {
     invalidatePendingStatusReads();
-    setBooking(null);
-    setSessionChanged(true);
-    setRefreshState("idle");
+    setClearedForInitial(initialBooking);
+    setOverrideState(null);
+    setRefreshMeta({ forInitial: initialBooking, state: "idle" });
     router.refresh();
-  }, [invalidatePendingStatusReads, router]);
+  }, [initialBooking, invalidatePendingStatusReads, router]);
 
   const refreshAuthoritativeStatus = useCallback(async () => {
     if (!booking) return;
@@ -180,7 +338,7 @@ export function BookingStatusClient({
     const gen = statusReadGenRef.current;
     const controller = new AbortController();
     statusAbortRef.current = controller;
-    setRefreshState("pending");
+    setRefreshMeta({ forInitial: initialBooking, state: "pending" });
     try {
       const res = await fetchPlayerBookingClient(booking.id, {
         signal: controller.signal,
@@ -191,11 +349,11 @@ export function BookingStatusClient({
           handleSessionChanged();
           return;
         }
-        setRefreshState("failed");
+        setRefreshMeta({ forInitial: initialBooking, state: "failed" });
         return;
       }
       applyAuthoritativeBooking(res.data);
-      setRefreshState("complete");
+      setRefreshMeta({ forInitial: initialBooking, state: "complete" });
     } catch (err) {
       if (
         (err instanceof Error && err.name === "AbortError") ||
@@ -204,13 +362,13 @@ export function BookingStatusClient({
       ) {
         return;
       }
-      setRefreshState("failed");
+      setRefreshMeta({ forInitial: initialBooking, state: "failed" });
     } finally {
       if (statusReadGenRef.current === gen && statusAbortRef.current === controller) {
         statusAbortRef.current = null;
       }
     }
-  }, [applyAuthoritativeBooking, booking, handleSessionChanged, invalidatePendingStatusReads]);
+  }, [applyAuthoritativeBooking, booking, handleSessionChanged, initialBooking, invalidatePendingStatusReads]);
 
   // P2-C: Automatically reconcile a pending booking with a missing/invalid deadline ONCE per state key
   useEffect(() => {
@@ -236,15 +394,16 @@ export function BookingStatusClient({
     const ch = new BroadcastChannel("suffara_auth_events");
     ch.onmessage = (evt) => {
       if (evt?.data?.type === "signed_out" || evt?.data?.type === "signed_in") {
-        setBooking(null);
-        setSessionChanged(true);
+        invalidatePendingStatusReads();
+        setClearedForInitial(initialBooking);
+        setOverrideState(null);
         router.refresh();
       }
     };
     return () => {
       ch.close();
     };
-  }, [router]);
+  }, [initialBooking, invalidatePendingStatusReads, router]);
 
   // Absolute deadline countdown (syncs immediately on mount, reconciles on visibilitychange, never resets)
   useEffect(() => {
@@ -252,8 +411,10 @@ export function BookingStatusClient({
       return;
     }
     const updateTick = () => {
-      const next = Math.max(0, deadlineMs - nowMs());
-      setRemainingMs(next);
+      const current = getAnchoredNowMs();
+      const next = Math.max(0, deadlineMs - current);
+      setClockState({ forInitialNow: initialNowMs, value: current });
+      setRemainingState({ forKey: remainingKey, ms: next });
       if (next <= 0 && booking?.lockedUntil && expiryReconciledRef.current !== booking.lockedUntil) {
         expiryReconciledRef.current = booking.lockedUntil;
         void refreshAuthoritativeStatus();
@@ -273,7 +434,15 @@ export function BookingStatusClient({
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [booking?.lockedUntil, deadlineMs, hasValidDeadline, nowMs, refreshAuthoritativeStatus]);
+  }, [
+    booking?.lockedUntil,
+    deadlineMs,
+    getAnchoredNowMs,
+    hasValidDeadline,
+    initialNowMs,
+    refreshAuthoritativeStatus,
+    remainingKey,
+  ]);
 
   if (sessionChanged || !booking) {
     return (
@@ -327,8 +496,8 @@ export function BookingStatusClient({
   const displayedCountdown =
     remainingMs !== null
       ? formatCountdownMmSs(remainingMs)
-      : isClient && hasValidDeadline
-      ? formatCountdownMmSs(Math.max(0, deadlineMs - nowMs()))
+      : isClient && hasValidDeadline && effectiveReferenceNowMs !== null
+      ? formatCountdownMmSs(Math.max(0, deadlineMs - effectiveReferenceNowMs))
       : "--:--";
 
   return (
@@ -336,7 +505,7 @@ export function BookingStatusClient({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <p className="text-xs font-bold text-[var(--sf-action)]">
-            {copy.statusPageEyebrow}
+            {isPending ? copy.statusPageEyebrow : copy.statusPageNeutralEyebrow}
           </p>
           <h1 className="text-2xl font-extrabold text-[var(--sf-text)]">
             {copy.statusPageTitle}
@@ -653,11 +822,15 @@ export function BookingStatusClient({
         locale={locale}
         booking={booking}
         pitchSchedule={pitchSchedule}
-        referenceNowMs={initialNowMs ?? (isClient ? nowMs() : null)}
+        referenceNowMs={effectiveReferenceNowMs}
+        getNowMs={getAnchoredNowMs}
         isRefreshingStatus={refreshState === "pending"}
         onRefreshStatus={refreshAuthoritativeStatus}
         onBookingUpdated={applyAuthoritativeBooking}
         onSessionChanged={handleSessionChanged}
+        onClockSync={() => {
+          syncClockNow();
+        }}
         cancelActionOverride={cancelBookingOverride}
       />
 
