@@ -172,3 +172,93 @@ export function buildBookingDetailHref(
   const base = localizePath(locale, `/bookings/${bookingId}`);
   return fromPage > 1 ? `${base}?from_page=${fromPage}` : base;
 }
+
+/**
+ * Converts a local calendar date (`YYYY-MM-DD`) and time (`HH:mm`) in an explicit
+ * IANA timezone (e.g. `Africa/Cairo`) to an authoritative UTC epoch timestamp.
+ * Uses zero browser-local timezone assumptions; returns `null` if invalid.
+ */
+function zonedDateTimeToUtcMs(
+  isoDate: string,
+  clockHm: string,
+  timeZone: string
+): number | null {
+  const dateMatch = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const timeMatch = clockHm.trim().match(/^([01]\d|2[0-3]):([0-5]\d)/);
+  if (!dateMatch || !timeMatch) return null;
+
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+  const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+  } catch {
+    return null;
+  }
+
+  const readParts = (utcMs: number) => {
+    const parts = fmt.formatToParts(new Date(utcMs));
+    const map: Record<string, number> = {};
+    for (const part of parts) {
+      if (part.type !== "literal") {
+        map[part.type] = Number(part.value);
+      }
+    }
+    const h = map.hour === 24 ? 0 : map.hour;
+    return Date.UTC(map.year, map.month - 1, map.day, h, map.minute, map.second ?? 0, 0);
+  };
+
+  // Two-pass offset resolution handles DST transitions reliably.
+  const pass1 = targetAsUtc - (readParts(targetAsUtc) - targetAsUtc);
+  const pass2 = targetAsUtc - (readParts(pass1) - pass1);
+  return Number.isFinite(pass2) ? pass2 : null;
+}
+
+export type BookingStartTiming =
+  | { readonly status: "upcoming"; readonly startMs: number }
+  | { readonly status: "started"; readonly startMs: number }
+  | { readonly status: "unknown" };
+
+/**
+ * Determines whether the booking's FIRST period has started yet using D29 actual
+ * dates, the venue's IANA timezone, and an authoritative `nowMs` reference.
+ * Returns `{ status: "unknown" }` whenever dates, hours, timezone, or clock are uncertain.
+ */
+export function getBookingFirstStartTiming(
+  booking: PlayerBooking,
+  pitchSchedule: BookingPitchSchedule | null | undefined,
+  nowMs: number | null
+): BookingStartTiming {
+  if (nowMs === null || !Number.isFinite(nowMs)) {
+    return { status: "unknown" };
+  }
+  const dates = resolveBookingPeriodDates(booking, pitchSchedule);
+  if (!dates.startActualDate || !booking.slot.startTime || !booking.slot.timezone) {
+    return { status: "unknown" };
+  }
+  const startMs = zonedDateTimeToUtcMs(
+    dates.startActualDate,
+    booking.slot.startTime,
+    booking.slot.timezone
+  );
+  if (startMs === null) {
+    return { status: "unknown" };
+  }
+  return startMs > nowMs
+    ? { status: "upcoming", startMs }
+    : { status: "started", startMs };
+}

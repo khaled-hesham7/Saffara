@@ -21,7 +21,8 @@ export type OperationId =
   | "A46"
   | "A47"
   | "A48"
-  | "A49";
+  | "A49"
+  | "A50";
 
 export type PathParamsMap = {
   A01: undefined;
@@ -38,6 +39,7 @@ export type PathParamsMap = {
   A47: undefined;
   A48: { readonly booking: number };
   A49: { readonly booking: number };
+  A50: { readonly booking: number };
 };
 
 export interface OperationSpec<ID extends OperationId> {
@@ -303,6 +305,24 @@ export const OPERATION_ALLOWLIST: {
       }
       return ok(
         `/api/v1/player/bookings/${encodeURIComponent(String(idRes.data))}/payment`
+      );
+    },
+  },
+  A50: {
+    id: "A50",
+    method: "POST",
+    access: "self",
+    routeTemplate: "/api/v1/player/bookings/{booking}/cancel",
+    retryable: false, // Booking cancellation MUST never auto-retry
+    mayGenerateRecordsOnRead: false,
+    cacheMode: "no-store",
+    buildPath: (params) => {
+      const idRes = validatePositiveIntegerId(params?.booking, "booking");
+      if (!idRes.ok) {
+        return idRes;
+      }
+      return ok(
+        `/api/v1/player/bookings/${encodeURIComponent(String(idRes.data))}/cancel`
       );
     },
   },

@@ -25,9 +25,14 @@ import { getCheckoutCopy } from "../checkout-copy";
 import { fetchPlayerBookingClient } from "../client/booking-api";
 import type { VerifiedTransferRecipient } from "../payment-types";
 import type {
+  CancelBookingActionResult,
+  CancelBookingInput,
+} from "../server/cancel-booking-core";
+import type {
   SubmitPaymentActionResult,
   SubmitPaymentReferenceInput,
 } from "../server/submit-payment-core";
+import { BookingCancelSection } from "./BookingCancelSection";
 import { BookingPaymentSection } from "./BookingPaymentSection";
 
 export type { BookingPitchSchedule };
@@ -50,6 +55,10 @@ export interface BookingStatusClientProps {
   submitPaymentOverride?: (
     input: SubmitPaymentReferenceInput
   ) => Promise<SubmitPaymentActionResult>;
+  /** Optional cancel action override strictly for automated component tests. */
+  cancelBookingOverride?: (
+    input: CancelBookingInput
+  ) => Promise<CancelBookingActionResult>;
 }
 
 const subscribeNoop = () => () => {};
@@ -73,6 +82,7 @@ export function BookingStatusClient({
   initialNowMs,
   nowMs = () => Date.now(),
   submitPaymentOverride,
+  cancelBookingOverride,
 }: BookingStatusClientProps) {
   const router = useRouter();
   const copy = getCheckoutCopy(locale);
@@ -135,9 +145,14 @@ export function BookingStatusClient({
 
   const applyAuthoritativeBooking = useCallback(
     (nextBooking: PlayerBooking) => {
-      // P3-D: Supersede any older in-flight A48 read before applying newer booking state.
+      // P3-D / P4b: Supersede any older in-flight A48 read and never let a stale
+      // active snapshot overwrite an already-cancelled booking within this session.
       invalidatePendingStatusReads();
-      setBooking(nextBooking);
+      setBooking((prev) =>
+        prev && prev.status === "cancelled" && nextBooking.status !== "cancelled"
+          ? prev
+          : nextBooking
+      );
       setRefreshState("idle");
       if (nextBooking.status === "pending_payment" && nextBooking.lockedUntil) {
         const nextDeadline = Date.parse(nextBooking.lockedUntil);
@@ -631,6 +646,19 @@ export function BookingStatusClient({
         onBookingUpdated={applyAuthoritativeBooking}
         onSessionChanged={handleSessionChanged}
         submitActionOverride={submitPaymentOverride}
+      />
+
+      {/* Player 4b — Accessible booking cancellation & confirmation dialog (never on list!) */}
+      <BookingCancelSection
+        locale={locale}
+        booking={booking}
+        pitchSchedule={pitchSchedule}
+        referenceNowMs={initialNowMs ?? (isClient ? nowMs() : null)}
+        isRefreshingStatus={refreshState === "pending"}
+        onRefreshStatus={refreshAuthoritativeStatus}
+        onBookingUpdated={applyAuthoritativeBooking}
+        onSessionChanged={handleSessionChanged}
+        cancelActionOverride={cancelBookingOverride}
       />
 
       <div className="flex flex-wrap items-center gap-3">

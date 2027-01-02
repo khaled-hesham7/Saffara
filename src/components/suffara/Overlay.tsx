@@ -334,6 +334,7 @@ export interface ConfirmDialogProps {
   destructive?: boolean;
   isPending?: boolean;
   pendingLabel?: string;
+  children?: ReactNode;
 }
 
 /**
@@ -353,6 +354,7 @@ export function ConfirmDialog({
   destructive = false,
   isPending = false,
   pendingLabel,
+  children,
 }: ConfirmDialogProps) {
   const titleId = useId();
   const descId = useId();
@@ -403,6 +405,7 @@ export function ConfirmDialog({
           >
             {effectDescription}
           </p>
+          {children}
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
